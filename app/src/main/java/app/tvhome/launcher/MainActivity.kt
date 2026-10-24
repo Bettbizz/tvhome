@@ -80,7 +80,6 @@ internal fun roundClip(v: View, fraction: Float) {
     v.clipToOutline = true
 }
 
-// Lightweight zero-dependency image downloader for TV
 internal fun ImageView.loadUrl(url: String) {
     if (url.isEmpty()) return
     tag = url
@@ -279,7 +278,7 @@ class MainActivity : Activity() {
             setPadding(dpPx(48), dpPx(24), dpPx(48), dpPx(48))
         }
 
-        // --- 1. TOP NAVIGATION BAR (Inside ScrollView for proper D-Pad Up/Down Navigation) ---
+        // --- 1. TOP NAVIGATION BAR ---
         val navBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -292,6 +291,9 @@ class MainActivity : Activity() {
             isFocusable = true
             isClickable = true
             setOnClickListener { Toast.makeText(this@MainActivity, "Profiles & Accounts", Toast.LENGTH_SHORT).show() }
+            setOnFocusChangeListener { v, hasFocus ->
+                v.animate().scaleX(if (hasFocus) 1.15f else 1f).scaleY(if (hasFocus) 1.15f else 1f).setDuration(120).start()
+            }
         }
         navBar.addView(profileAvatar, LinearLayout.LayoutParams(dpPx(36), dpPx(36)))
 
@@ -319,6 +321,12 @@ class MainActivity : Activity() {
                         "Apps" -> scroll.smoothScrollTo(0, appsRow.top)
                     }
                 }
+                setOnFocusChangeListener { v, hasFocus ->
+                    v.animate().scaleX(if (hasFocus) 1.08f else 1f).scaleY(if (hasFocus) 1.08f else 1f).setDuration(120).start()
+                    val bg = background as? GradientDrawable
+                    bg?.setColor(Color.parseColor(if (hasFocus) "#3A4158" else if (index == 1) "#FFFFFF" else "#1F2430"))
+                    setTextColor(Color.parseColor(if (hasFocus) "#FFFFFF" else if (index == 1) "#000000" else "#DEFFFFFF"))
+                }
             }
             val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 leftMargin = dpPx(12)
@@ -330,13 +338,18 @@ class MainActivity : Activity() {
 
         val settingsIcon = TextView(this).apply {
             text = "⚙️"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             gravity = Gravity.CENTER
             isFocusable = true
             isClickable = true
             setPadding(dpPx(8), dpPx(4), dpPx(8), dpPx(4))
             setOnClickListener {
-                try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (e: Exception) {}
+                try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "Can't open settings", Toast.LENGTH_SHORT).show()
+                }
+            }
+            setOnFocusChangeListener { v, hasFocus ->
+                v.animate().scaleX(if (hasFocus) 1.15f else 1f).scaleY(if (hasFocus) 1.15f else 1f).setDuration(120).start()
             }
         }
         navBar.addView(settingsIcon)
@@ -361,7 +374,7 @@ class MainActivity : Activity() {
         contentContainer.addView(navBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
 
-        // --- 2. CINEMATIC HERO BANNER (Larger, Immersive with Backdrop Art & Fade Gradient) ---
+        // --- 2. CINEMATIC HERO BANNER (Stretched & Fading Deep Into Background) ---
         heroBackdropImage = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
         }
@@ -378,14 +391,14 @@ class MainActivity : Activity() {
         }
         heroTitle = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         heroDesc = TextView(this).apply {
             text = "Loading latest entertainment releases..."
-            setTextColor(Color.parseColor("#CCFFFFFF"))
+            setTextColor(Color.parseColor("#DDFFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
@@ -407,22 +420,22 @@ class MainActivity : Activity() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dpPx(16).toFloat()
-                setColor(Color.parseColor("#151922"))
+                setColor(Color.parseColor("#0A0D14"))
             }
         }
 
-        // Layer backdrop image inside hero card with a fading gradient mask look
+        // Deep vertical gradient mask so it fades gracefully downward into the background
         val fadeOverlay = View(this).apply {
             background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.parseColor("#E60A0D14"), Color.parseColor("#800A0D14"), Color.parseColor("#200A0D14"))
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#300A0D14"), Color.parseColor("#990A0D14"), Color.parseColor("#FF0A0D14"))
             )
         }
 
         val heroInnerLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.BOTTOM
-            setPadding(dpPx(32), dpPx(24), dpPx(32), dpPx(24))
+            setPadding(dpPx(36), dpPx(28), dpPx(36), dpPx(28))
             addView(heroTextLayout)
         }
 
@@ -435,7 +448,8 @@ class MainActivity : Activity() {
             v.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
         }
 
-        contentContainer.addView(heroCardBg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(240)).apply { topMargin = dpPx(8) })
+        // Increased height to 310dp for a bigger cinematic feel stretching downward
+        contentContainer.addView(heroCardBg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(310)).apply { topMargin = dpPx(8) })
 
 
         // --- 3. CONTENT ROWS ---
@@ -597,7 +611,6 @@ class MainActivity : Activity() {
                 heroBackdropImage.loadUrl(featured.backdropUrl)
             }
 
-            // Populate Top Picks Shelf with real TMDB movie/show posters
             topPicksAdapter.tiles = trendingMovies.map { movie ->
                 Tile(
                     label = movie.title,
