@@ -86,7 +86,6 @@ internal class VH(
 internal fun Context.dpPx(v: Int): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
-/** Round clip where the radius is a fraction of the view's width (0.5 = a circle). */
 internal fun roundClip(v: View, fraction: Float) {
     v.outlineProvider = object : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: Outline) {
@@ -96,7 +95,6 @@ internal fun roundClip(v: View, fraction: Float) {
     v.clipToOutline = true
 }
 
-/** Round clip with a fixed corner radius in pixels. */
 internal fun roundClipPx(v: View, radiusPx: Float) {
     v.outlineProvider = object : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: Outline) {
@@ -106,10 +104,6 @@ internal fun roundClipPx(v: View, radiusPx: Float) {
     v.clipToOutline = true
 }
 
-/**
- * Small image loader for a low-RAM TV: 2 download threads max, 24 MB bitmap cache,
- * images decoded at reduced size in RGB_565 (half the memory of the default).
- */
 internal object ImageLoader {
     private val pool = Executors.newFixedThreadPool(2)
     private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
@@ -660,6 +654,8 @@ class MainActivity : Activity() {
         rootLayout.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(rootLayout)
 
+        SourceSwitcher.init(this)
+
         initHeroCycler()
         loadApps(true)
         fetchTmdbTrending()
@@ -682,8 +678,6 @@ class MainActivity : Activity() {
         }
         return super.dispatchKeyEvent(event)
     }
-
-    // ---------- Floating input-source picker (uses HiSilicon SourceManagerImpl) ----------
 
     private fun showSourceDialog() {
         val ids = SourceSwitcher.availableSourceIds()
@@ -752,7 +746,7 @@ class MainActivity : Activity() {
         val tiles = ArrayList<View>()
         for ((i, sourceId) in ids.withIndex()) {
             val label = labelMap[sourceId] ?: "Source $sourceId"
-            val tile = buildSourceTileById(label, sourceId) {
+            val tile = buildSourceTileById(label) {
                 dlg.dismiss()
                 if (!SourceSwitcher.selectSource(sourceId)) {
                     Toast.makeText(this, "Can't switch to $label", Toast.LENGTH_SHORT).show()
@@ -781,7 +775,7 @@ class MainActivity : Activity() {
         dlg.show()
     }
 
-    private fun buildSourceTileById(label: String, sourceId: Int, onClick: () -> Unit): View {
+    private fun buildSourceTileById(label: String, onClick: () -> Unit): View {
         val tile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -887,8 +881,6 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {}
-
-    // ---------- Search and profile ----------
 
     private fun showSearch() {
         val input = EditText(this).apply {
@@ -997,32 +989,30 @@ class MainActivity : Activity() {
     }
 
     private fun refreshResumeBox() {
+        val mediaMap = mapOf(
+            "com.community.mbox.tv" to "MovieBoxTV",
+            "com.world.youcinetv" to "YouCine",
+            "io.gh.reisxd.tizentube.cobalt" to "TizenTube",
+            "com.playfy.tv" to "Playfy TV",
+            "com.spotify.tv.android" to "Spotify"
+        )
         try {
             val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val tasks = am.getRunningTasks(3)
-            val mediaMap = mapOf(
-                "com.community.mbox.tv" to "MovieBoxTV",
-                "com.world.youcinetv" to "YouCine",
-                "io.gh.reisxd.tizentube.cobalt" to "TizenTube",
-                "com.playfy.tv" to "Playfy TV",
-                "com.spotify.tv.android" to "Spotify"
-            )
             for (task in tasks) {
                 val pkg = task.topActivity?.packageName ?: continue
                 if (pkg in defaultMediaPackages) {
                     val appName = mediaMap[pkg] ?: pkg
                     prefs().edit().putString("last_active_media_pkg", pkg).apply()
                     resumeTitle.text = appName
-                    val pm = packageManager
                     try {
-                        val iconDrawable = pm.getApplicationIcon(pkg)
-                        resumeIcon.setImageDrawable(iconDrawable)
+                        resumeIcon.setImageDrawable(packageManager.getApplicationIcon(pkg))
                     } catch (_: Exception) {
                         resumeIcon.setImageDrawable(null)
                     }
                     resumeBox.visibility = View.VISIBLE
                     resumeBox.setOnClickListener {
-                        val intent = pm.getLaunchIntentForPackage(pkg)
+                        val intent = packageManager.getLaunchIntentForPackage(pkg)
                         if (intent != null) startActivity(intent)
                     }
                     return
@@ -1032,18 +1022,10 @@ class MainActivity : Activity() {
 
         val savedPkg = prefs().getString("last_active_media_pkg", "") ?: ""
         if (savedPkg.isNotEmpty()) {
-            val mediaMap = mapOf(
-                "com.community.mbox.tv" to "MovieBoxTV",
-                "com.world.youcinetv" to "YouCine",
-                "io.gh.reisxd.tizentube.cobalt" to "TizenTube",
-                "com.playfy.tv" to "Playfy TV",
-                "com.spotify.tv.android" to "Spotify"
-            )
             val appName = mediaMap[savedPkg] ?: savedPkg
             resumeTitle.text = appName
             try {
-                val iconDrawable = packageManager.getApplicationIcon(savedPkg)
-                resumeIcon.setImageDrawable(iconDrawable)
+                resumeIcon.setImageDrawable(packageManager.getApplicationIcon(savedPkg))
             } catch (_: Exception) {}
             resumeBox.visibility = View.VISIBLE
             resumeBox.setOnClickListener {
