@@ -677,7 +677,6 @@ class MainActivity : Activity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_TV_INPUT,
-                KeyEvent.KEYCODE_INPUT,
                 KeyEvent.KEYCODE_STEM_3 -> {
                     scroll.smoothScrollTo(0, inputsRow.top)
                     inputsRow.requestFocus()
