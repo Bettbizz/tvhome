@@ -110,7 +110,6 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
         if (isCircleRow) {
             roundClip(icon, 0.5f)
         } else {
-            // Sharp 90-degree corners for movie posters
             icon.clipToOutline = false
         }
 
@@ -125,7 +124,7 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
         val cardContent = FrameLayout(ctx).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = if (isCircleRow) ctx.dpPx(36).toFloat() else 0f // 90-degree sharp angles
+                cornerRadius = if (isCircleRow) ctx.dpPx(36).toFloat() else 0f
                 setColor(Color.parseColor("#202433"))
             }
         }
@@ -324,14 +323,16 @@ class MainActivity : Activity() {
                         "Search" -> Toast.makeText(this@MainActivity, "Opening Search...", Toast.LENGTH_SHORT).show()
                         "Home" -> { scroll.smoothScrollTo(0, 0); heroCardBg.requestFocus() }
                         "Live" -> {
-                            // Opens YouCine app
-                            val intent = packageManager.getLaunchIntentForPackage("app.youcine.tv") 
-                                ?: packageManager.getLaunchIntentForPackage("com.youcine.tv")
-                                ?: Intent(Intent.ACTION_MAIN).setComponent(ComponentName("app.youcine.tv", "app.youcine.tv.MainActivity"))
+                            // Opens YouCine using exact package name
+                            val intent = packageManager.getLaunchIntentForPackage("com.world.youcinetv")
                             try {
-                                startActivity(intent)
+                                if (intent != null) {
+                                    startActivity(intent)
+                                } else {
+                                    Toast.makeText(this@MainActivity, "YouCine not found", Toast.LENGTH_SHORT).show()
+                                }
                             } catch (e: Exception) {
-                                Toast.makeText(this@MainActivity, "YouCine app not installed", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this@MainActivity, "Can't open YouCine", Toast.LENGTH_SHORT).show()
                             }
                         }
                         "Apps" -> scroll.smoothScrollTo(0, appsRow.top)
@@ -390,11 +391,10 @@ class MainActivity : Activity() {
         contentContainer.addView(navBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
 
-        // --- 2. CINEMATIC HERO BANNER (90-Degree Sharp Angular Corners) ---
+        // --- 2. CINEMATIC HERO BANNER ---
         heroBackdropImage = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
         }
-        // Sharp 90-degree angle corners (no rounding)
 
         heroKicker = TextView(this).apply {
             setTextColor(Color.parseColor("#38BDF8"))
@@ -432,7 +432,7 @@ class MainActivity : Activity() {
             isClickable = true
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 0f // 90-degree sharp corners
+                cornerRadius = 0f
                 setColor(Color.parseColor("#0A0D14"))
             }
             setOnClickListener {
@@ -502,7 +502,7 @@ class MainActivity : Activity() {
                     currentHeroIndex = (currentHeroIndex + 1) % trendingMovies.size
                     updateHeroBanner(trendingMovies[currentHeroIndex])
                 }
-                heroHandler.postDelayed(this, 6000) // Rotate every 6 seconds
+                heroHandler.postDelayed(this, 6000)
             }
         }
         heroHandler.postDelayed(heroRunnable, 6000)
@@ -664,18 +664,16 @@ class MainActivity : Activity() {
     }
 
     private fun openMovieBox(movieTitle: String) {
-        // Attempts to launch MovieBoxTV, falls back to Toast if unavailable
-        val intent = packageManager.getLaunchIntentForPackage("app.movieboxtv")
-            ?: packageManager.getLaunchIntentForPackage("app.moviebox")
-            ?: packageManager.getLaunchIntentForPackage("com.movieboxpro.android")
+        // Opens MovieBoxTV using exact package name: com.community.mbox.tv
+        val intent = packageManager.getLaunchIntentForPackage("com.community.mbox.tv")
         try {
             if (intent != null) {
                 startActivity(intent)
             } else {
-                Toast.makeText(this, "Opening: $movieTitle", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "MovieBoxTV not found", Toast.LENGTH_SHORT).show()
             }
         } catch (e: Exception) {
-            Toast.makeText(this, "MovieBoxTV not installed", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Can't open MovieBoxTV", Toast.LENGTH_SHORT).show()
         }
     }
 
