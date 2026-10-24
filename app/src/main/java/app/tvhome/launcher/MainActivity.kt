@@ -11,7 +11,10 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.media.tv.TvContract
+import android.media.tv.TvInputManager
 import android.os.Bundle
+import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -27,7 +30,10 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import org.json.JSONObject
+import java.net.URL
 import java.util.Calendar
+import javax.net.ssl.HttpsURLConnection
 
 internal data class AppItem(
     val label: String,
@@ -36,6 +42,13 @@ internal data class AppItem(
 ) {
     val key: String get() = component.flattenToString()
 }
+
+internal data class TmdbItem(
+    val title: String,
+    val overview: String,
+    val backdropUrl: String,
+    val mediaType: String
+)
 
 internal class Tile(
     val label: String,
@@ -190,10 +203,16 @@ class MainActivity : Activity() {
     private lateinit var heroDesc: TextView
     private lateinit var appsRow: RecyclerView
     private lateinit var topPicksRow: RecyclerView
+    private lateinit var inputsRow: RecyclerView
+    private lateinit var inputsLabel: TextView
 
     private val topPicksAdapter by lazy { TileAdapter(this, false) }
     private val appsAdapter by lazy { TileAdapter(this, true) }
+    private val inputsAdapter by lazy { TileAdapter(this, false) }
     private var apps: List<AppItem> = emptyList()
+    private var trendingMovies: List<TmdbItem> = emptyList()
+
+    private val TMDB_API_KEY = "270da47d83169f9835203d575c1a7d75"
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -229,21 +248,22 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.parseColor("#0A0D14"))
         }
 
-        // --- 1. TOP NAVIGATION BAR (Google TV Pill style)
+        // --- 1. TOP NAVIGATION BAR ---
         val navBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dpPx(48), dpPx(24), dpPx(48), 0)
         }
 
-        // Profile Avatar placeholder
         val profileAvatar = ImageView(this).apply {
             setBackgroundColor(Color.parseColor("#3B82F6"))
             roundClip(this, 0.5f)
+            isFocusable = true
+            isClickable = true
+            setOnClickListener { Toast.makeText(this@MainActivity, "Profiles & Accounts", Toast.LENGTH_SHORT).show() }
         }
         navBar.addView(profileAvatar, LinearLayout.LayoutParams(dpPx(36), dpPx(36)))
 
-        // Navigation Pills
         val navTabs = listOf("Search", "Home", "Live", "Apps")
         for ((index, tab) in navTabs.withIndex()) {
             val pill = TextView(this).apply {
@@ -253,10 +273,20 @@ class MainActivity : Activity() {
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 setPadding(dpPx(20), dpPx(8), dpPx(20), dpPx(8))
+                isFocusable = true
+                isClickable = true
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dpPx(20).toFloat()
                     setColor(Color.parseColor(if (index == 1) "#FFFFFF" else "#1F2430"))
+                }
+                setOnClickListener {
+                    when (tab) {
+                        "Search" -> Toast.makeText(this@MainActivity, "Opening Search...", Toast.LENGTH_SHORT).show()
+                        "Home" -> { scroll.smoothScrollTo(0, 0); heroCardBg.requestFocus() }
+                        "Live" -> Toast.makeText(this@MainActivity, "Opening Live Channels...", Toast.LENGTH_SHORT).show()
+                        "Apps" -> scroll.smoothScrollTo(0, appsRow.top)
+                    }
                 }
             }
             val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -265,18 +295,28 @@ class MainActivity : Activity() {
             navBar.addView(pill, params)
         }
 
-        // Spacer
-        val spacer = View(this)
-        navBar.addView(spacer, LinearLayout.LayoutParams(0, 0, 1f))
+        navBar.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
 
-        // Clock & Brand
+        val settingsIcon = TextView(this).apply {
+            text = "⚙️"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            gravity = Gravity.CENTER
+            isFocusable = true
+            isClickable = true
+            setPadding(dpPx(8), dpPx(4), dpPx(8), dpPx(4))
+            setOnClickListener {
+                try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (e: Exception) {}
+            }
+        }
+        navBar.addView(settingsIcon)
+
         val clock = TextClock(this).apply {
             setFormat12Hour("h:mm")
             setFormat24Hour("HH:mm")
             setTextColor(Color.parseColor("#99FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, dpPx(16), 0)
+            setPadding(dpPx(16), 0, dpPx(12), 0)
         }
         val brandLabel = TextView(this).apply {
             text = "Google TV"
@@ -288,7 +328,7 @@ class MainActivity : Activity() {
         navBar.addView(brandLabel)
 
 
-        // --- 2. CINEMATIC HERO BANNER (Top Picks / Featured)
+        // --- 2. CINEMATIC HERO BANNER ---
         heroIcon = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         roundClip(heroIcon, 0.15f)
 
@@ -306,7 +346,7 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
         }
         heroDesc = TextView(this).apply {
-            text = "Explore trending content and your most active applications right from your home screen."
+            text = "Loading latest entertainment releases..."
             setTextColor(Color.parseColor("#B3FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             maxLines = 2
@@ -326,7 +366,6 @@ class MainActivity : Activity() {
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(Color.parseColor("#CC0F1420"), Color.parseColor("#440F1420"))
             ).apply { cornerRadius = dpPx(16).toFloat() }
-            
             isFocusable = true
             isClickable = true
         }
@@ -343,16 +382,14 @@ class MainActivity : Activity() {
         heroCardBg.setOnFocusChangeListener { v, hasFocus ->
             val scale = if (hasFocus) 1.02f else 1f
             v.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
-            heroCardBg.background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.parseColor(if (hasFocus) "#EE1E2638" else "#CC0F1420"), Color.parseColor("#440F1420"))
-            ).apply { cornerRadius = dpPx(16).toFloat() }
         }
 
 
-        // --- 3. CONTENT ROWS
+        // --- 3. CONTENT ROWS ---
         topPicksRow = makeRow(topPicksAdapter)
         appsRow = makeRow(appsAdapter)
+        inputsLabel = sectionLabel("Inputs & Sources")
+        inputsRow = makeRow(inputsAdapter)
 
         val contentContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -360,10 +397,12 @@ class MainActivity : Activity() {
             setPadding(dpPx(48), dpPx(20), dpPx(48), dpPx(48))
             
             addView(heroCardBg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(140)).apply { topMargin = dpPx(16) })
-            addView(sectionLabel("Top picks for you"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(sectionLabel("Trending Movies & TV"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(topPicksRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(120)))
             addView(sectionLabel("Your apps"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(appsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(110)))
+            addView(inputsLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(inputsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(120)))
         }
 
         scroll = ScrollView(this).apply {
@@ -371,7 +410,7 @@ class MainActivity : Activity() {
             isVerticalScrollBarEnabled = false
             clipChildren = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            setPadding(0, dpPx(70), 0, 0) // Offset for absolute top navigation bar
+            setPadding(0, dpPx(70), 0, 0)
             addView(contentContainer)
         }
 
@@ -379,7 +418,9 @@ class MainActivity : Activity() {
         rootLayout.addView(navBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(70)))
 
         setContentView(rootLayout)
+        
         loadApps(true)
+        fetchTmdbTrending()
     }
 
     override fun onStart() {
@@ -442,7 +483,7 @@ class MainActivity : Activity() {
             )
             runOnUiThread {
                 apps = sorted
-                rebuild()
+                rebuildAppsRow()
                 if (focus) {
                     scroll.postDelayed({ heroCardBg.requestFocus() }, 150)
                 }
@@ -450,27 +491,94 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun rebuild() {
-        // Bottom App Row (Circular Google TV app icons style)
+    private fun fetchTmdbTrending() {
+        Thread {
+            try {
+                val url = URL("https://api.themoviedb.org/3/trending/all/week?api_key=$TMDB_API_KEY")
+                val conn = url.openConnection() as HttpsURLConnection
+                conn.requestMethod = "GET"
+                val responseString = conn.inputStream.bufferedReader().use { it.readText() }
+                
+                val json = JSONObject(responseString)
+                val results = json.getJSONArray("results")
+                val list = ArrayList<TmdbItem>()
+
+                for (i in 0 until results.length()) {
+                    val item = results.getJSONObject(i)
+                    val title = item.optString("title").ifEmpty { item.optString("name", "Unknown Title") }
+                    val overview = item.optString("overview", "")
+                    val backdropPath = item.optString("backdrop_path", "")
+                    val mediaType = item.optString("media_type", "movie")
+                    val backdropUrl = if (backdropPath.isNotEmpty()) "https://image.tmdb.org/t/p/w500$backdropPath" else ""
+
+                    list.add(TmdbItem(title, overview, backdropUrl, mediaType))
+                }
+
+                runOnUiThread {
+                    trendingMovies = list
+                    updateHeroAndShelves()
+                }
+            } catch (e: Exception) {
+                // Handle offline or bad request gracefully
+            }
+        }.start()
+    }
+
+    private fun rebuildAppsRow() {
         appsAdapter.tiles = apps.map { app ->
             Tile(app.label, app.icon, null, { launch(app) }, { togglePin(app) })
         }
         appsAdapter.notifyDataSetChanged()
 
-        // Top Picks Row (Using available installed apps as recommendations)
-        topPicksAdapter.tiles = apps.map { app ->
-            Tile(app.label, app.icon, null, { launch(app) })
-        }
-        topPicksAdapter.notifyDataSetChanged()
+        val inputs = queryInputs()
+        inputsAdapter.tiles = inputs
+        inputsAdapter.notifyDataSetChanged()
+        inputsLabel.visibility = if (inputs.isEmpty()) View.GONE else View.VISIBLE
+        inputsRow.visibility = if (inputs.isEmpty()) View.GONE else View.VISIBLE
+    }
 
-        // Hero Spotlight Card
-        val last = prefs().getString("last", null)
-        val feature = apps.firstOrNull { it.key == last } ?: apps.firstOrNull()
-        if (feature != null) {
-            heroIcon.setImageDrawable(feature.icon)
-            heroTitle.text = feature.label
-            heroKicker.text = if (last != null && feature.key == last) "CONTINUE WATCHING" else "TRENDING"
-            heroCardBg.setOnClickListener { launch(feature) }
+    private fun updateHeroAndShelves() {
+        if (trendingMovies.isNotEmpty()) {
+            val featured = trendingMovies[0]
+            heroTitle.text = featured.title
+            heroDesc.text = featured.overview
+            heroKicker.text = "TRENDING ${featured.mediaType.uppercase()} • WATCH NOW"
+
+            // Populate Top Picks Shelf with TMDB items
+            topPicksAdapter.tiles = trendingMovies.map { movie ->
+                Tile(
+                    label = movie.title,
+                    icon = null,
+                    glyph = movie.title.take(2).uppercase(),
+                    onClick = {
+                        Toast.makeText(this, "Selected: ${movie.title}", Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
+            topPicksAdapter.notifyDataSetChanged()
+        }
+    }
+
+    private fun queryInputs(): List<Tile> {
+        val out = ArrayList<Tile>()
+        try {
+            val tim = getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager ?: return out
+            for (info in tim.tvInputList) {
+                if (!info.isPassthroughInput) continue
+                val name = (info.loadCustomLabel(this) ?: info.loadLabel(this))?.toString() ?: info.id
+                val id = info.id
+                out.add(Tile(name, null, name.take(3).uppercase(), { openInput(id, name) }))
+            }
+        } catch (e: Exception) {}
+        return out
+    }
+
+    private fun openInput(inputId: String, name: String) {
+        try {
+            val uri = TvContract.buildChannelUriForPassthroughInput(inputId)
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            Toast.makeText(this, "Can't switch to $name", Toast.LENGTH_SHORT).show()
         }
     }
 
