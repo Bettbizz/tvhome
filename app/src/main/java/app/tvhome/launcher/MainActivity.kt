@@ -2,7 +2,8 @@ package app.tvhome.launcher
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.ActivityManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -84,6 +85,7 @@ internal class VH(
 internal fun Context.dpPx(v: Int): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
+/** Round clip where the radius is a fraction of the view's width (0.5 = a circle). */
 internal fun roundClip(v: View, fraction: Float) {
     v.outlineProvider = object : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: Outline) {
@@ -93,6 +95,7 @@ internal fun roundClip(v: View, fraction: Float) {
     v.clipToOutline = true
 }
 
+/** Round clip with a fixed corner radius in pixels. */
 internal fun roundClipPx(v: View, radiusPx: Float) {
     v.outlineProvider = object : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: Outline) {
@@ -102,6 +105,11 @@ internal fun roundClipPx(v: View, radiusPx: Float) {
     v.clipToOutline = true
 }
 
+/**
+ * Small image loader for a low-RAM TV: 2 download threads max, 24 MB bitmap cache,
+ * images decoded at reduced size in RGB_565 (half the memory of the default).
+ * keepOld = keep the previous picture until the new one is ready, then fade it in (used for the full-screen backdrop).
+ */
 internal object ImageLoader {
     private val pool = Executors.newFixedThreadPool(2)
     private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
@@ -145,7 +153,8 @@ internal object ImageLoader {
                         if (view.tag == url) show(view, bmp, keepOld)
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
         }
     }
 }
@@ -310,15 +319,20 @@ class MainActivity : Activity() {
     private var currentHeroIndex = 0
     private val heroHandler = Handler(Looper.getMainLooper())
     private lateinit var heroRunnable: Runnable
+    private val previewHandler = Handler(Looper.getMainLooper())
+    private var previewRunnable: Runnable? = null
     private var userInteracted = false
 
+    // Backdrop changes every 12 seconds, and holds still while you are on the Watch button, the resume box or the trending row
     private val heroIntervalMs = 12000L
 
+    // Apps the "Movies" and "Live" shortcuts open by default. Hold OK on Live or on the Watch button to change them.
     private val defaultTargets = mapOf(
         "movies" to "com.community.mbox.tv",
         "live" to "com.world.youcinetv"
     )
 
+    // Apps that count for the "Continue watching" box
     private val defaultMediaPackages = setOf(
         "com.community.mbox.tv",
         "com.world.youcinetv",
@@ -364,6 +378,7 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.parseColor("#0A0D14"))
         }
 
+        // --- 0. FULL-SCREEN BACKDROP (the hero) + dark fades so text stays readable ---
         heroBackdropImage = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         val scrimLeft = View(this).apply {
             background = GradientDrawable(
@@ -496,9 +511,10 @@ class MainActivity : Activity() {
 
         contentContainer.addView(navBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        // Flexible gap: pushes the hero text and the rows toward the bottom of the screen when there is room
         contentContainer.addView(View(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(24), 1f))
 
-        // --- 2. HERO TEXT & RESUME BOX ---
+        // --- 2. HERO TEXT (over the full-screen backdrop) + RESUME BOX ---
         heroKicker = TextView(this).apply {
             setTextColor(Color.parseColor("#7DD3FC"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -546,10 +562,6 @@ class MainActivity : Activity() {
                 val bg = background as? GradientDrawable
                 bg?.setColor(Color.parseColor(if (hasFocus) "#FFFFFF" else "#55FFFFFF"))
                 setTextColor(Color.parseColor(if (hasFocus) "#000000" else "#FFFFFF"))
-                if (hasFocus) {
-                    userInteracted = true
-                    heroHandler.removeCallbacks(heroRunnable)
-                }
             }
         }
 
@@ -563,6 +575,7 @@ class MainActivity : Activity() {
             addView(watchButton, bp)
         }
 
+        // "Continue watching" card: app icon + app name, on the right of the hero text
         resumeIcon = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         roundClip(resumeIcon, 0.22f)
         resumeAppLabel = TextView(this).apply {
@@ -610,10 +623,6 @@ class MainActivity : Activity() {
                     dpPx(if (hasFocus) 3 else 2),
                     Color.parseColor(if (hasFocus) "#FFFFFF" else "#3B82F6")
                 )
-                if (hasFocus) {
-                    userInteracted = true
-                    heroHandler.removeCallbacks(heroRunnable)
-                }
             }
         }
 
@@ -676,7 +685,6 @@ class MainActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             val code = event.keyCode
-            // Intercept source/input buttons and jump directly to our inputs row
             if (code == KeyEvent.KEYCODE_TV_INPUT || code == KeyEvent.KEYCODE_STEM_3 || code == 178) {
                 scroll.smoothScrollTo(0, inputsRow.top)
                 inputsRow.requestFocus()
@@ -698,6 +706,7 @@ class MainActivity : Activity() {
         }
         registerReceiver(packageReceiver, filter)
         receiverRegistered = true
+        // The slideshow only runs while the launcher is on screen
         userInteracted = false
         heroHandler.removeCallbacks(heroRunnable)
         heroHandler.postDelayed(heroRunnable, heroIntervalMs)
@@ -720,6 +729,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         heroHandler.removeCallbacksAndMessages(null)
+        previewHandler.removeCallbacksAndMessages(null)
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -730,6 +740,8 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {}
+
+    // ---------- Search and profile ----------
 
     private fun showSearch() {
         val input = EditText(this).apply {
@@ -870,7 +882,7 @@ class MainActivity : Activity() {
                 }
             }
         } catch (_: Exception) {}
-        
+
         val savedPkg = prefs().getString("last_active_media_pkg", "") ?: ""
         if (savedPkg.isNotEmpty()) {
             val mediaMap = mapOf(
@@ -964,7 +976,7 @@ class MainActivity : Activity() {
                 conn.connectTimeout = 5000
                 conn.readTimeout = 5000
                 conn.requestMethod = "GET"
-                
+
                 if (conn.responseCode == 200) {
                     val responseString = conn.inputStream.bufferedReader().use { it.readText() }
                     val json = JSONObject(responseString)
@@ -978,7 +990,7 @@ class MainActivity : Activity() {
                         val backdropPath = item.optString("backdrop_path", "")
                         val posterPath = item.optString("poster_path", "")
                         val mediaType = item.optString("media_type", "movie")
-                        
+
                         val backdropUrl = if (backdropPath.isNotEmpty()) "https://image.tmdb.org/t/p/w1280$backdropPath" else ""
                         val tileUrl = if (posterPath.isNotEmpty()) "https://image.tmdb.org/t/p/w300$posterPath" else ""
 
@@ -990,7 +1002,7 @@ class MainActivity : Activity() {
                         updateHeroAndShelves()
                     }
                 }
-            } catch (e: Exception) {}
+            } catch (_: Exception) {}
         }.start()
     }
 
