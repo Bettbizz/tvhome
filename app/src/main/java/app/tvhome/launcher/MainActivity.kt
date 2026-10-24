@@ -334,10 +334,6 @@ class MainActivity : Activity() {
     }
     private var receiverRegistered = false
 
-    // --- Vendor Menu Interaction State ---
-    private var vendorMenuVisible = false
-    private var vendorMenuTimer: Runnable? = null
-
     private fun prefs() = getSharedPreferences("tvhome", MODE_PRIVATE)
     private fun pinnedSet(): Set<String> = prefs().getStringSet("pins", emptySet()) ?: emptySet()
 
@@ -666,8 +662,6 @@ class MainActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
-
-        // 1. Intercept the Source key as normal
         if (code == KEY_SOURCE_BUTTON ||
             code == KeyEvent.KEYCODE_TV_INPUT ||
             code == KeyEvent.KEYCODE_STEM_3) {
@@ -676,32 +670,19 @@ class MainActivity : Activity() {
             }
             return true
         }
-
-        // 2. Handle D-pad and Enter while the vendor menu is visible
-        if (vendorMenuVisible) {
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                when (code) {
-                    KeyEvent.KEYCODE_DPAD_UP,
-                    KeyEvent.KEYCODE_DPAD_DOWN,
-                    KeyEvent.KEYCODE_DPAD_LEFT,
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        sendCommandToVendorMenu(false) // false = moveNext()
-                    }
-                    KeyEvent.KEYCODE_DPAD_CENTER,
-                    KeyEvent.KEYCODE_ENTER -> {
-                        sendCommandToVendorMenu(true) // true = confirmKey()
-                    }
-                    KeyEvent.KEYCODE_BACK -> {
-                        hideVendorMenu()
-                    }
-                }
-            }
-            return true // consume the event so background UI doesn't react
-        }
-
         return super.dispatchKeyEvent(event)
     }
 
+    /**
+     * Triggers the vendor's own single-key menu (com.hikeen.menu). That service
+     * runs as android.uid.system and has the real HiSilicon source-switching
+     * permissions. The user picks "Source" from the vendor's overlay, which
+     * calls HiMW_SourceManagerImpl.selectSource(id) internally.
+     *
+     * We tried the public TIF API (no inputs registered) and reflection into
+     * SourceManagerImpl (class loads as an empty stub via <uses-library>) — both
+     * dead ends. This is the path Zeasn (the stock launcher) uses too.
+     */
     private fun showVendorMenu() {
         try {
             val intent = Intent().apply {
@@ -712,43 +693,9 @@ class MainActivity : Activity() {
                 putExtra("Confirm", false)
             }
             startService(intent)
-            
-            // Set flag and auto-hide after 8 seconds of no interaction
-            vendorMenuVisible = true
-            resetVendorMenuTimer()
         } catch (t: Throwable) {
             Toast.makeText(this, "Could not open input menu: ${t.message}", Toast.LENGTH_SHORT).show()
         }
-    }
-
-    private fun sendCommandToVendorMenu(isConfirm: Boolean) {
-        try {
-            val intent = Intent().apply {
-                setClassName(
-                    "com.hikeen.menu",
-                    "com.hikeen.menu.activity.StartMenuService"
-                )
-                putExtra("Confirm", isConfirm)
-            }
-            startService(intent)
-            resetVendorMenuTimer()
-        } catch (_: Exception) {}
-    }
-
-    private fun hideVendorMenu() {
-        vendorMenuVisible = false
-        // The service will remove its own window after a timeout,
-        // or we can force it by sending an invalid command if needed.
-        // Usually letting it timeout is cleanest.
-    }
-
-    private fun resetVendorMenuTimer() {
-        val handler = Handler(Looper.getMainLooper())
-        vendorMenuTimer?.let { handler.removeCallbacks(it) }
-        vendorMenuTimer = Runnable { 
-            vendorMenuVisible = false 
-        }
-        handler.postDelayed(vendorMenuTimer!!, 8000)
     }
 
     override fun onStart() {
