@@ -675,14 +675,13 @@ class MainActivity : Activity() {
     // ---------- Source / Input Remote Button Interception ----------
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_TV_INPUT,
-                KeyEvent.KEYCODE_STEM_3 -> {
-                    scroll.smoothScrollTo(0, inputsRow.top)
-                    inputsRow.requestFocus()
-                    Toast.makeText(this, "Select an input source", Toast.LENGTH_SHORT).show()
-                    return true
-                }
+            val code = event.keyCode
+            // Intercept source/input buttons and jump directly to our inputs row
+            if (code == KeyEvent.KEYCODE_TV_INPUT || code == KeyEvent.KEYCODE_STEM_3 || code == 178) {
+                scroll.smoothScrollTo(0, inputsRow.top)
+                inputsRow.requestFocus()
+                Toast.makeText(this, "Select an input source", Toast.LENGTH_SHORT).show()
+                return true
             }
         }
         return super.dispatchKeyEvent(event)
