@@ -28,6 +28,9 @@
         android:banner="@drawable/ic_launcher"
         android:label="TV Home"
         android:theme="@style/Theme.TvHome">
+<uses-library
+    android:name="com.hisilicon.android.tvapi"
+    android:required="false" />
 
         <activity
             android:name=".MainActivity"
