@@ -44,6 +44,9 @@ import java.net.URL
 import java.util.concurrent.Executors
 import javax.net.ssl.HttpsURLConnection
 
+internal const val STYLE_CARD = 0
+internal const val STYLE_CIRCLE = 1
+
 internal data class AppItem(
     val label: String,
     val component: ComponentName,
@@ -56,7 +59,7 @@ internal data class TmdbItem(
     val title: String,
     val overview: String,
     val backdropUrl: String,
-    val posterUrl: String,
+    val tileUrl: String,
     val mediaType: String
 )
 
@@ -80,6 +83,7 @@ internal class VH(
 internal fun Context.dpPx(v: Int): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
+/** Round clip where the radius is a fraction of the view's width (0.5 = a circle). */
 internal fun roundClip(v: View, fraction: Float) {
     v.outlineProvider = object : ViewOutlineProvider() {
         override fun getOutline(view: View, outline: Outline) {
@@ -89,21 +93,40 @@ internal fun roundClip(v: View, fraction: Float) {
     v.clipToOutline = true
 }
 
+/** Round clip with a fixed corner radius in pixels. */
+internal fun roundClipPx(v: View, radiusPx: Float) {
+    v.outlineProvider = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+        }
+    }
+    v.clipToOutline = true
+}
+
 /**
- * Small image loader for a low-RAM TV: 2 download threads max, 16 MB bitmap cache,
+ * Small image loader for a low-RAM TV: 2 download threads max, 24 MB bitmap cache,
  * images decoded at reduced size in RGB_565 (half the memory of the default).
+ * keepOld = keep the previous picture until the new one is ready, then fade it in (used for the full-screen backdrop).
  */
 internal object ImageLoader {
     private val pool = Executors.newFixedThreadPool(2)
-    private val cache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+    private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    private fun show(view: ImageView, bmp: Bitmap, fade: Boolean) {
+        view.setImageBitmap(bmp)
+        if (fade) {
+            view.alpha = 0.5f
+            view.animate().alpha(1f).setDuration(400).start()
+        }
     }
 
     fun load(view: ImageView, url: String, targetW: Int, keepOld: Boolean) {
         view.tag = url
         val cached = cache.get(url)
         if (cached != null) {
-            view.setImageBitmap(cached)
+            show(view, cached, keepOld)
             return
         }
         if (!keepOld) view.setImageDrawable(null)
@@ -125,7 +148,7 @@ internal object ImageLoader {
                 if (bmp != null) {
                     cache.put(url, bmp)
                     view.post {
-                        if (view.tag == url) view.setImageBitmap(bmp)
+                        if (view.tag == url) show(view, bmp, keepOld)
                     }
                 }
             } catch (_: Exception) {
@@ -139,43 +162,52 @@ internal fun ImageView.loadUrl(url: String, targetW: Int = 300, keepOld: Boolean
     ImageLoader.load(this, url, targetW, keepOld)
 }
 
-internal class TileAdapter(private val ctx: Context, private val isCircleRow: Boolean = false) : RecyclerView.Adapter<VH>() {
+internal class TileAdapter(private val ctx: Context, private val style: Int) : RecyclerView.Adapter<VH>() {
     var tiles: List<Tile> = emptyList()
 
     override fun getItemCount(): Int = tiles.size
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val circle = style == STYLE_CIRCLE
+        val tileW = if (circle) 100 else 252
+        val tileH = if (circle) 100 else 142
+        val inset = 3
+
         val icon = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
         }
-        if (isCircleRow) {
+        if (circle) {
             roundClip(icon, 0.5f)
         } else {
-            icon.clipToOutline = false
+            roundClipPx(icon, ctx.dpPx(14).toFloat())
         }
 
         val glyph = TextView(ctx).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             visibility = View.GONE
         }
 
-        val cardContent = FrameLayout(ctx).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = if (isCircleRow) ctx.dpPx(36).toFloat() else 0f
-                setColor(Color.parseColor("#202433"))
-            }
+        fun cardBg(focused: Boolean): GradientDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = if (circle) ctx.dpPx(tileW).toFloat() else ctx.dpPx(17).toFloat()
+            setColor(Color.parseColor(if (focused) "#3A4158" else "#202433"))
+            setStroke(if (focused) ctx.dpPx(3) else 0, Color.WHITE)
         }
 
-        val width = if (isCircleRow) 90 else 110
-        val height = if (isCircleRow) 90 else 165
-        val imgWidth = if (isCircleRow) 72 else 110
-        val imgHeight = if (isCircleRow) 72 else 165
-
-        cardContent.addView(icon, FrameLayout.LayoutParams(ctx.dpPx(imgWidth), ctx.dpPx(imgHeight), Gravity.CENTER))
+        val cardContent = FrameLayout(ctx).apply {
+            background = cardBg(false)
+        }
+        cardContent.addView(
+            icon,
+            FrameLayout.LayoutParams(
+                ctx.dpPx(tileW - inset * 2),
+                ctx.dpPx(tileH - inset * 2),
+                Gravity.CENTER
+            )
+        )
         cardContent.addView(
             glyph,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -183,7 +215,7 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
 
         val label = TextView(ctx).apply {
             setTextColor(Color.parseColor("#B3FFFFFF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -196,35 +228,28 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
             isClickable = true
             isLongClickable = true
             layoutParams = RecyclerView.LayoutParams(
-                ctx.dpPx(width),
+                ctx.dpPx(tileW),
                 RecyclerView.LayoutParams.WRAP_CONTENT
             ).apply {
-                rightMargin = ctx.dpPx(12)
+                rightMargin = ctx.dpPx(28)
             }
         }
 
-        val cardParams = LinearLayout.LayoutParams(ctx.dpPx(width), ctx.dpPx(height))
-        root.addView(cardContent, cardParams)
+        root.addView(cardContent, LinearLayout.LayoutParams(ctx.dpPx(tileW), ctx.dpPx(tileH)))
 
         val labelParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            topMargin = ctx.dpPx(4)
+            topMargin = ctx.dpPx(8)
         }
         root.addView(label, labelParams)
 
         root.setOnFocusChangeListener { v, hasFocus ->
-            val scale = if (hasFocus) 1.1f else 1f
+            val scale = if (hasFocus) (if (circle) 1.12f else 1.08f) else 1f
             v.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
             v.translationZ = if (hasFocus) 16f else 0f
-
-            cardContent.background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = if (isCircleRow) ctx.dpPx(36).toFloat() else 0f
-                setColor(Color.parseColor(if (hasFocus) "#3A4158" else "#202433"))
-                setStroke(if (hasFocus) ctx.dpPx(3) else 0, Color.WHITE)
-            }
+            cardContent.background = cardBg(hasFocus)
             label.setTextColor(Color.parseColor(if (hasFocus) "#FFFFFF" else "#B3FFFFFF"))
             if (hasFocus) {
                 val t = v.tag as? Tile
@@ -239,7 +264,7 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
         holder.root.tag = t
         if (t.imageUrl != null) {
             holder.icon.visibility = View.VISIBLE
-            holder.icon.loadUrl(t.imageUrl, 220)
+            holder.icon.loadUrl(t.imageUrl, 300)
             holder.glyph.visibility = View.GONE
             holder.label.visibility = View.VISIBLE
             holder.label.text = t.label
@@ -267,11 +292,11 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
 class MainActivity : Activity() {
 
     private lateinit var scroll: ScrollView
-    private lateinit var heroCardBg: FrameLayout
     private lateinit var heroBackdropImage: ImageView
     private lateinit var heroKicker: TextView
     private lateinit var heroTitle: TextView
     private lateinit var heroDesc: TextView
+    private lateinit var watchButton: TextView
     private lateinit var resumeBox: LinearLayout
     private lateinit var resumeIcon: ImageView
     private lateinit var resumeTitle: TextView
@@ -281,9 +306,9 @@ class MainActivity : Activity() {
     private lateinit var inputsRow: RecyclerView
     private lateinit var inputsLabel: TextView
 
-    private val topPicksAdapter by lazy { TileAdapter(this, false) }
-    private val appsAdapter by lazy { TileAdapter(this, true) }
-    private val inputsAdapter by lazy { TileAdapter(this, false) }
+    private val topPicksAdapter by lazy { TileAdapter(this, STYLE_CARD) }
+    private val appsAdapter by lazy { TileAdapter(this, STYLE_CIRCLE) }
+    private val inputsAdapter by lazy { TileAdapter(this, STYLE_CIRCLE) }
     private var apps: List<AppItem> = emptyList()
     private var trendingMovies: List<TmdbItem> = emptyList()
 
@@ -293,10 +318,10 @@ class MainActivity : Activity() {
     private val previewHandler = Handler(Looper.getMainLooper())
     private var previewRunnable: Runnable? = null
 
-    // Hero banner changes every 12 seconds, and holds still while you are on it or on the trending row
+    // Backdrop changes every 12 seconds, and holds still while you are on the Watch button, the resume box or the trending row
     private val heroIntervalMs = 12000L
 
-    // Apps the "Movies" and "Live" shortcuts open by default. Hold OK on Live or on the hero banner to change them.
+    // Apps the "Movies" and "Live" shortcuts open by default. Hold OK on Live or on the Watch button to change them.
     private val defaultTargets = mapOf(
         "movies" to "com.community.mbox.tv",
         "live" to "com.world.youcinetv"
@@ -325,10 +350,10 @@ class MainActivity : Activity() {
 
     private fun sectionLabel(text: String): TextView = TextView(this).apply {
         this.text = text
-        setTextColor(Color.parseColor("#DEFFFFFF"))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        setTextColor(Color.parseColor("#E6FFFFFF"))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(0, dpPx(16), 0, dpPx(8))
+        setPadding(0, dpPx(20), 0, dpPx(6))
     }
 
     private fun makeRow(a: TileAdapter): RecyclerView = RecyclerView(this).apply {
@@ -336,6 +361,7 @@ class MainActivity : Activity() {
         this.adapter = a
         clipToPadding = false
         clipChildren = false
+        setPadding(0, dpPx(14), 0, dpPx(14))
         overScrollMode = View.OVER_SCROLL_NEVER
         itemAnimator = null
     }
@@ -347,10 +373,29 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.parseColor("#0A0D14"))
         }
 
+        // --- 0. FULL-SCREEN BACKDROP (the hero) + dark fades so text stays readable ---
+        heroBackdropImage = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        val scrimLeft = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#E60A0D14"), Color.parseColor("#800A0D14"), Color.parseColor("#000A0D14"))
+            )
+        }
+        val scrimBottom = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#000A0D14"), Color.parseColor("#990A0D14"), Color.parseColor("#F00A0D14"))
+            )
+        }
+        val full = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        rootLayout.addView(heroBackdropImage, full)
+        rootLayout.addView(scrimLeft, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        rootLayout.addView(scrimBottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
         val contentContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
-            setPadding(dpPx(48), dpPx(24), dpPx(48), dpPx(48))
+            setPadding(dpPx(56), dpPx(24), dpPx(56), dpPx(40))
         }
 
         // --- 1. TOP NAVIGATION BAR ---
@@ -386,12 +431,12 @@ class MainActivity : Activity() {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
                     cornerRadius = dpPx(20).toFloat()
-                    setColor(Color.parseColor(if (index == 1) "#FFFFFF" else "#1F2430"))
+                    setColor(Color.parseColor(if (index == 1) "#FFFFFF" else "#661F2430"))
                 }
                 setOnClickListener {
                     when (tab) {
                         "Search" -> Toast.makeText(this@MainActivity, "Opening Search...", Toast.LENGTH_SHORT).show()
-                        "Home" -> { scroll.smoothScrollTo(0, 0); heroCardBg.requestFocus() }
+                        "Home" -> { scroll.smoothScrollTo(0, 0); watchButton.requestFocus() }
                         "Live" -> openTarget("live", "Live")
                         "Apps" -> scroll.smoothScrollTo(0, appsRow.top)
                     }
@@ -406,7 +451,7 @@ class MainActivity : Activity() {
                 setOnFocusChangeListener { v, hasFocus ->
                     v.animate().scaleX(if (hasFocus) 1.08f else 1f).scaleY(if (hasFocus) 1.08f else 1f).setDuration(120).start()
                     val bg = background as? GradientDrawable
-                    bg?.setColor(Color.parseColor(if (hasFocus) "#3A4158" else if (index == 1) "#FFFFFF" else "#1F2430"))
+                    bg?.setColor(Color.parseColor(if (hasFocus) "#3A4158" else if (index == 1) "#FFFFFF" else "#661F2430"))
                     setTextColor(Color.parseColor(if (hasFocus) "#FFFFFF" else if (index == 1) "#000000" else "#DEFFFFFF"))
                 }
             }
@@ -437,14 +482,14 @@ class MainActivity : Activity() {
         val clock = TextClock(this).apply {
             setFormat12Hour("h:mm")
             setFormat24Hour("HH:mm")
-            setTextColor(Color.parseColor("#99FFFFFF"))
+            setTextColor(Color.parseColor("#B3FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dpPx(16), 0, dpPx(12), 0)
         }
         val brandLabel = TextView(this).apply {
             text = "Google TV"
-            setTextColor(Color.parseColor("#99FFFFFF"))
+            setTextColor(Color.parseColor("#B3FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -453,29 +498,58 @@ class MainActivity : Activity() {
 
         contentContainer.addView(navBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
+        // Flexible gap: pushes the hero text and the rows toward the bottom of the screen when there is room
+        contentContainer.addView(View(this), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(24), 1f))
 
-        // --- 2. CINEMATIC HERO BANNER & RESUME BOX ---
-        heroBackdropImage = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-
+        // --- 2. HERO TEXT (over the full-screen backdrop) + RESUME BOX ---
         heroKicker = TextView(this).apply {
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(Color.parseColor("#7DD3FC"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.1f
+            letterSpacing = 0.12f
         }
         heroTitle = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            setShadowLayer(8f, 0f, 2f, Color.parseColor("#99000000"))
         }
         heroDesc = TextView(this).apply {
             text = "Loading latest entertainment releases..."
-            setTextColor(Color.parseColor("#DDFFFFFF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(Color.parseColor("#E6FFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
+            setShadowLayer(6f, 0f, 1f, Color.parseColor("#99000000"))
+        }
+        watchButton = TextView(this).apply {
+            text = "Watch now"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dpPx(32), dpPx(11), dpPx(32), dpPx(11))
+            isFocusable = true
+            isClickable = true
+            isLongClickable = true
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpPx(24).toFloat()
+                setColor(Color.parseColor("#55FFFFFF"))
+            }
+            setOnClickListener { openTarget("movies", "Movies") }
+            setOnLongClickListener {
+                pickTarget("movies", "Choose the app for Movies")
+                true
+            }
+            setOnFocusChangeListener { v, hasFocus ->
+                v.animate().scaleX(if (hasFocus) 1.06f else 1f).scaleY(if (hasFocus) 1.06f else 1f).setDuration(120).start()
+                val bg = background as? GradientDrawable
+                bg?.setColor(Color.parseColor(if (hasFocus) "#FFFFFF" else "#55FFFFFF"))
+                setTextColor(Color.parseColor(if (hasFocus) "#000000" else "#FFFFFF"))
+            }
         }
 
         val heroTextLayout = LinearLayout(this).apply {
@@ -483,17 +557,17 @@ class MainActivity : Activity() {
             addView(heroKicker)
             addView(heroTitle)
             addView(heroDesc)
-            val p = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            p.leftMargin = dpPx(20)
-            layoutParams = p
+            val bp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            bp.topMargin = dpPx(16)
+            addView(watchButton, bp)
         }
 
-        // Left side "Continue watching" card inside the hero banner: app icon + app name
+        // "Continue watching" card: app icon + app name, on the right of the hero text
         resumeIcon = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         roundClip(resumeIcon, 0.22f)
         resumeAppLabel = TextView(this).apply {
             text = "CONTINUE WATCHING"
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(Color.parseColor("#7DD3FC"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.DEFAULT_BOLD
         }
@@ -517,7 +591,7 @@ class MainActivity : Activity() {
             setPadding(dpPx(14), dpPx(10), dpPx(14), dpPx(10))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpPx(8).toFloat()
+                cornerRadius = dpPx(14).toFloat()
                 setColor(Color.parseColor("#CC1E2433"))
                 setStroke(dpPx(2), Color.parseColor("#3B82F6"))
             }
@@ -539,50 +613,15 @@ class MainActivity : Activity() {
             }
         }
 
-        val heroInnerRow = LinearLayout(this).apply {
+        val heroRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpPx(32), dpPx(24), dpPx(32), dpPx(24))
+            gravity = Gravity.BOTTOM
+            clipChildren = false
+            addView(heroTextLayout, LinearLayout.LayoutParams(dpPx(640), ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 0, 1f))
             addView(resumeBox)
-            addView(heroTextLayout)
         }
-
-        heroCardBg = FrameLayout(this).apply {
-            isFocusable = true
-            isClickable = true
-            isLongClickable = true
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 0f
-                setColor(Color.parseColor("#0A0D14"))
-            }
-            setOnClickListener {
-                openTarget("movies", "Movies")
-            }
-            setOnLongClickListener {
-                pickTarget("movies", "Choose the app for Movies")
-                true
-            }
-        }
-
-        val fadeOverlay = View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#300A0D14"), Color.parseColor("#990A0D14"), Color.parseColor("#FF0A0D14"))
-            )
-        }
-
-        heroCardBg.addView(heroBackdropImage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        heroCardBg.addView(fadeOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        heroCardBg.addView(heroInnerRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-
-        heroCardBg.setOnFocusChangeListener { v, hasFocus ->
-            val scale = if (hasFocus) 1.02f else 1f
-            v.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
-        }
-
-        contentContainer.addView(heroCardBg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(310)).apply { topMargin = dpPx(8) })
-
+        contentContainer.addView(heroRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // --- 3. CONTENT ROWS ---
         topPicksRow = makeRow(topPicksAdapter)
@@ -591,18 +630,18 @@ class MainActivity : Activity() {
         inputsRow = makeRow(inputsAdapter)
 
         val hint = TextView(this).apply {
-            text = "Hold OK on an app to pin it  •  Hold OK on Live or the banner to choose which app they open"
-            setTextColor(Color.parseColor("#55FFFFFF"))
+            text = "Hold OK on an app to pin it  •  Hold OK on Live or Watch now to choose which app they open"
+            setTextColor(Color.parseColor("#66FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(0, dpPx(12), 0, 0)
+            setPadding(0, dpPx(8), 0, 0)
         }
 
         contentContainer.addView(sectionLabel("Trending Movies & TV"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        contentContainer.addView(topPicksRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(195)))
+        contentContainer.addView(topPicksRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(206)))
         contentContainer.addView(sectionLabel("Your apps"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        contentContainer.addView(appsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(130)))
+        contentContainer.addView(appsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(164)))
         contentContainer.addView(inputsLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        contentContainer.addView(inputsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(130)))
+        contentContainer.addView(inputsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(164)))
         contentContainer.addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         scroll = ScrollView(this).apply {
@@ -667,9 +706,9 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {}
 
-    // ---------- Hero slideshow ----------
+    // ---------- Hero backdrop slideshow ----------
 
-    // The launcher gives the banner focus when it opens, so only pause once you have pressed a remote key
+    // The launcher gives the Watch button focus when it opens, so only pause once you have pressed a remote key
     private var userInteracted = false
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -678,7 +717,7 @@ class MainActivity : Activity() {
     }
 
     private fun heroPaused(): Boolean =
-        userInteracted && (heroCardBg.hasFocus() || topPicksRow.hasFocus())
+        userInteracted && (watchButton.hasFocus() || resumeBox.hasFocus() || topPicksRow.hasFocus())
 
     private fun initHeroCycler() {
         heroRunnable = object : Runnable {
@@ -695,13 +734,13 @@ class MainActivity : Activity() {
     private fun updateHeroBanner(movie: TmdbItem) {
         heroTitle.text = movie.title
         heroDesc.text = movie.overview
-        heroKicker.text = "TRENDING ${movie.mediaType.uppercase()} • WATCH NOW"
+        heroKicker.text = "TRENDING ${movie.mediaType.uppercase()}"
         if (movie.backdropUrl.isNotEmpty()) {
-            heroBackdropImage.loadUrl(movie.backdropUrl, 960, true)
+            heroBackdropImage.loadUrl(movie.backdropUrl, 1280, true)
         }
     }
 
-    /** Called when a trending poster gets focus: show it on the hero banner (after a short pause so fast scrolling stays smooth). */
+    /** Called when a trending card gets focus: show it as the backdrop (after a short pause so fast scrolling stays smooth). */
     private fun previewHero(index: Int) {
         val old = previewRunnable
         if (old != null) previewHandler.removeCallbacks(old)
@@ -751,7 +790,7 @@ class MainActivity : Activity() {
                 rebuildAppsRow()
                 refreshResumeBox()
                 if (focus) {
-                    scroll.postDelayed({ heroCardBg.requestFocus() }, 150)
+                    scroll.postDelayed({ watchButton.requestFocus() }, 150)
                 }
             }
         }.start()
@@ -963,9 +1002,16 @@ class MainActivity : Activity() {
                         val mediaType = item.optString("media_type", "movie")
 
                         val backdropUrl = if (backdropPath.isNotEmpty()) "https://image.tmdb.org/t/p/w1280$backdropPath" else ""
-                        val posterUrl = if (posterPath.isNotEmpty()) "https://image.tmdb.org/t/p/w300$posterPath" else ""
+                        // Landscape card picture: smaller version of the backdrop, or the poster if there is no backdrop
+                        val tileUrl = if (backdropPath.isNotEmpty()) {
+                            "https://image.tmdb.org/t/p/w780$backdropPath"
+                        } else if (posterPath.isNotEmpty()) {
+                            "https://image.tmdb.org/t/p/w300$posterPath"
+                        } else {
+                            ""
+                        }
 
-                        list.add(TmdbItem(title, overview, backdropUrl, posterUrl, mediaType))
+                        list.add(TmdbItem(title, overview, backdropUrl, tileUrl, mediaType))
                     }
 
                     runOnUiThread {
@@ -992,8 +1038,8 @@ class MainActivity : Activity() {
                 Tile(
                     label = movie.title,
                     iconDrawable = null,
-                    imageUrl = movie.posterUrl.ifEmpty { null },
-                    glyph = if (movie.posterUrl.isEmpty()) movie.title.take(2).uppercase() else null,
+                    imageUrl = movie.tileUrl.ifEmpty { null },
+                    glyph = if (movie.tileUrl.isEmpty()) movie.title.take(2).uppercase() else null,
                     onClick = { openTarget("movies", "Movies") },
                     onFocused = { previewHero(index) }
                 )
