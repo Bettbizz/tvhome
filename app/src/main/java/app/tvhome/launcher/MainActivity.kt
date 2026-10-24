@@ -23,6 +23,8 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
@@ -355,7 +357,7 @@ class MainActivity : Activity() {
         setTextColor(Color.parseColor("#E6FFFFFF"))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(0, dpPx(20), 0, dpPx(6))
+        setPadding(0, dpPx(6), 0, 0)
     }
 
     private fun makeRow(a: TileAdapter): RecyclerView = RecyclerView(this).apply {
@@ -363,7 +365,7 @@ class MainActivity : Activity() {
         this.adapter = a
         clipToPadding = false
         clipChildren = false
-        setPadding(0, dpPx(14), 0, dpPx(14))
+        setPadding(0, dpPx(8), 0, dpPx(6))
         overScrollMode = View.OVER_SCROLL_NEVER
         itemAnimator = null
     }
@@ -412,7 +414,7 @@ class MainActivity : Activity() {
             roundClip(this, 0.5f)
             isFocusable = true
             isClickable = true
-            setOnClickListener { Toast.makeText(this@MainActivity, "Profiles & Accounts", Toast.LENGTH_SHORT).show() }
+            setOnClickListener { showProfileMenu() }
             setOnFocusChangeListener { v, hasFocus ->
                 v.animate().scaleX(if (hasFocus) 1.15f else 1f).scaleY(if (hasFocus) 1.15f else 1f).setDuration(120).start()
             }
@@ -437,7 +439,7 @@ class MainActivity : Activity() {
                 }
                 setOnClickListener {
                     when (tab) {
-                        "Search" -> Toast.makeText(this@MainActivity, "Opening Search...", Toast.LENGTH_SHORT).show()
+                        "Search" -> showSearch()
                         "Home" -> { scroll.smoothScrollTo(0, 0); watchButton.requestFocus() }
                         "Live" -> openTarget("live", "Live")
                         "Apps" -> scroll.smoothScrollTo(0, appsRow.top)
@@ -471,12 +473,20 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             isFocusable = true
             isClickable = true
-            setPadding(dpPx(8), dpPx(4), dpPx(8), dpPx(4))
+            setPadding(dpPx(10), dpPx(6), dpPx(10), dpPx(6))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpPx(20).toFloat()
+                setColor(Color.TRANSPARENT)
+            }
             setOnClickListener {
                 try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
             }
             setOnFocusChangeListener { v, hasFocus ->
                 v.animate().scaleX(if (hasFocus) 1.15f else 1f).scaleY(if (hasFocus) 1.15f else 1f).setDuration(120).start()
+                val bg = v.background as? GradientDrawable
+                bg?.setColor(if (hasFocus) Color.parseColor("#E61A1F2E") else Color.TRANSPARENT)
+                bg?.setStroke(if (hasFocus) dpPx(2) else 0, Color.WHITE)
             }
         }
         navBar.addView(settingsIcon)
@@ -490,7 +500,7 @@ class MainActivity : Activity() {
             setPadding(dpPx(16), 0, dpPx(12), 0)
         }
         val brandLabel = TextView(this).apply {
-            text = "Google TV"
+            text = "Bizzfy TV"
             setTextColor(Color.parseColor("#B3FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
@@ -640,13 +650,13 @@ class MainActivity : Activity() {
         }
 
         contentContainer.addView(sectionLabel("Trending Movies & TV"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        contentContainer.addView(topPicksRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(206)))
+        contentContainer.addView(topPicksRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(184)))
         contentContainer.addView(sectionLabel("Favorite Apps"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        contentContainer.addView(favoritesRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(164)))
+        contentContainer.addView(favoritesRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(146)))
         contentContainer.addView(sectionLabel("Your apps"),LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        contentContainer.addView(appsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(164)))
+        contentContainer.addView(appsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(146)))
         contentContainer.addView(inputsLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        contentContainer.addView(inputsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(164)))
+        contentContainer.addView(inputsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(146)))
         contentContainer.addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         scroll = ScrollView(this).apply {
@@ -710,6 +720,88 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {}
+
+    // ---------- Search and profile ----------
+
+    private fun showSearch() {
+        val input = EditText(this).apply {
+            hint = "Search apps and trending titles"
+            setSingleLine(true)
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            setPadding(dpPx(24), dpPx(16), dpPx(24), dpPx(16))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Search")
+            .setView(input)
+            .setPositiveButton("Search") { _, _ -> runSearch(input.text.toString()) }
+            .setNegativeButton("Cancel", null)
+            .create()
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                dialog.dismiss()
+                runSearch(input.text.toString())
+                true
+            } else {
+                false
+            }
+        }
+        dialog.show()
+    }
+
+    private fun runSearch(raw: String) {
+        val query = raw.trim().lowercase()
+        if (query.isEmpty()) return
+        val labels = ArrayList<String>()
+        val actions = ArrayList<() -> Unit>()
+        for (a in apps.filter { it.label.lowercase().contains(query) }) {
+            labels.add("App: ${a.label}")
+            actions.add { launch(a) }
+        }
+        for (m in trendingMovies.filter { it.title.lowercase().contains(query) }) {
+            labels.add("Trending: ${m.title}")
+            actions.add { openTarget("movies", "Movies") }
+        }
+        labels.add("Open the Movies app to search there")
+        actions.add { openTarget("movies", "Movies") }
+        AlertDialog.Builder(this)
+            .setTitle("Results for \"${raw.trim()}\"")
+            .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
+            .show()
+    }
+
+    private fun showProfileMenu() {
+        val items = arrayOf(
+            "Choose the Movies app",
+            "Choose the Live app",
+            "Clear Continue Watching",
+            "Clear Favorites",
+            "Accounts & sign-in",
+            "TV settings"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Bizzfy TV")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> pickTarget("movies", "Choose the app for Movies")
+                    1 -> pickTarget("live", "Choose the app for Live")
+                    2 -> {
+                        prefs().edit().remove("last_media_pkg").remove("last_media_time").apply()
+                        refreshResumeBox()
+                        Toast.makeText(this, "Continue Watching cleared", Toast.LENGTH_SHORT).show()
+                    }
+                    3 -> {
+                        prefs().edit().remove("favs").apply()
+                        rebuildAppsRow()
+                        Toast.makeText(this, "Favorites cleared", Toast.LENGTH_SHORT).show()
+                    }
+                    4 -> try { startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) } catch (_: Exception) {
+                        Toast.makeText(this, "Can't open Accounts on this TV", Toast.LENGTH_SHORT).show()
+                    }
+                    5 -> try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
+                }
+            }
+            .show()
+    }
 
     // ---------- Hero backdrop slideshow ----------
 
