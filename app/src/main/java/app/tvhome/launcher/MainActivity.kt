@@ -2,8 +2,7 @@ package app.tvhome.launcher
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.usage.UsageEvents
-import android.app.usage.UsageStatsManager
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -681,7 +680,6 @@ class MainActivity : Activity() {
         fetchTmdbTrending()
     }
 
-    // ---------- Source / Input Remote Button Interception ----------
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             val code = event.keyCode
