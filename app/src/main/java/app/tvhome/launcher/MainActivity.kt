@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Typeface
@@ -47,12 +48,14 @@ internal data class TmdbItem(
     val title: String,
     val overview: String,
     val backdropUrl: String,
+    val posterUrl: String,
     val mediaType: String
 )
 
 internal class Tile(
     val label: String,
-    val icon: Drawable?,
+    val iconDrawable: Drawable?,
+    val imageUrl: String?,
     val glyph: String?,
     val onClick: () -> Unit,
     val onLongClick: (() -> Unit)? = null
@@ -75,6 +78,23 @@ internal fun roundClip(v: View, fraction: Float) {
         }
     }
     v.clipToOutline = true
+}
+
+// Lightweight zero-dependency image downloader for TV
+internal fun ImageView.loadUrl(url: String) {
+    if (url.isEmpty()) return
+    tag = url
+    setImageDrawable(null)
+    Thread {
+        try {
+            val bmp = BitmapFactory.decodeStream(URL(url).openStream())
+            post {
+                if (tag == url && bmp != null) {
+                    setImageBitmap(bmp)
+                }
+            }
+        } catch (_: Exception) {}
+    }.start()
 }
 
 internal class TileAdapter(private val ctx: Context, private val isCircleRow: Boolean = false) : RecyclerView.Adapter<VH>() {
@@ -108,9 +128,12 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
             }
         }
         
-        val size = if (isCircleRow) 72 else 140
-        val imgSize = if (isCircleRow) 72 else 120
-        cardContent.addView(icon, FrameLayout.LayoutParams(ctx.dpPx(imgSize), ctx.dpPx(imgSize), Gravity.CENTER))
+        val width = if (isCircleRow) 90 else 110
+        val height = if (isCircleRow) 90 else 165
+        val imgWidth = if (isCircleRow) 72 else 110
+        val imgHeight = if (isCircleRow) 72 else 165
+
+        cardContent.addView(icon, FrameLayout.LayoutParams(ctx.dpPx(imgWidth), ctx.dpPx(imgHeight), Gravity.CENTER))
         cardContent.addView(
             glyph,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -118,7 +141,7 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
 
         val label = TextView(ctx).apply {
             setTextColor(Color.parseColor("#B3FFFFFF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -131,26 +154,26 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
             isClickable = true
             isLongClickable = true
             layoutParams = RecyclerView.LayoutParams(
-                ctx.dpPx(if (isCircleRow) 90 else 160), 
+                ctx.dpPx(width), 
                 RecyclerView.LayoutParams.WRAP_CONTENT
             ).apply {
-                rightMargin = ctx.dpPx(14)
+                rightMargin = ctx.dpPx(12)
             }
         }
 
-        val cardParams = LinearLayout.LayoutParams(ctx.dpPx(size), ctx.dpPx(size))
+        val cardParams = LinearLayout.LayoutParams(ctx.dpPx(width), ctx.dpPx(height))
         root.addView(cardContent, cardParams)
 
         val labelParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            topMargin = ctx.dpPx(6)
+            topMargin = ctx.dpPx(4)
         }
         root.addView(label, labelParams)
 
         root.setOnFocusChangeListener { v, hasFocus ->
-            val scale = if (hasFocus) 1.12f else 1f
+            val scale = if (hasFocus) 1.1f else 1f
             v.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
             v.translationZ = if (hasFocus) 16f else 0f
             
@@ -167,9 +190,15 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val t = tiles[position]
-        if (t.icon != null) {
+        if (t.imageUrl != null) {
             holder.icon.visibility = View.VISIBLE
-            holder.icon.setImageDrawable(t.icon)
+            holder.icon.loadUrl(t.imageUrl)
+            holder.glyph.visibility = View.GONE
+            holder.label.visibility = View.VISIBLE
+            holder.label.text = t.label
+        } else if (t.iconDrawable != null) {
+            holder.icon.visibility = View.VISIBLE
+            holder.icon.setImageDrawable(t.iconDrawable)
             holder.glyph.visibility = View.GONE
             holder.label.visibility = View.VISIBLE
             holder.label.text = t.label
@@ -183,12 +212,7 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
         holder.root.setOnClickListener { t.onClick() }
         val lc = t.onLongClick
         holder.root.setOnLongClickListener {
-            if (lc != null) {
-                lc()
-                true
-            } else {
-                false
-            }
+            if (lc != null) { lc(); true } else false
         }
     }
 }
@@ -197,6 +221,7 @@ class MainActivity : Activity() {
 
     private lateinit var scroll: ScrollView
     private lateinit var heroCardBg: FrameLayout
+    private lateinit var heroBackdropImage: ImageView
     private lateinit var heroIcon: ImageView
     private lateinit var heroKicker: TextView
     private lateinit var heroTitle: TextView
@@ -248,11 +273,17 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.parseColor("#0A0D14"))
         }
 
-        // --- 1. TOP NAVIGATION BAR ---
+        val contentContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            setPadding(dpPx(48), dpPx(24), dpPx(48), dpPx(48))
+        }
+
+        // --- 1. TOP NAVIGATION BAR (Inside ScrollView for proper D-Pad Up/Down Navigation) ---
         val navBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpPx(48), dpPx(24), dpPx(48), 0)
+            setPadding(0, 0, 0, dpPx(16))
         }
 
         val profileAvatar = ImageView(this).apply {
@@ -327,28 +358,35 @@ class MainActivity : Activity() {
         navBar.addView(clock)
         navBar.addView(brandLabel)
 
+        contentContainer.addView(navBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // --- 2. CINEMATIC HERO BANNER ---
+
+        // --- 2. CINEMATIC HERO BANNER (Larger, Immersive with Backdrop Art & Fade Gradient) ---
+        heroBackdropImage = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        roundClip(heroBackdropImage, 0.16f)
+
         heroIcon = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         roundClip(heroIcon, 0.15f)
 
         heroKicker = TextView(this).apply {
             setTextColor(Color.parseColor("#38BDF8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.1f
         }
         heroTitle = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         heroDesc = TextView(this).apply {
             text = "Loading latest entertainment releases..."
-            setTextColor(Color.parseColor("#B3FFFFFF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(Color.parseColor("#CCFFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
@@ -358,31 +396,46 @@ class MainActivity : Activity() {
             addView(heroKicker)
             addView(heroTitle)
             addView(heroDesc)
+            val p = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            p.topMargin = dpPx(6)
+            layoutParams = p
         }
 
         heroCardBg = FrameLayout(this).apply {
-            setPadding(dpPx(32), dpPx(24), dpPx(32), dpPx(24))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.parseColor("#CC0F1420"), Color.parseColor("#440F1420"))
-            ).apply { cornerRadius = dpPx(16).toFloat() }
             isFocusable = true
             isClickable = true
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpPx(16).toFloat()
+                setColor(Color.parseColor("#151922"))
+            }
         }
-        
-        val heroInnerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(heroIcon, LinearLayout.LayoutParams(dpPx(110), dpPx(70)))
-            val tParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dpPx(24) }
-            addView(heroTextLayout, tParams)
+
+        // Layer backdrop image inside hero card with a fading gradient mask look
+        val fadeOverlay = View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#E60A0D14"), Color.parseColor("#800A0D14"), Color.parseColor("#200A0D14"))
+            )
         }
-        heroCardBg.addView(heroInnerRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+
+        val heroInnerLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.BOTTOM
+            setPadding(dpPx(32), dpPx(24), dpPx(32), dpPx(24))
+            addView(heroTextLayout)
+        }
+
+        heroCardBg.addView(heroBackdropImage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        heroCardBg.addView(fadeOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        heroCardBg.addView(heroInnerLayout, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         heroCardBg.setOnFocusChangeListener { v, hasFocus ->
             val scale = if (hasFocus) 1.02f else 1f
             v.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
         }
+
+        contentContainer.addView(heroCardBg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(240)).apply { topMargin = dpPx(8) })
 
 
         // --- 3. CONTENT ROWS ---
@@ -391,34 +444,24 @@ class MainActivity : Activity() {
         inputsLabel = sectionLabel("Inputs & Sources")
         inputsRow = makeRow(inputsAdapter)
 
-        val contentContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            setPadding(dpPx(48), dpPx(20), dpPx(48), dpPx(48))
-            
-            addView(heroCardBg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(140)).apply { topMargin = dpPx(16) })
-            addView(sectionLabel("Trending Movies & TV"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(topPicksRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(120)))
-            addView(sectionLabel("Your apps"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(appsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(110)))
-            addView(inputsLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(inputsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(120)))
-        }
+        contentContainer.addView(sectionLabel("Trending Movies & TV"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        contentContainer.addView(topPicksRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(195)))
+        contentContainer.addView(sectionLabel("Your apps"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        contentContainer.addView(appsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(130)))
+        contentContainer.addView(inputsLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        contentContainer.addView(inputsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(130)))
 
         scroll = ScrollView(this).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             clipChildren = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            setPadding(0, dpPx(70), 0, 0)
             addView(contentContainer)
         }
 
         rootLayout.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        rootLayout.addView(navBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(70)))
-
         setContentView(rootLayout)
-        
+
         loadApps(true)
         fetchTmdbTrending()
     }
@@ -496,37 +539,44 @@ class MainActivity : Activity() {
             try {
                 val url = URL("https://api.themoviedb.org/3/trending/all/week?api_key=$TMDB_API_KEY")
                 val conn = url.openConnection() as HttpsURLConnection
+                conn.connectTimeout = 5000
+                conn.readTimeout = 5000
                 conn.requestMethod = "GET"
-                val responseString = conn.inputStream.bufferedReader().use { it.readText() }
                 
-                val json = JSONObject(responseString)
-                val results = json.getJSONArray("results")
-                val list = ArrayList<TmdbItem>()
+                if (conn.responseCode == 200) {
+                    val responseString = conn.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(responseString)
+                    val results = json.getJSONArray("results")
+                    val list = ArrayList<TmdbItem>()
 
-                for (i in 0 until results.length()) {
-                    val item = results.getJSONObject(i)
-                    val title = item.optString("title").ifEmpty { item.optString("name", "Unknown Title") }
-                    val overview = item.optString("overview", "")
-                    val backdropPath = item.optString("backdrop_path", "")
-                    val mediaType = item.optString("media_type", "movie")
-                    val backdropUrl = if (backdropPath.isNotEmpty()) "https://image.tmdb.org/t/p/w500$backdropPath" else ""
+                    for (i in 0 until results.length()) {
+                        val item = results.getJSONObject(i)
+                        val title = item.optString("title").ifEmpty { item.optString("name", "Unknown Title") }
+                        val overview = item.optString("overview", "")
+                        val backdropPath = item.optString("backdrop_path", "")
+                        val posterPath = item.optString("poster_path", "")
+                        val mediaType = item.optString("media_type", "movie")
+                        
+                        val backdropUrl = if (backdropPath.isNotEmpty()) "https://image.tmdb.org/t/p/w1280$backdropPath" else ""
+                        val posterUrl = if (posterPath.isNotEmpty()) "https://image.tmdb.org/t/p/w300$posterPath" else ""
 
-                    list.add(TmdbItem(title, overview, backdropUrl, mediaType))
-                }
+                        list.add(TmdbItem(title, overview, backdropUrl, posterUrl, mediaType))
+                    }
 
-                runOnUiThread {
-                    trendingMovies = list
-                    updateHeroAndShelves()
+                    runOnUiThread {
+                        trendingMovies = list
+                        updateHeroAndShelves()
+                    }
                 }
             } catch (e: Exception) {
-                // Handle offline or bad request gracefully
+                e.printStackTrace()
             }
         }.start()
     }
 
     private fun rebuildAppsRow() {
         appsAdapter.tiles = apps.map { app ->
-            Tile(app.label, app.icon, null, { launch(app) }, { togglePin(app) })
+            Tile(app.label, app.icon, null, null, { launch(app) }, { togglePin(app) })
         }
         appsAdapter.notifyDataSetChanged()
 
@@ -543,13 +593,17 @@ class MainActivity : Activity() {
             heroTitle.text = featured.title
             heroDesc.text = featured.overview
             heroKicker.text = "TRENDING ${featured.mediaType.uppercase()} • WATCH NOW"
+            if (featured.backdropUrl.isNotEmpty()) {
+                heroBackdropImage.loadUrl(featured.backdropUrl)
+            }
 
-            // Populate Top Picks Shelf with TMDB items
+            // Populate Top Picks Shelf with real TMDB movie/show posters
             topPicksAdapter.tiles = trendingMovies.map { movie ->
                 Tile(
                     label = movie.title,
-                    icon = null,
-                    glyph = movie.title.take(2).uppercase(),
+                    iconDrawable = null,
+                    imageUrl = movie.posterUrl.ifEmpty { null },
+                    glyph = if (movie.posterUrl.isEmpty()) movie.title.take(2).uppercase() else null,
                     onClick = {
                         Toast.makeText(this, "Selected: ${movie.title}", Toast.LENGTH_SHORT).show()
                     }
@@ -567,7 +621,7 @@ class MainActivity : Activity() {
                 if (!info.isPassthroughInput) continue
                 val name = (info.loadCustomLabel(this) ?: info.loadLabel(this))?.toString() ?: info.id
                 val id = info.id
-                out.add(Tile(name, null, name.take(3).uppercase(), { openInput(id, name) }))
+                out.add(Tile(name, null, null, name.take(3).uppercase(), { openInput(id, name) }))
             }
         } catch (e: Exception) {}
         return out
