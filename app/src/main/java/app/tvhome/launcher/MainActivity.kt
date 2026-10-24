@@ -11,9 +11,6 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
-import android.media.tv.TvContract
-import android.media.tv.TvInputManager
 import android.os.Bundle
 import android.text.TextUtils
 import android.util.TypedValue
@@ -40,7 +37,6 @@ internal data class AppItem(
     val key: String get() = component.flattenToString()
 }
 
-/** One tile in a row: an app (icon) or an input (text glyph). */
 internal class Tile(
     val label: String,
     val icon: Drawable?,
@@ -68,41 +64,7 @@ internal fun roundClip(v: View, fraction: Float) {
     v.clipToOutline = true
 }
 
-/**
- * "Liquid glass" without any real blur (cheap on a weak GPU):
- * a translucent diagonal gradient, a thin bright rim, and a soft shine across the top half.
- */
-internal fun glass(ctx: Context, radiusDp: Int, heightDp: Int, bright: Boolean, tint: Boolean = false): Drawable {
-    val r = ctx.dpPx(radiusDp).toFloat()
-    val c1: String
-    val c2: String
-    if (tint) {
-        c1 = if (bright) "#AA7C6BFF" else "#667C6BFF"
-        c2 = if (bright) "#55FF6FB5" else "#22FF6FB5"
-    } else {
-        c1 = if (bright) "#88FFFFFF" else "#44FFFFFF"
-        c2 = if (bright) "#44FFFFFF" else "#14FFFFFF"
-    }
-    val base = GradientDrawable(
-        GradientDrawable.Orientation.TL_BR,
-        intArrayOf(Color.parseColor(c1), Color.parseColor(c2))
-    ).apply {
-        cornerRadius = r
-        setStroke(
-            ctx.dpPx(if (bright) 3 else 1),
-            Color.parseColor(if (bright) "#EEFFFFFF" else "#55FFFFFF")
-        )
-    }
-    val shine = GradientDrawable(
-        GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(Color.parseColor("#55FFFFFF"), Color.parseColor("#00FFFFFF"))
-    ).apply { cornerRadius = r }
-    val layers = LayerDrawable(arrayOf<Drawable>(base, shine))
-    layers.setLayerInset(1, ctx.dpPx(3), ctx.dpPx(3), ctx.dpPx(3), ctx.dpPx(heightDp / 2))
-    return layers
-}
-
-internal class TileAdapter(private val ctx: Context) : RecyclerView.Adapter<VH>() {
+internal class TileAdapter(private val ctx: Context, private val isCircleRow: Boolean = false) : RecyclerView.Adapter<VH>() {
     var tiles: List<Tile> = emptyList()
 
     override fun getItemCount(): Int = tiles.size
@@ -111,55 +73,81 @@ internal class TileAdapter(private val ctx: Context) : RecyclerView.Adapter<VH>(
         val icon = ImageView(ctx).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
         }
-        roundClip(icon, 0.225f)
+        if (isCircleRow) {
+            roundClip(icon, 0.5f)
+        } else {
+            roundClip(icon, 0.15f)
+        }
 
         val glyph = TextView(ctx).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             visibility = View.GONE
         }
 
-        val glassBox = FrameLayout(ctx)
-        glassBox.background = glass(ctx, 30, 120, false)
-        glassBox.addView(icon, FrameLayout.LayoutParams(ctx.dpPx(84), ctx.dpPx(84), Gravity.CENTER))
-        glassBox.addView(
+        val cardContent = FrameLayout(ctx).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = if (isCircleRow) ctx.dpPx(36).toFloat() else ctx.dpPx(12).toFloat()
+                setColor(Color.parseColor("#202433"))
+            }
+        }
+        
+        val size = if (isCircleRow) 72 else 140
+        val imgSize = if (isCircleRow) 72 else 120
+        cardContent.addView(icon, FrameLayout.LayoutParams(ctx.dpPx(imgSize), ctx.dpPx(imgSize), Gravity.CENTER))
+        cardContent.addView(
             glyph,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
 
         val label = TextView(ctx).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(Color.parseColor("#B3FFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setShadowLayer(4f, 0f, 2f, Color.parseColor("#99000000"))
         }
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(ctx.dpPx(8), ctx.dpPx(8), ctx.dpPx(8), ctx.dpPx(8))
             isFocusable = true
             isClickable = true
             isLongClickable = true
-            layoutParams = RecyclerView.LayoutParams(ctx.dpPx(136), RecyclerView.LayoutParams.WRAP_CONTENT)
+            layoutParams = RecyclerView.LayoutParams(
+                ctx.dpPx(if (isCircleRow) 90 else 160), 
+                RecyclerView.LayoutParams.WRAP_CONTENT
+            ).apply {
+                rightMargin = ctx.dpPx(14)
+            }
         }
-        root.addView(glassBox, LinearLayout.LayoutParams(ctx.dpPx(120), ctx.dpPx(120)))
+
+        val cardParams = LinearLayout.LayoutParams(ctx.dpPx(size), ctx.dpPx(size))
+        root.addView(cardContent, cardParams)
+
         val labelParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        labelParams.topMargin = ctx.dpPx(8)
+        ).apply {
+            topMargin = ctx.dpPx(6)
+        }
         root.addView(label, labelParams)
 
         root.setOnFocusChangeListener { v, hasFocus ->
-            val s = if (hasFocus) 1.12f else 1f
-            v.animate().scaleX(s).scaleY(s).setDuration(140).start()
-            v.translationZ = if (hasFocus) 12f else 0f
-            glassBox.background = glass(ctx, 30, 120, hasFocus)
+            val scale = if (hasFocus) 1.12f else 1f
+            v.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
+            v.translationZ = if (hasFocus) 16f else 0f
+            
+            cardContent.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = if (isCircleRow) ctx.dpPx(36).toFloat() else ctx.dpPx(12).toFloat()
+                setColor(Color.parseColor(if (hasFocus) "#3A4158" else "#202433"))
+                setStroke(if (hasFocus) ctx.dpPx(3) else 0, Color.WHITE)
+            }
+            label.setTextColor(Color.parseColor(if (hasFocus) "#FFFFFF" else "#B3FFFFFF"))
         }
         return VH(root, icon, glyph, label)
     }
@@ -176,8 +164,8 @@ internal class TileAdapter(private val ctx: Context) : RecyclerView.Adapter<VH>(
             holder.icon.visibility = View.GONE
             holder.glyph.visibility = View.VISIBLE
             holder.glyph.text = t.glyph ?: t.label
-            holder.label.visibility = View.INVISIBLE
-            holder.label.text = ""
+            holder.label.visibility = View.VISIBLE
+            holder.label.text = t.label
         }
         holder.root.setOnClickListener { t.onClick() }
         val lc = t.onLongClick
@@ -192,24 +180,19 @@ internal class TileAdapter(private val ctx: Context) : RecyclerView.Adapter<VH>(
     }
 }
 
-/**
- * Google-TV-style home: greeting + clock, a large "Continue" card, a row of apps, a row of inputs.
- * OK opens, long-press OK on an app pins it to the front.
- */
 class MainActivity : Activity() {
 
     private lateinit var scroll: ScrollView
-    private lateinit var greetingView: TextView
-    private lateinit var heroCard: LinearLayout
+    private lateinit var heroCardBg: FrameLayout
     private lateinit var heroIcon: ImageView
     private lateinit var heroKicker: TextView
     private lateinit var heroTitle: TextView
+    private lateinit var heroDesc: TextView
     private lateinit var appsRow: RecyclerView
-    private lateinit var inputsLabel: TextView
-    private lateinit var inputsRow: RecyclerView
+    private lateinit var topPicksRow: RecyclerView
 
-    private val appsAdapter by lazy { TileAdapter(this) }
-    private val inputsAdapter by lazy { TileAdapter(this) }
+    private val topPicksAdapter by lazy { TileAdapter(this, false) }
+    private val appsAdapter by lazy { TileAdapter(this, true) }
     private var apps: List<AppItem> = emptyList()
 
     private val packageReceiver = object : BroadcastReceiver() {
@@ -220,24 +203,14 @@ class MainActivity : Activity() {
     private var receiverRegistered = false
 
     private fun prefs() = getSharedPreferences("tvhome", MODE_PRIVATE)
-
     private fun pinnedSet(): Set<String> = prefs().getStringSet("pins", emptySet()) ?: emptySet()
-
-    private fun greeting(): String {
-        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return when {
-            h < 12 -> "Good morning"
-            h < 18 -> "Good afternoon"
-            else -> "Good evening"
-        }
-    }
 
     private fun sectionLabel(text: String): TextView = TextView(this).apply {
         this.text = text
-        setTextColor(Color.parseColor("#CCFFFFFF"))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+        setTextColor(Color.parseColor("#DEFFFFFF"))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(dpPx(8), dpPx(20), dpPx(8), 0)
+        setPadding(0, dpPx(16), 0, dpPx(8))
     }
 
     private fun makeRow(a: TileAdapter): RecyclerView = RecyclerView(this).apply {
@@ -245,7 +218,6 @@ class MainActivity : Activity() {
         this.adapter = a
         clipToPadding = false
         clipChildren = false
-        setPadding(dpPx(8), dpPx(12), dpPx(8), dpPx(12))
         overScrollMode = View.OVER_SCROLL_NEVER
         itemAnimator = null
     }
@@ -253,123 +225,160 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val bg = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.parseColor("#070B18"), Color.parseColor("#1B1048"), Color.parseColor("#3D1A66"))
-        )
-
-        greetingView = TextView(this).apply {
-            setTextColor(Color.parseColor("#B3FFFFFF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+        val rootLayout = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#0A0D14"))
         }
+
+        // --- 1. TOP NAVIGATION BAR (Google TV Pill style)
+        val navBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpPx(48), dpPx(24), dpPx(48), 0)
+        }
+
+        // Profile Avatar placeholder
+        val profileAvatar = ImageView(this).apply {
+            setBackgroundColor(Color.parseColor("#3B82F6"))
+            roundClip(this, 0.5f)
+        }
+        navBar.addView(profileAvatar, LinearLayout.LayoutParams(dpPx(36), dpPx(36)))
+
+        // Navigation Pills
+        val navTabs = listOf("Search", "Home", "Live", "Apps")
+        for ((index, tab) in navTabs.withIndex()) {
+            val pill = TextView(this).apply {
+                text = tab
+                setTextColor(Color.parseColor(if (index == 1) "#000000" else "#DEFFFFFF"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dpPx(20), dpPx(8), dpPx(20), dpPx(8))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dpPx(20).toFloat()
+                    setColor(Color.parseColor(if (index == 1) "#FFFFFF" else "#1F2430"))
+                }
+            }
+            val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = dpPx(12)
+            }
+            navBar.addView(pill, params)
+        }
+
+        // Spacer
+        val spacer = View(this)
+        navBar.addView(spacer, LinearLayout.LayoutParams(0, 0, 1f))
+
+        // Clock & Brand
         val clock = TextClock(this).apply {
             setFormat12Hour("h:mm")
             setFormat24Hour("HH:mm")
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 56f)
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        }
-        val date = TextClock(this).apply {
-            setFormat12Hour("EEEE, d MMMM")
-            setFormat24Hour("EEEE, d MMMM")
             setTextColor(Color.parseColor("#99FFFFFF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-        }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dpPx(8), 0, dpPx(8), dpPx(16))
-            addView(greetingView)
-            addView(clock)
-            addView(date)
-        }
-
-        // --- Hero card
-        heroIcon = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        roundClip(heroIcon, 0.225f)
-        heroKicker = TextView(this).apply {
-            setTextColor(Color.parseColor("#B3FFFFFF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            letterSpacing = 0.15f
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, dpPx(16), 0)
+        }
+        val brandLabel = TextView(this).apply {
+            text = "Google TV"
+            setTextColor(Color.parseColor("#99FFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        navBar.addView(clock)
+        navBar.addView(brandLabel)
+
+
+        // --- 2. CINEMATIC HERO BANNER (Top Picks / Featured)
+        heroIcon = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        roundClip(heroIcon, 0.15f)
+
+        heroKicker = TextView(this).apply {
+            setTextColor(Color.parseColor("#38BDF8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.1f
         }
         heroTitle = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        val heroSub = TextView(this).apply {
-            text = "Press OK to open"
-            setTextColor(Color.parseColor("#99FFFFFF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        heroDesc = TextView(this).apply {
+            text = "Explore trending content and your most active applications right from your home screen."
+            setTextColor(Color.parseColor("#B3FFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
         }
-        val heroText = LinearLayout(this).apply {
+
+        val heroTextLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(heroKicker)
             addView(heroTitle)
-            addView(heroSub)
+            addView(heroDesc)
         }
-        heroCard = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+
+        heroCardBg = FrameLayout(this).apply {
             setPadding(dpPx(32), dpPx(24), dpPx(32), dpPx(24))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#CC0F1420"), Color.parseColor("#440F1420"))
+            ).apply { cornerRadius = dpPx(16).toFloat() }
+            
             isFocusable = true
             isClickable = true
         }
-        heroCard.background = glass(this, 36, 220, false, true)
-        heroCard.addView(heroIcon, LinearLayout.LayoutParams(dpPx(150), dpPx(150)))
-        val heroTextParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        heroTextParams.leftMargin = dpPx(32)
-        heroCard.addView(heroText, heroTextParams)
-        heroCard.setOnFocusChangeListener { v, hasFocus ->
-            val s = if (hasFocus) 1.03f else 1f
-            v.animate().scaleX(s).scaleY(s).setDuration(140).start()
-            heroCard.background = glass(this, 36, 220, hasFocus, true)
+        
+        val heroInnerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(heroIcon, LinearLayout.LayoutParams(dpPx(110), dpPx(70)))
+            val tParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dpPx(24) }
+            addView(heroTextLayout, tParams)
+        }
+        heroCardBg.addView(heroInnerRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+
+        heroCardBg.setOnFocusChangeListener { v, hasFocus ->
+            val scale = if (hasFocus) 1.02f else 1f
+            v.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
+            heroCardBg.background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor(if (hasFocus) "#EE1E2638" else "#CC0F1420"), Color.parseColor("#440F1420"))
+            ).apply { cornerRadius = dpPx(16).toFloat() }
         }
 
-        // --- Rows
+
+        // --- 3. CONTENT ROWS
+        topPicksRow = makeRow(topPicksAdapter)
         appsRow = makeRow(appsAdapter)
-        inputsLabel = sectionLabel("Inputs")
-        inputsRow = makeRow(inputsAdapter)
 
-        val hint = TextView(this).apply {
-            text = "Hold OK on an app to pin it to the front"
-            setTextColor(Color.parseColor("#55FFFFFF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(dpPx(8), dpPx(16), dpPx(8), 0)
-        }
-
-        val content = LinearLayout(this).apply {
+        val contentContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
-            setPadding(dpPx(56), dpPx(36), dpPx(56), dpPx(48))
+            setPadding(dpPx(48), dpPx(20), dpPx(48), dpPx(48))
+            
+            addView(heroCardBg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(140)).apply { topMargin = dpPx(16) })
+            addView(sectionLabel("Top picks for you"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(topPicksRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(120)))
+            addView(sectionLabel("Your apps"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(appsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(110)))
         }
-        val matchWrap = ViewGroup.LayoutParams.MATCH_PARENT
-        content.addView(header, LinearLayout.LayoutParams(matchWrap, ViewGroup.LayoutParams.WRAP_CONTENT))
-        content.addView(heroCard, LinearLayout.LayoutParams(matchWrap, dpPx(220)))
-        content.addView(sectionLabel("Apps"), LinearLayout.LayoutParams(matchWrap, ViewGroup.LayoutParams.WRAP_CONTENT))
-        content.addView(appsRow, LinearLayout.LayoutParams(matchWrap, dpPx(190)))
-        content.addView(inputsLabel, LinearLayout.LayoutParams(matchWrap, ViewGroup.LayoutParams.WRAP_CONTENT))
-        content.addView(inputsRow, LinearLayout.LayoutParams(matchWrap, dpPx(190)))
-        content.addView(hint, LinearLayout.LayoutParams(matchWrap, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         scroll = ScrollView(this).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             clipChildren = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            addView(content)
+            setPadding(0, dpPx(70), 0, 0) // Offset for absolute top navigation bar
+            addView(contentContainer)
         }
 
-        val root = FrameLayout(this)
-        root.background = bg
-        root.addView(
-            scroll,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
-        setContentView(root)
+        rootLayout.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        rootLayout.addView(navBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(70)))
 
+        setContentView(rootLayout)
         loadApps(true)
     }
 
@@ -386,48 +395,21 @@ class MainActivity : Activity() {
         receiverRegistered = true
     }
 
-    override fun onResume() {
-        super.onResume()
-        greetingView.text = greeting()
-    }
-
-    override fun onRestart() {
-        super.onRestart()
-        loadApps(false)
-    }
-
     override fun onStop() {
         super.onStop()
         if (receiverRegistered) {
-            try {
-                unregisterReceiver(packageReceiver)
-            } catch (_: Exception) {
-            }
+            try { unregisterReceiver(packageReceiver) } catch (_: Exception) {}
             receiverRegistered = false
         }
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        // Home pressed while we're already showing: back to the top
         scroll.smoothScrollTo(0, 0)
-        focusFirst()
     }
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onBackPressed() {
-        // A home screen has nowhere to go "back" to; ignore.
-    }
-
-    private fun focusFirst() {
-        scroll.postDelayed({
-            if (heroCard.visibility == View.VISIBLE) {
-                heroCard.requestFocus()
-            } else {
-                appsRow.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus()
-            }
-        }, 150)
-    }
+    override fun onBackPressed() {}
 
     private fun queryApps(): List<AppItem> {
         val pm = packageManager
@@ -461,67 +443,34 @@ class MainActivity : Activity() {
             runOnUiThread {
                 apps = sorted
                 rebuild()
-                if (focus) focusFirst()
+                if (focus) {
+                    scroll.postDelayed({ heroCardBg.requestFocus() }, 150)
+                }
             }
         }.start()
     }
 
     private fun rebuild() {
-        // Apps row
+        // Bottom App Row (Circular Google TV app icons style)
         appsAdapter.tiles = apps.map { app ->
             Tile(app.label, app.icon, null, { launch(app) }, { togglePin(app) })
         }
         appsAdapter.notifyDataSetChanged()
 
-        // Hero card: last opened app, else first pinned, else first app
+        // Top Picks Row (Using available installed apps as recommendations)
+        topPicksAdapter.tiles = apps.map { app ->
+            Tile(app.label, app.icon, null, { launch(app) })
+        }
+        topPicksAdapter.notifyDataSetChanged()
+
+        // Hero Spotlight Card
         val last = prefs().getString("last", null)
-        val pins = pinnedSet()
-        val feature = apps.firstOrNull { it.key == last }
-            ?: apps.firstOrNull { it.key in pins }
-            ?: apps.firstOrNull()
-        if (feature == null) {
-            heroCard.visibility = View.GONE
-        } else {
-            heroCard.visibility = View.VISIBLE
+        val feature = apps.firstOrNull { it.key == last } ?: apps.firstOrNull()
+        if (feature != null) {
             heroIcon.setImageDrawable(feature.icon)
             heroTitle.text = feature.label
-            heroKicker.text = if (last != null && feature.key == last) "CONTINUE" else "FEATURED"
-            heroCard.setOnClickListener { launch(feature) }
-        }
-
-        // Inputs row (HDMI, AV, ...), only if the TV reports any
-        val inputs = queryInputs()
-        inputsAdapter.tiles = inputs
-        inputsAdapter.notifyDataSetChanged()
-        val vis = if (inputs.isEmpty()) View.GONE else View.VISIBLE
-        inputsLabel.visibility = vis
-        inputsRow.visibility = vis
-    }
-
-    private fun queryInputs(): List<Tile> {
-        val out = ArrayList<Tile>()
-        try {
-            val tim = getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager ?: return out
-            for (info in tim.tvInputList) {
-                if (!info.isPassthroughInput) continue
-                val name = (info.loadCustomLabel(this) ?: info.loadLabel(this))?.toString() ?: info.id
-                val id = info.id
-                out.add(Tile(name, null, name, { openInput(id, name) }))
-            }
-        } catch (e: Exception) {
-            // Not available on this firmware: leave the row hidden
-        }
-        return out
-    }
-
-    private fun openInput(inputId: String, name: String) {
-        try {
-            val uri = TvContract.buildChannelUriForPassthroughInput(inputId)
-            startActivity(
-                Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        } catch (e: Exception) {
-            Toast.makeText(this, "Can't switch to $name from here yet", Toast.LENGTH_LONG).show()
+            heroKicker.text = if (last != null && feature.key == last) "CONTINUE WATCHING" else "TRENDING"
+            heroCardBg.setOnClickListener { launch(feature) }
         }
     }
 
@@ -541,11 +490,7 @@ class MainActivity : Activity() {
         val pins = HashSet<String>(pinnedSet())
         val nowPinned = if (pins.remove(item.key)) false else pins.add(item.key)
         prefs().edit().putStringSet("pins", pins).apply()
-        Toast.makeText(
-            this,
-            if (nowPinned) "${item.label} pinned to the front" else "${item.label} unpinned",
-            Toast.LENGTH_SHORT
-        ).show()
+        Toast.makeText(this, if (nowPinned) "${item.label} pinned" else "${item.label} unpinned", Toast.LENGTH_SHORT).show()
         loadApps(false)
     }
 }
