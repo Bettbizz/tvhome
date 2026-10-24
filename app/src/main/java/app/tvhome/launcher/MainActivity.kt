@@ -1,6 +1,7 @@
 package app.tvhome.launcher
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -169,7 +170,7 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            topMargin = ctx.dpPx(4)
+            topMargin = dpPx(4)
         }
         root.addView(label, labelParams)
 
@@ -226,6 +227,9 @@ class MainActivity : Activity() {
     private lateinit var heroKicker: TextView
     private lateinit var heroTitle: TextView
     private lateinit var heroDesc: TextView
+    private lateinit var resumeBox: LinearLayout
+    private lateinit var resumeTitle: TextView
+    private lateinit var resumeAppLabel: TextView
     private lateinit var appsRow: RecyclerView
     private lateinit var topPicksRow: RecyclerView
     private lateinit var inputsRow: RecyclerView
@@ -323,17 +327,8 @@ class MainActivity : Activity() {
                         "Search" -> Toast.makeText(this@MainActivity, "Opening Search...", Toast.LENGTH_SHORT).show()
                         "Home" -> { scroll.smoothScrollTo(0, 0); heroCardBg.requestFocus() }
                         "Live" -> {
-                            // Opens YouCine using exact package name
                             val intent = packageManager.getLaunchIntentForPackage("com.world.youcinetv")
-                            try {
-                                if (intent != null) {
-                                    startActivity(intent)
-                                } else {
-                                    Toast.makeText(this@MainActivity, "YouCine not found", Toast.LENGTH_SHORT).show()
-                                }
-                            } catch (e: Exception) {
-                                Toast.makeText(this@MainActivity, "Can't open YouCine", Toast.LENGTH_SHORT).show()
-                            }
+                            try { if (intent != null) startActivity(intent) else Toast.makeText(this@MainActivity, "YouCine not found", Toast.LENGTH_SHORT).show() } catch (_: Exception) {}
                         }
                         "Apps" -> scroll.smoothScrollTo(0, appsRow.top)
                     }
@@ -361,9 +356,7 @@ class MainActivity : Activity() {
             isClickable = true
             setPadding(dpPx(8), dpPx(4), dpPx(8), dpPx(4))
             setOnClickListener {
-                try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (e: Exception) {
-                    Toast.makeText(this@MainActivity, "Can't open settings", Toast.LENGTH_SHORT).show()
-                }
+                try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
             }
             setOnFocusChangeListener { v, hasFocus ->
                 v.animate().scaleX(if (hasFocus) 1.15f else 1f).scaleY(if (hasFocus) 1.15f else 1f).setDuration(120).start()
@@ -391,10 +384,8 @@ class MainActivity : Activity() {
         contentContainer.addView(navBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
 
-        // --- 2. CINEMATIC HERO BANNER ---
-        heroBackdropImage = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-        }
+        // --- 2. CINEMATIC HERO BANNER & RESUME BOX ---
+        heroBackdropImage = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
 
         heroKicker = TextView(this).apply {
             setTextColor(Color.parseColor("#38BDF8"))
@@ -404,7 +395,7 @@ class MainActivity : Activity() {
         }
         heroTitle = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -412,7 +403,7 @@ class MainActivity : Activity() {
         heroDesc = TextView(this).apply {
             text = "Loading latest entertainment releases..."
             setTextColor(Color.parseColor("#DDFFFFFF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
@@ -422,9 +413,62 @@ class MainActivity : Activity() {
             addView(heroKicker)
             addView(heroTitle)
             addView(heroDesc)
-            val p = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            p.topMargin = dpPx(6)
+            val p = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            p.leftMargin = dpPx(20)
             layoutParams = p
+        }
+
+        // Left Side PiP-style "Resume Playing" Floating Card inside Hero Banner
+        resumeAppLabel = TextView(this).apply {
+            text = "RESUME"
+            setTextColor(Color.parseColor("#38BDF8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        resumeTitle = TextView(this).apply {
+            text = "No Active Media"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+
+        resumeBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpPx(14), dpPx(10), dpPx(14), dpPx(10))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpPx(8).toFloat()
+                setColor(Color.parseColor("#CC1E2433"))
+                setStroke(dpPx(2), Color.parseColor("#3B82F6"))
+            }
+            visibility = View.GONE // Hidden by default until active media is found
+            addView(resumeAppLabel)
+            addView(resumeTitle)
+            val p = LinearLayout.LayoutParams(dpPx(200), dpPx(70))
+            layoutParams = p
+            
+            isFocusable = true
+            isClickable = true
+            setOnClickListener {
+                val lastPkg = prefs().getString("last_active_media_pkg", "") ?: ""
+                if (lastPkg.isNotEmpty()) {
+                    try {
+                        val intent = packageManager.getLaunchIntentForPackage(lastPkg)
+                        if (intent != null) startActivity(intent)
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+
+        val heroInnerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpPx(32), dpPx(24), dpPx(32), dpPx(24))
+            addView(resumeBox)
+            addView(heroTextLayout)
         }
 
         heroCardBg = FrameLayout(this).apply {
@@ -447,16 +491,9 @@ class MainActivity : Activity() {
             )
         }
 
-        val heroInnerLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.BOTTOM
-            setPadding(dpPx(36), dpPx(28), dpPx(36), dpPx(28))
-            addView(heroTextLayout)
-        }
-
         heroCardBg.addView(heroBackdropImage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         heroCardBg.addView(fadeOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        heroCardBg.addView(heroInnerLayout, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        heroCardBg.addView(heroInnerRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         heroCardBg.setOnFocusChangeListener { v, hasFocus ->
             val scale = if (hasFocus) 1.02f else 1f
@@ -493,6 +530,37 @@ class MainActivity : Activity() {
         loadApps(true)
         fetchTmdbTrending()
         startHeroCycler()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        checkRecentMediaApp()
+    }
+
+    private fun checkRecentMediaApp() {
+        try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val tasks = am.getRunningTasks(3)
+            val mediaPackages = mapOf(
+                "com.community.mbox.tv" to "MovieBoxTV",
+                "com.world.youcinetv" to "YouCine",
+                "io.gh.reisxd.tizentube.cobalt" to "TizenTube",
+                "com.playfy.tv" to "Playfy TV"
+            )
+
+            for (task in tasks) {
+                val pkg = task.topActivity?.packageName ?: continue
+                if (pkg in mediaPackages) {
+                    val appName = mediaPackages[pkg]!!
+                    prefs().edit().putString("last_active_media_pkg", pkg).apply()
+                    
+                    resumeAppLabel.text = "CONTINUE WATCHING • $appName"
+                    resumeTitle.text = "Tap to Resume Stream"
+                    resumeBox.visibility = View.VISIBLE
+                    return
+                }
+            }
+        } catch (_: Exception) {}
     }
 
     private fun startHeroCycler() {
@@ -546,6 +614,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         scroll.smoothScrollTo(0, 0)
+        checkRecentMediaApp()
     }
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
@@ -664,17 +733,10 @@ class MainActivity : Activity() {
     }
 
     private fun openMovieBox(movieTitle: String) {
-        // Opens MovieBoxTV using exact package name: com.community.mbox.tv
         val intent = packageManager.getLaunchIntentForPackage("com.community.mbox.tv")
         try {
-            if (intent != null) {
-                startActivity(intent)
-            } else {
-                Toast.makeText(this, "MovieBoxTV not found", Toast.LENGTH_SHORT).show()
-            }
-        } catch (e: Exception) {
-            Toast.makeText(this, "Can't open MovieBoxTV", Toast.LENGTH_SHORT).show()
-        }
+            if (intent != null) startActivity(intent) else Toast.makeText(this, "MovieBoxTV not found", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {}
     }
 
     private fun queryInputs(): List<Tile> {
@@ -687,7 +749,7 @@ class MainActivity : Activity() {
                 val id = info.id
                 out.add(Tile(name, null, null, name.take(3).uppercase(), { openInput(id, name) }))
             }
-        } catch (e: Exception) {}
+        } catch (_: Exception) {}
         return out
     }
 
@@ -695,9 +757,7 @@ class MainActivity : Activity() {
         try {
             val uri = TvContract.buildChannelUriForPassthroughInput(inputId)
             startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (e: Exception) {
-            Toast.makeText(this, "Can't switch to $name", Toast.LENGTH_SHORT).show()
-        }
+        } catch (_: Exception) {}
     }
 
     private fun launch(item: AppItem) {
@@ -707,9 +767,7 @@ class MainActivity : Activity() {
                 .setComponent(item.component)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             startActivity(intent)
-        } catch (e: Exception) {
-            Toast.makeText(this, "Can't open ${item.label}", Toast.LENGTH_SHORT).show()
-        }
+        } catch (_: Exception) {}
     }
 
     private fun togglePin(item: AppItem) {
