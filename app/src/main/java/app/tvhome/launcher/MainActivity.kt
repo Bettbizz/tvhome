@@ -1,12 +1,15 @@
 package app.tvhome.launcher
 
 import android.app.Activity
-import android.app.ActivityManager
+import android.app.AlertDialog
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Outline
@@ -20,8 +23,10 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -36,7 +41,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.json.JSONObject
 import java.net.URL
-import java.util.Calendar
+import java.util.concurrent.Executors
 import javax.net.ssl.HttpsURLConnection
 
 internal data class AppItem(
@@ -61,7 +66,8 @@ internal class Tile(
     val imageUrl: String?,
     val glyph: String?,
     val onClick: () -> Unit,
-    val onLongClick: (() -> Unit)? = null
+    val onLongClick: (() -> Unit)? = null,
+    val onFocused: (() -> Unit)? = null
 )
 
 internal class VH(
@@ -83,20 +89,54 @@ internal fun roundClip(v: View, fraction: Float) {
     v.clipToOutline = true
 }
 
-internal fun ImageView.loadUrl(url: String) {
-    if (url.isEmpty()) return
-    tag = url
-    setImageDrawable(null)
-    Thread {
-        try {
-            val bmp = BitmapFactory.decodeStream(URL(url).openStream())
-            post {
-                if (tag == url && bmp != null) {
-                    setImageBitmap(bmp)
+/**
+ * Small image loader for a low-RAM TV: 2 download threads max, 16 MB bitmap cache,
+ * images decoded at reduced size in RGB_565 (half the memory of the default).
+ */
+internal object ImageLoader {
+    private val pool = Executors.newFixedThreadPool(2)
+    private val cache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    fun load(view: ImageView, url: String, targetW: Int, keepOld: Boolean) {
+        view.tag = url
+        val cached = cache.get(url)
+        if (cached != null) {
+            view.setImageBitmap(cached)
+            return
+        }
+        if (!keepOld) view.setImageDrawable(null)
+        pool.execute {
+            try {
+                val conn = URL(url).openConnection()
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                val bytes = conn.getInputStream().use { it.readBytes() }
+                val bounds = BitmapFactory.Options()
+                bounds.inJustDecodeBounds = true
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= targetW) sample *= 2
+                val opts = BitmapFactory.Options()
+                opts.inSampleSize = sample
+                opts.inPreferredConfig = Bitmap.Config.RGB_565
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                if (bmp != null) {
+                    cache.put(url, bmp)
+                    view.post {
+                        if (view.tag == url) view.setImageBitmap(bmp)
+                    }
                 }
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {}
-    }.start()
+        }
+    }
+}
+
+internal fun ImageView.loadUrl(url: String, targetW: Int = 300, keepOld: Boolean = false) {
+    if (url.isEmpty()) return
+    ImageLoader.load(this, url, targetW, keepOld)
 }
 
 internal class TileAdapter(private val ctx: Context, private val isCircleRow: Boolean = false) : RecyclerView.Adapter<VH>() {
@@ -129,7 +169,7 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
                 setColor(Color.parseColor("#202433"))
             }
         }
-        
+
         val width = if (isCircleRow) 90 else 110
         val height = if (isCircleRow) 90 else 165
         val imgWidth = if (isCircleRow) 72 else 110
@@ -156,7 +196,7 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
             isClickable = true
             isLongClickable = true
             layoutParams = RecyclerView.LayoutParams(
-                ctx.dpPx(width), 
+                ctx.dpPx(width),
                 RecyclerView.LayoutParams.WRAP_CONTENT
             ).apply {
                 rightMargin = ctx.dpPx(12)
@@ -178,7 +218,7 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
             val scale = if (hasFocus) 1.1f else 1f
             v.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
             v.translationZ = if (hasFocus) 16f else 0f
-            
+
             cardContent.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = if (isCircleRow) ctx.dpPx(36).toFloat() else 0f
@@ -186,15 +226,20 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
                 setStroke(if (hasFocus) ctx.dpPx(3) else 0, Color.WHITE)
             }
             label.setTextColor(Color.parseColor(if (hasFocus) "#FFFFFF" else "#B3FFFFFF"))
+            if (hasFocus) {
+                val t = v.tag as? Tile
+                t?.onFocused?.invoke()
+            }
         }
         return VH(root, icon, glyph, label)
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val t = tiles[position]
+        holder.root.tag = t
         if (t.imageUrl != null) {
             holder.icon.visibility = View.VISIBLE
-            holder.icon.loadUrl(t.imageUrl)
+            holder.icon.loadUrl(t.imageUrl, 220)
             holder.glyph.visibility = View.GONE
             holder.label.visibility = View.VISIBLE
             holder.label.text = t.label
@@ -228,6 +273,7 @@ class MainActivity : Activity() {
     private lateinit var heroTitle: TextView
     private lateinit var heroDesc: TextView
     private lateinit var resumeBox: LinearLayout
+    private lateinit var resumeIcon: ImageView
     private lateinit var resumeTitle: TextView
     private lateinit var resumeAppLabel: TextView
     private lateinit var appsRow: RecyclerView
@@ -240,12 +286,32 @@ class MainActivity : Activity() {
     private val inputsAdapter by lazy { TileAdapter(this, false) }
     private var apps: List<AppItem> = emptyList()
     private var trendingMovies: List<TmdbItem> = emptyList()
-    
+
     private var currentHeroIndex = 0
     private val heroHandler = Handler(Looper.getMainLooper())
     private lateinit var heroRunnable: Runnable
+    private val previewHandler = Handler(Looper.getMainLooper())
+    private var previewRunnable: Runnable? = null
 
-    private val TMDB_API_KEY = "270da47d83169f9835203d575c1a7d75"
+    // Hero banner changes every 12 seconds, and holds still while you are on it or on the trending row
+    private val heroIntervalMs = 12000L
+
+    // Apps the "Movies" and "Live" shortcuts open by default. Hold OK on Live or on the hero banner to change them.
+    private val defaultTargets = mapOf(
+        "movies" to "com.community.mbox.tv",
+        "live" to "com.world.youcinetv"
+    )
+
+    // Apps that count for the "Continue watching" box
+    private val defaultMediaPackages = setOf(
+        "com.community.mbox.tv",
+        "com.world.youcinetv",
+        "io.gh.reisxd.tizentube.cobalt",
+        "com.playfy.tv",
+        "com.spotify.tv.android"
+    )
+
+    private val tmdbApiKey = "270da47d83169f9835203d575c1a7d75"
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -326,11 +392,15 @@ class MainActivity : Activity() {
                     when (tab) {
                         "Search" -> Toast.makeText(this@MainActivity, "Opening Search...", Toast.LENGTH_SHORT).show()
                         "Home" -> { scroll.smoothScrollTo(0, 0); heroCardBg.requestFocus() }
-                        "Live" -> {
-                            val intent = packageManager.getLaunchIntentForPackage("com.world.youcinetv")
-                            try { if (intent != null) startActivity(intent) else Toast.makeText(this@MainActivity, "YouCine not found", Toast.LENGTH_SHORT).show() } catch (_: Exception) {}
-                        }
+                        "Live" -> openTarget("live", "Live")
                         "Apps" -> scroll.smoothScrollTo(0, appsRow.top)
+                    }
+                }
+                if (tab == "Live") {
+                    isLongClickable = true
+                    setOnLongClickListener {
+                        pickTarget("live", "Choose the app for Live")
+                        true
                     }
                 }
                 setOnFocusChangeListener { v, hasFocus ->
@@ -418,24 +488,31 @@ class MainActivity : Activity() {
             layoutParams = p
         }
 
-        // Left Side PiP-style "Resume Playing" Floating Card inside Hero Banner
+        // Left side "Continue watching" card inside the hero banner: app icon + app name
+        resumeIcon = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        roundClip(resumeIcon, 0.22f)
         resumeAppLabel = TextView(this).apply {
-            text = "RESUME"
+            text = "CONTINUE WATCHING"
             setTextColor(Color.parseColor("#38BDF8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.DEFAULT_BOLD
         }
         resumeTitle = TextView(this).apply {
-            text = "No Active Media"
+            text = ""
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
+        val resumeTexts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(resumeAppLabel)
+            addView(resumeTitle)
+        }
 
         resumeBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dpPx(14), dpPx(10), dpPx(14), dpPx(10))
             background = GradientDrawable().apply {
@@ -445,21 +522,20 @@ class MainActivity : Activity() {
                 setStroke(dpPx(2), Color.parseColor("#3B82F6"))
             }
             visibility = View.GONE
-            addView(resumeAppLabel)
-            addView(resumeTitle)
-            val p = LinearLayout.LayoutParams(dpPx(200), dpPx(70))
-            layoutParams = p
-            
+            addView(resumeIcon, LinearLayout.LayoutParams(dpPx(44), dpPx(44)))
+            val tp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            tp.leftMargin = dpPx(12)
+            addView(resumeTexts, tp)
+            layoutParams = LinearLayout.LayoutParams(dpPx(250), dpPx(72))
+
             isFocusable = true
             isClickable = true
-            setOnClickListener {
-                val lastPkg = prefs().getString("last_active_media_pkg", "") ?: ""
-                if (lastPkg.isNotEmpty()) {
-                    try {
-                        val intent = packageManager.getLaunchIntentForPackage(lastPkg)
-                        if (intent != null) startActivity(intent)
-                    } catch (_: Exception) {}
-                }
+            setOnFocusChangeListener { v, hasFocus ->
+                val bg = v.background as? GradientDrawable
+                bg?.setStroke(
+                    dpPx(if (hasFocus) 3 else 2),
+                    Color.parseColor(if (hasFocus) "#FFFFFF" else "#3B82F6")
+                )
             }
         }
 
@@ -474,13 +550,18 @@ class MainActivity : Activity() {
         heroCardBg = FrameLayout(this).apply {
             isFocusable = true
             isClickable = true
+            isLongClickable = true
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 0f
                 setColor(Color.parseColor("#0A0D14"))
             }
             setOnClickListener {
-                openMovieBox(heroTitle.text.toString())
+                openTarget("movies", "Movies")
+            }
+            setOnLongClickListener {
+                pickTarget("movies", "Choose the app for Movies")
+                true
             }
         }
 
@@ -509,12 +590,20 @@ class MainActivity : Activity() {
         inputsLabel = sectionLabel("Inputs & Sources")
         inputsRow = makeRow(inputsAdapter)
 
+        val hint = TextView(this).apply {
+            text = "Hold OK on an app to pin it  •  Hold OK on Live or the banner to choose which app they open"
+            setTextColor(Color.parseColor("#55FFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dpPx(12), 0, 0)
+        }
+
         contentContainer.addView(sectionLabel("Trending Movies & TV"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         contentContainer.addView(topPicksRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(195)))
         contentContainer.addView(sectionLabel("Your apps"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         contentContainer.addView(appsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(130)))
         contentContainer.addView(inputsLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         contentContainer.addView(inputsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(130)))
+        contentContainer.addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -527,67 +616,9 @@ class MainActivity : Activity() {
         rootLayout.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(rootLayout)
 
+        initHeroCycler()
         loadApps(true)
         fetchTmdbTrending()
-        startHeroCycler()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        checkRecentMediaApp()
-    }
-
-    private fun checkRecentMediaApp() {
-        try {
-            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            val tasks = am.getRunningTasks(3)
-            val mediaPackages = mapOf(
-                "com.community.mbox.tv" to "MovieBoxTV",
-                "com.world.youcinetv" to "YouCine",
-                "io.gh.reisxd.tizentube.cobalt" to "TizenTube",
-                "com.playfy.tv" to "Playfy TV"
-            )
-
-            for (task in tasks) {
-                val pkg = task.topActivity?.packageName ?: continue
-                if (pkg in mediaPackages) {
-                    val appName = mediaPackages[pkg]!!
-                    prefs().edit().putString("last_active_media_pkg", pkg).apply()
-                    
-                    resumeAppLabel.text = "CONTINUE WATCHING • $appName"
-                    resumeTitle.text = "Tap to Resume Stream"
-                    resumeBox.visibility = View.VISIBLE
-                    return
-                }
-            }
-        } catch (_: Exception) {}
-    }
-
-    private fun startHeroCycler() {
-        heroRunnable = object : Runnable {
-            override fun run() {
-                if (trendingMovies.isNotEmpty()) {
-                    currentHeroIndex = (currentHeroIndex + 1) % trendingMovies.size
-                    updateHeroBanner(trendingMovies[currentHeroIndex])
-                }
-                heroHandler.postDelayed(this, 6000)
-            }
-        }
-        heroHandler.postDelayed(heroRunnable, 6000)
-    }
-
-    private fun updateHeroBanner(movie: TmdbItem) {
-        heroTitle.text = movie.title
-        heroDesc.text = movie.overview
-        heroKicker.text = "TRENDING ${movie.mediaType.uppercase()} • WATCH NOW"
-        if (movie.backdropUrl.isNotEmpty()) {
-            heroBackdropImage.loadUrl(movie.backdropUrl)
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        heroHandler.removeCallbacks(heroRunnable)
     }
 
     override fun onStart() {
@@ -601,24 +632,90 @@ class MainActivity : Activity() {
         }
         registerReceiver(packageReceiver, filter)
         receiverRegistered = true
+        // The slideshow only runs while the launcher is on screen
+        userInteracted = false
+        heroHandler.removeCallbacks(heroRunnable)
+        heroHandler.postDelayed(heroRunnable, heroIntervalMs)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshResumeBox()
     }
 
     override fun onStop() {
         super.onStop()
+        heroHandler.removeCallbacks(heroRunnable)
         if (receiverRegistered) {
             try { unregisterReceiver(packageReceiver) } catch (_: Exception) {}
             receiverRegistered = false
         }
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        heroHandler.removeCallbacksAndMessages(null)
+        previewHandler.removeCallbacksAndMessages(null)
+    }
+
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         scroll.smoothScrollTo(0, 0)
-        checkRecentMediaApp()
+        refreshResumeBox()
     }
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {}
+
+    // ---------- Hero slideshow ----------
+
+    // The launcher gives the banner focus when it opens, so only pause once you have pressed a remote key
+    private var userInteracted = false
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) userInteracted = true
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun heroPaused(): Boolean =
+        userInteracted && (heroCardBg.hasFocus() || topPicksRow.hasFocus())
+
+    private fun initHeroCycler() {
+        heroRunnable = object : Runnable {
+            override fun run() {
+                if (trendingMovies.isNotEmpty() && !heroPaused()) {
+                    currentHeroIndex = (currentHeroIndex + 1) % trendingMovies.size
+                    updateHeroBanner(trendingMovies[currentHeroIndex])
+                }
+                heroHandler.postDelayed(this, heroIntervalMs)
+            }
+        }
+    }
+
+    private fun updateHeroBanner(movie: TmdbItem) {
+        heroTitle.text = movie.title
+        heroDesc.text = movie.overview
+        heroKicker.text = "TRENDING ${movie.mediaType.uppercase()} • WATCH NOW"
+        if (movie.backdropUrl.isNotEmpty()) {
+            heroBackdropImage.loadUrl(movie.backdropUrl, 960, true)
+        }
+    }
+
+    /** Called when a trending poster gets focus: show it on the hero banner (after a short pause so fast scrolling stays smooth). */
+    private fun previewHero(index: Int) {
+        val old = previewRunnable
+        if (old != null) previewHandler.removeCallbacks(old)
+        val r = Runnable {
+            if (index >= 0 && index < trendingMovies.size) {
+                currentHeroIndex = index
+                updateHeroBanner(trendingMovies[index])
+            }
+        }
+        previewRunnable = r
+        previewHandler.postDelayed(r, 250)
+    }
+
+    // ---------- Apps and inputs ----------
 
     private fun queryApps(): List<AppItem> {
         val pm = packageManager
@@ -652,49 +749,10 @@ class MainActivity : Activity() {
             runOnUiThread {
                 apps = sorted
                 rebuildAppsRow()
+                refreshResumeBox()
                 if (focus) {
                     scroll.postDelayed({ heroCardBg.requestFocus() }, 150)
                 }
-            }
-        }.start()
-    }
-
-    private fun fetchTmdbTrending() {
-        Thread {
-            try {
-                val url = URL("https://api.themoviedb.org/3/trending/all/week?api_key=$TMDB_API_KEY")
-                val conn = url.openConnection() as HttpsURLConnection
-                conn.connectTimeout = 5000
-                conn.readTimeout = 5000
-                conn.requestMethod = "GET"
-                
-                if (conn.responseCode == 200) {
-                    val responseString = conn.inputStream.bufferedReader().use { it.readText() }
-                    val json = JSONObject(responseString)
-                    val results = json.getJSONArray("results")
-                    val list = ArrayList<TmdbItem>()
-
-                    for (i in 0 until results.length()) {
-                        val item = results.getJSONObject(i)
-                        val title = item.optString("title").ifEmpty { item.optString("name", "Unknown Title") }
-                        val overview = item.optString("overview", "")
-                        val backdropPath = item.optString("backdrop_path", "")
-                        val posterPath = item.optString("poster_path", "")
-                        val mediaType = item.optString("media_type", "movie")
-                        
-                        val backdropUrl = if (backdropPath.isNotEmpty()) "https://image.tmdb.org/t/p/w1280$backdropPath" else ""
-                        val posterUrl = if (posterPath.isNotEmpty()) "https://image.tmdb.org/t/p/w300$posterPath" else ""
-
-                        list.add(TmdbItem(title, overview, backdropUrl, posterUrl, mediaType))
-                    }
-
-                    runOnUiThread {
-                        trendingMovies = list
-                        updateHeroAndShelves()
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
         }.start()
     }
@@ -710,33 +768,6 @@ class MainActivity : Activity() {
         inputsAdapter.notifyDataSetChanged()
         inputsLabel.visibility = if (inputs.isEmpty()) View.GONE else View.VISIBLE
         inputsRow.visibility = if (inputs.isEmpty()) View.GONE else View.VISIBLE
-    }
-
-    private fun updateHeroAndShelves() {
-        if (trendingMovies.isNotEmpty()) {
-            currentHeroIndex = 0
-            updateHeroBanner(trendingMovies[0])
-
-            topPicksAdapter.tiles = trendingMovies.map { movie ->
-                Tile(
-                    label = movie.title,
-                    iconDrawable = null,
-                    imageUrl = movie.posterUrl.ifEmpty { null },
-                    glyph = if (movie.posterUrl.isEmpty()) movie.title.take(2).uppercase() else null,
-                    onClick = {
-                        openMovieBox(movie.title)
-                    }
-                )
-            }
-            topPicksAdapter.notifyDataSetChanged()
-        }
-    }
-
-    private fun openMovieBox(movieTitle: String) {
-        val intent = packageManager.getLaunchIntentForPackage("com.community.mbox.tv")
-        try {
-            if (intent != null) startActivity(intent) else Toast.makeText(this, "MovieBoxTV not found", Toast.LENGTH_SHORT).show()
-        } catch (_: Exception) {}
     }
 
     private fun queryInputs(): List<Tile> {
@@ -757,12 +788,15 @@ class MainActivity : Activity() {
         try {
             val uri = TvContract.buildChannelUriForPassthroughInput(inputId)
             startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+            Toast.makeText(this, "Can't switch to $name from here yet", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun launch(item: AppItem) {
         try {
             prefs().edit().putString("last", item.key).apply()
+            recordMedia(item.component.packageName)
             val intent = Intent(Intent.ACTION_MAIN)
                 .setComponent(item.component)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
@@ -776,5 +810,195 @@ class MainActivity : Activity() {
         prefs().edit().putStringSet("pins", pins).apply()
         Toast.makeText(this, if (nowPinned) "${item.label} pinned" else "${item.label} unpinned", Toast.LENGTH_SHORT).show()
         loadApps(false)
+    }
+
+    // ---------- Configurable shortcuts (Movies / Live) ----------
+
+    private fun targetPkg(slot: String): String =
+        prefs().getString("target_$slot", null) ?: defaultTargets[slot] ?: ""
+
+    private fun openTarget(slot: String, name: String) {
+        val pkg = targetPkg(slot)
+        val intent = if (pkg.isEmpty()) null else packageManager.getLaunchIntentForPackage(pkg)
+        if (intent == null) {
+            Toast.makeText(this, "$name app not found. Please choose one.", Toast.LENGTH_SHORT).show()
+            pickTarget(slot, "Choose the app for $name")
+            return
+        }
+        recordMedia(pkg)
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Can't open $name", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun pickTarget(slot: String, title: String) {
+        val list = apps
+        if (list.isEmpty()) {
+            Toast.makeText(this, "Apps are still loading, try again in a moment", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = list.map { it.label }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(names) { _, which ->
+                val chosen = list[which]
+                prefs().edit().putString("target_$slot", chosen.component.packageName).apply()
+                Toast.makeText(this, "${chosen.label} will open from here", Toast.LENGTH_SHORT).show()
+                refreshResumeBox()
+            }
+            .show()
+    }
+
+    // ---------- Continue watching ----------
+
+    private fun mediaPackages(): Set<String> {
+        val s = HashSet<String>(defaultMediaPackages)
+        s.add(targetPkg("movies"))
+        s.add(targetPkg("live"))
+        s.remove("")
+        return s
+    }
+
+    /** Remember the last media app opened from this launcher. */
+    private fun recordMedia(pkg: String) {
+        if (pkg in mediaPackages()) {
+            prefs().edit()
+                .putString("last_media_pkg", pkg)
+                .putLong("last_media_time", System.currentTimeMillis())
+                .apply()
+        }
+    }
+
+    /**
+     * Optional, more accurate source: Android's usage log (also sees apps opened some other way).
+     * It only works after you allow it once with adb (see the instructions); otherwise it returns nothing.
+     */
+    @Suppress("DEPRECATION")
+    private fun lastForegroundMedia(media: Set<String>): Pair<String, Long>? {
+        try {
+            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+            val end = System.currentTimeMillis()
+            val events = usm.queryEvents(end - 12L * 60L * 60L * 1000L, end) ?: return null
+            val e = UsageEvents.Event()
+            var pkg: String? = null
+            var time = 0L
+            while (events.hasNextEvent()) {
+                events.getNextEvent(e)
+                if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND && e.packageName in media) {
+                    pkg = e.packageName
+                    time = e.timeStamp
+                }
+            }
+            return if (pkg != null) Pair(pkg, time) else null
+        } catch (_: Exception) {
+            return null
+        }
+    }
+
+    private fun refreshResumeBox() {
+        try {
+            val media = mediaPackages()
+            var bestPkg: String? = prefs().getString("last_media_pkg", null)
+            var bestTime = prefs().getLong("last_media_time", 0L)
+            val usage = lastForegroundMedia(media)
+            if (usage != null && usage.second > bestTime) {
+                bestPkg = usage.first
+                bestTime = usage.second
+            }
+            val pkg = bestPkg
+            if (pkg == null || packageManager.getLaunchIntentForPackage(pkg) == null) {
+                resumeBox.visibility = View.GONE
+                return
+            }
+            val label = try {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+            } catch (_: Exception) {
+                pkg
+            }
+            try {
+                resumeIcon.setImageDrawable(packageManager.getApplicationIcon(pkg))
+            } catch (_: Exception) {
+            }
+            resumeAppLabel.text = "CONTINUE WATCHING"
+            resumeTitle.text = label
+            resumeBox.setOnClickListener {
+                recordMedia(pkg)
+                try {
+                    val intent = packageManager.getLaunchIntentForPackage(pkg)
+                    if (intent != null) startActivity(intent)
+                } catch (_: Exception) {
+                }
+            }
+            resumeBox.visibility = View.VISIBLE
+        } catch (_: Exception) {
+        }
+    }
+
+    // ---------- TMDB ----------
+
+    private fun fetchTmdbTrending() {
+        Thread {
+            try {
+                val url = URL("https://api.themoviedb.org/3/trending/all/week?api_key=$tmdbApiKey")
+                val conn = url.openConnection() as HttpsURLConnection
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.requestMethod = "GET"
+
+                val code = conn.responseCode
+                if (code == 200) {
+                    val responseString = conn.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(responseString)
+                    val results = json.getJSONArray("results")
+                    val list = ArrayList<TmdbItem>()
+
+                    for (i in 0 until results.length()) {
+                        val item = results.getJSONObject(i)
+                        val title = item.optString("title").ifEmpty { item.optString("name", "Unknown Title") }
+                        val overview = item.optString("overview", "")
+                        val backdropPath = item.optString("backdrop_path", "")
+                        val posterPath = item.optString("poster_path", "")
+                        val mediaType = item.optString("media_type", "movie")
+
+                        val backdropUrl = if (backdropPath.isNotEmpty()) "https://image.tmdb.org/t/p/w1280$backdropPath" else ""
+                        val posterUrl = if (posterPath.isNotEmpty()) "https://image.tmdb.org/t/p/w300$posterPath" else ""
+
+                        list.add(TmdbItem(title, overview, backdropUrl, posterUrl, mediaType))
+                    }
+
+                    runOnUiThread {
+                        trendingMovies = list
+                        updateHeroAndShelves()
+                    }
+                } else {
+                    runOnUiThread { heroDesc.text = "Couldn't load trending titles (error $code)." }
+                }
+                conn.disconnect()
+            } catch (e: Exception) {
+                e.printStackTrace()
+                runOnUiThread { heroDesc.text = "Couldn't load trending titles. Check the TV's internet connection." }
+            }
+        }.start()
+    }
+
+    private fun updateHeroAndShelves() {
+        if (trendingMovies.isNotEmpty()) {
+            currentHeroIndex = 0
+            updateHeroBanner(trendingMovies[0])
+
+            topPicksAdapter.tiles = trendingMovies.mapIndexed { index, movie ->
+                Tile(
+                    label = movie.title,
+                    iconDrawable = null,
+                    imageUrl = movie.posterUrl.ifEmpty { null },
+                    glyph = if (movie.posterUrl.isEmpty()) movie.title.take(2).uppercase() else null,
+                    onClick = { openTarget("movies", "Movies") },
+                    onFocused = { previewHero(index) }
+                )
+            }
+            topPicksAdapter.notifyDataSetChanged()
+        }
     }
 }
