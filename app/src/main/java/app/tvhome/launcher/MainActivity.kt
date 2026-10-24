@@ -15,6 +15,8 @@ import android.graphics.drawable.GradientDrawable
 import android.media.tv.TvContract
 import android.media.tv.TvInputManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
@@ -108,7 +110,8 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
         if (isCircleRow) {
             roundClip(icon, 0.5f)
         } else {
-            roundClip(icon, 0.15f)
+            // Sharp 90-degree corners for movie posters
+            icon.clipToOutline = false
         }
 
         val glyph = TextView(ctx).apply {
@@ -122,7 +125,7 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
         val cardContent = FrameLayout(ctx).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = if (isCircleRow) ctx.dpPx(36).toFloat() else ctx.dpPx(12).toFloat()
+                cornerRadius = if (isCircleRow) ctx.dpPx(36).toFloat() else 0f // 90-degree sharp angles
                 setColor(Color.parseColor("#202433"))
             }
         }
@@ -178,7 +181,7 @@ internal class TileAdapter(private val ctx: Context, private val isCircleRow: Bo
             
             cardContent.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = if (isCircleRow) ctx.dpPx(36).toFloat() else ctx.dpPx(12).toFloat()
+                cornerRadius = if (isCircleRow) ctx.dpPx(36).toFloat() else 0f
                 setColor(Color.parseColor(if (hasFocus) "#3A4158" else "#202433"))
                 setStroke(if (hasFocus) ctx.dpPx(3) else 0, Color.WHITE)
             }
@@ -221,7 +224,6 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var heroCardBg: FrameLayout
     private lateinit var heroBackdropImage: ImageView
-    private lateinit var heroIcon: ImageView
     private lateinit var heroKicker: TextView
     private lateinit var heroTitle: TextView
     private lateinit var heroDesc: TextView
@@ -235,6 +237,10 @@ class MainActivity : Activity() {
     private val inputsAdapter by lazy { TileAdapter(this, false) }
     private var apps: List<AppItem> = emptyList()
     private var trendingMovies: List<TmdbItem> = emptyList()
+    
+    private var currentHeroIndex = 0
+    private val heroHandler = Handler(Looper.getMainLooper())
+    private lateinit var heroRunnable: Runnable
 
     private val TMDB_API_KEY = "270da47d83169f9835203d575c1a7d75"
 
@@ -317,7 +323,17 @@ class MainActivity : Activity() {
                     when (tab) {
                         "Search" -> Toast.makeText(this@MainActivity, "Opening Search...", Toast.LENGTH_SHORT).show()
                         "Home" -> { scroll.smoothScrollTo(0, 0); heroCardBg.requestFocus() }
-                        "Live" -> Toast.makeText(this@MainActivity, "Opening Live Channels...", Toast.LENGTH_SHORT).show()
+                        "Live" -> {
+                            // Opens YouCine app
+                            val intent = packageManager.getLaunchIntentForPackage("app.youcine.tv") 
+                                ?: packageManager.getLaunchIntentForPackage("com.youcine.tv")
+                                ?: Intent(Intent.ACTION_MAIN).setComponent(ComponentName("app.youcine.tv", "app.youcine.tv.MainActivity"))
+                            try {
+                                startActivity(intent)
+                            } catch (e: Exception) {
+                                Toast.makeText(this@MainActivity, "YouCine app not installed", Toast.LENGTH_SHORT).show()
+                            }
+                        }
                         "Apps" -> scroll.smoothScrollTo(0, appsRow.top)
                     }
                 }
@@ -374,14 +390,11 @@ class MainActivity : Activity() {
         contentContainer.addView(navBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
 
-        // --- 2. CINEMATIC HERO BANNER (Stretched & Fading Deep Into Background) ---
+        // --- 2. CINEMATIC HERO BANNER (90-Degree Sharp Angular Corners) ---
         heroBackdropImage = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
         }
-        roundClip(heroBackdropImage, 0.16f)
-
-        heroIcon = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        roundClip(heroIcon, 0.15f)
+        // Sharp 90-degree angle corners (no rounding)
 
         heroKicker = TextView(this).apply {
             setTextColor(Color.parseColor("#38BDF8"))
@@ -419,12 +432,14 @@ class MainActivity : Activity() {
             isClickable = true
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpPx(16).toFloat()
+                cornerRadius = 0f // 90-degree sharp corners
                 setColor(Color.parseColor("#0A0D14"))
+            }
+            setOnClickListener {
+                openMovieBox(heroTitle.text.toString())
             }
         }
 
-        // Deep vertical gradient mask so it fades gracefully downward into the background
         val fadeOverlay = View(this).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
@@ -448,7 +463,6 @@ class MainActivity : Activity() {
             v.animate().scaleX(scale).scaleY(scale).setDuration(120).start()
         }
 
-        // Increased height to 310dp for a bigger cinematic feel stretching downward
         contentContainer.addView(heroCardBg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(310)).apply { topMargin = dpPx(8) })
 
 
@@ -478,6 +492,34 @@ class MainActivity : Activity() {
 
         loadApps(true)
         fetchTmdbTrending()
+        startHeroCycler()
+    }
+
+    private fun startHeroCycler() {
+        heroRunnable = object : Runnable {
+            override fun run() {
+                if (trendingMovies.isNotEmpty()) {
+                    currentHeroIndex = (currentHeroIndex + 1) % trendingMovies.size
+                    updateHeroBanner(trendingMovies[currentHeroIndex])
+                }
+                heroHandler.postDelayed(this, 6000) // Rotate every 6 seconds
+            }
+        }
+        heroHandler.postDelayed(heroRunnable, 6000)
+    }
+
+    private fun updateHeroBanner(movie: TmdbItem) {
+        heroTitle.text = movie.title
+        heroDesc.text = movie.overview
+        heroKicker.text = "TRENDING ${movie.mediaType.uppercase()} • WATCH NOW"
+        if (movie.backdropUrl.isNotEmpty()) {
+            heroBackdropImage.loadUrl(movie.backdropUrl)
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        heroHandler.removeCallbacks(heroRunnable)
     }
 
     override fun onStart() {
@@ -603,13 +645,8 @@ class MainActivity : Activity() {
 
     private fun updateHeroAndShelves() {
         if (trendingMovies.isNotEmpty()) {
-            val featured = trendingMovies[0]
-            heroTitle.text = featured.title
-            heroDesc.text = featured.overview
-            heroKicker.text = "TRENDING ${featured.mediaType.uppercase()} • WATCH NOW"
-            if (featured.backdropUrl.isNotEmpty()) {
-                heroBackdropImage.loadUrl(featured.backdropUrl)
-            }
+            currentHeroIndex = 0
+            updateHeroBanner(trendingMovies[0])
 
             topPicksAdapter.tiles = trendingMovies.map { movie ->
                 Tile(
@@ -618,11 +655,27 @@ class MainActivity : Activity() {
                     imageUrl = movie.posterUrl.ifEmpty { null },
                     glyph = if (movie.posterUrl.isEmpty()) movie.title.take(2).uppercase() else null,
                     onClick = {
-                        Toast.makeText(this, "Selected: ${movie.title}", Toast.LENGTH_SHORT).show()
+                        openMovieBox(movie.title)
                     }
                 )
             }
             topPicksAdapter.notifyDataSetChanged()
+        }
+    }
+
+    private fun openMovieBox(movieTitle: String) {
+        // Attempts to launch MovieBoxTV, falls back to Toast if unavailable
+        val intent = packageManager.getLaunchIntentForPackage("app.movieboxtv")
+            ?: packageManager.getLaunchIntentForPackage("app.moviebox")
+            ?: packageManager.getLaunchIntentForPackage("com.movieboxpro.android")
+        try {
+            if (intent != null) {
+                startActivity(intent)
+            } else {
+                Toast.makeText(this, "Opening: $movieTitle", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "MovieBoxTV not installed", Toast.LENGTH_SHORT).show()
         }
     }
 
