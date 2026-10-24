@@ -305,7 +305,9 @@ class MainActivity : Activity() {
     private lateinit var topPicksRow: RecyclerView
     private lateinit var inputsRow: RecyclerView
     private lateinit var inputsLabel: TextView
+    private lateinit var favoritesRow: RecyclerView
 
+    private val favoritesAdapter by lazy { TileAdapter(this, STYLE_CIRCLE) }
     private val topPicksAdapter by lazy { TileAdapter(this, STYLE_CARD) }
     private val appsAdapter by lazy { TileAdapter(this, STYLE_CIRCLE) }
     private val inputsAdapter by lazy { TileAdapter(this, STYLE_CIRCLE) }
@@ -625,12 +627,13 @@ class MainActivity : Activity() {
 
         // --- 3. CONTENT ROWS ---
         topPicksRow = makeRow(topPicksAdapter)
+        favoritesRow = makeRow(favoritesAdapter)
         appsRow = makeRow(appsAdapter)
         inputsLabel = sectionLabel("Inputs & Sources")
         inputsRow = makeRow(inputsAdapter)
 
         val hint = TextView(this).apply {
-            text = "Hold OK on an app to pin it  •  Hold OK on Live or Watch now to choose which app they open"
+            text = "Hold OK on an app to add or remove it from Favorites  •  Hold OK on Live or Watch now to choose which app they open"
             setTextColor(Color.parseColor("#66FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dpPx(8), 0, 0)
@@ -638,7 +641,9 @@ class MainActivity : Activity() {
 
         contentContainer.addView(sectionLabel("Trending Movies & TV"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         contentContainer.addView(topPicksRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(206)))
-        contentContainer.addView(sectionLabel("Your apps"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        contentContainer.addView(sectionLabel("Favorite Apps"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        contentContainer.addView(favoritesRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(164)))
+        contentContainer.addView(sectionLabel("Your apps"),LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         contentContainer.addView(appsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(164)))
         contentContainer.addView(inputsLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         contentContainer.addView(inputsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(164)))
@@ -781,10 +786,7 @@ class MainActivity : Activity() {
     private fun loadApps(focus: Boolean) {
         Thread {
             val found = queryApps()
-            val pinned = pinnedSet()
-            val sorted = found.sortedWith(
-                compareBy<AppItem>({ it.key !in pinned }, { it.label.lowercase() })
-            )
+            val sorted = found.sortedBy { it.label.lowercase() }
             runOnUiThread {
                 apps = sorted
                 rebuildAppsRow()
@@ -798,9 +800,19 @@ class MainActivity : Activity() {
 
     private fun rebuildAppsRow() {
         appsAdapter.tiles = apps.map { app ->
-            Tile(app.label, app.icon, null, null, { launch(app) }, { togglePin(app) })
+            Tile(app.label, app.icon, null, null, { launch(app) }, { toggleFavorite(app) })
         }
         appsAdapter.notifyDataSetChanged()
+
+        val favApps = favList().mapNotNull { k -> apps.firstOrNull { it.key == k } }
+        favoritesAdapter.tiles = if (favApps.isEmpty()) {
+            listOf(Tile("Hold OK on an app below", null, null, "+", { scroll.smoothScrollTo(0, appsRow.top) }))
+        } else {
+            favApps.map { app ->
+                Tile(app.label, app.icon, null, null, { launch(app) }, { toggleFavorite(app) })
+            }
+        }
+        favoritesAdapter.notifyDataSetChanged()
 
         val inputs = queryInputs()
         inputsAdapter.tiles = inputs
@@ -843,12 +855,20 @@ class MainActivity : Activity() {
         } catch (_: Exception) {}
     }
 
-    private fun togglePin(item: AppItem) {
-        val pins = HashSet<String>(pinnedSet())
-        val nowPinned = if (pins.remove(item.key)) false else pins.add(item.key)
-        prefs().edit().putStringSet("pins", pins).apply()
-        Toast.makeText(this, if (nowPinned) "${item.label} pinned" else "${item.label} unpinned", Toast.LENGTH_SHORT).show()
-        loadApps(false)
+    // Favorites keep the order you added them in
+    private fun favList(): List<String> =
+        (prefs().getString("favs", "") ?: "").split("|").filter { it.isNotEmpty() }
+
+    private fun toggleFavorite(item: AppItem) {
+        val list = ArrayList<String>(favList())
+        val added = if (list.remove(item.key)) false else list.add(item.key)
+        prefs().edit().putString("favs", list.joinToString("|")).apply()
+        Toast.makeText(
+            this,
+            if (added) "${item.label} added to Favorites" else "${item.label} removed from Favorites",
+            Toast.LENGTH_SHORT
+        ).show()
+        rebuildAppsRow()
     }
 
     // ---------- Configurable shortcuts (Movies / Live) ----------
