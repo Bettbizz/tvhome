@@ -73,15 +73,15 @@ class MainActivity : Activity() {
         )
 
         val clock = TextClock(this).apply {
-            format12Hr = "h:mm"
-            format24Hr = "HH:mm"
+            setFormat12Hour("h:mm")
+            setFormat24Hour("HH:mm")
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 64f)
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         }
         val date = TextClock(this).apply {
-            format12Hr = "EEEE, d MMMM"
-            format24Hr = "EEEE, d MMMM"
+            setFormat12Hour("EEEE, d MMMM")
+            setFormat24Hour("EEEE, d MMMM")
             setTextColor(Color.parseColor("#B3FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
         }
