@@ -3,6 +3,7 @@ package app.tvhome.launcher
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.ActivityManager
+import android.app.Dialog
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -22,15 +23,15 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
-import android.view.inputmethod.EditorInfo
-import android.widget.EditText
-import android.util.LruCache
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.Window
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -304,14 +305,11 @@ class MainActivity : Activity() {
     private lateinit var resumeAppLabel: TextView
     private lateinit var appsRow: RecyclerView
     private lateinit var topPicksRow: RecyclerView
-    private lateinit var inputsRow: RecyclerView
-    private lateinit var inputsLabel: TextView
     private lateinit var favoritesRow: RecyclerView
 
     private val favoritesAdapter by lazy { TileAdapter(this, STYLE_CIRCLE) }
     private val topPicksAdapter by lazy { TileAdapter(this, STYLE_CARD) }
     private val appsAdapter by lazy { TileAdapter(this, STYLE_CIRCLE) }
-    private val inputsAdapter by lazy { TileAdapter(this, STYLE_CIRCLE) }
     private var apps: List<AppItem> = emptyList()
     private var trendingMovies: List<TmdbItem> = emptyList()
 
@@ -639,11 +637,9 @@ class MainActivity : Activity() {
         topPicksRow = makeRow(topPicksAdapter)
         favoritesRow = makeRow(favoritesAdapter)
         appsRow = makeRow(appsAdapter)
-        inputsLabel = sectionLabel("Inputs & Sources")
-        inputsRow = makeRow(inputsAdapter)
 
         val hint = TextView(this).apply {
-            text = "Hold OK on an app to add or remove it from Favorites  •  Hold OK on Live or Watch now to choose which app they open"
+            text = "Hold OK on an app to add or remove it from Favorites  •  Hold OK on Live or Watch now to choose which app they open  •  Press Source on the remote to pick an input"
             setTextColor(Color.parseColor("#66FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dpPx(8), 0, 0)
@@ -660,8 +656,6 @@ class MainActivity : Activity() {
         contentContainer.addView(favoritesRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(146)))
         contentContainer.addView(sectionLabel("Your apps"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         contentContainer.addView(appsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(146)))
-        contentContainer.addView(inputsLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        contentContainer.addView(inputsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(146)))
         contentContainer.addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         scroll = ScrollView(this).apply {
@@ -693,17 +687,237 @@ class MainActivity : Activity() {
             code == KeyEvent.KEYCODE_TV_INPUT ||
             code == KeyEvent.KEYCODE_STEM_3) {
             if (event.action == KeyEvent.ACTION_DOWN) {
-                showSourcePicker()
+                showSourceDialog()
             }
             return true
         }
         return super.dispatchKeyEvent(event)
     }
 
-    private fun showSourcePicker() {
-        scroll.smoothScrollTo(0, inputsRow.top)
-        inputsRow.requestFocus()
-        Toast.makeText(this, "Select an input source", Toast.LENGTH_SHORT).show()
+    // ---------- Floating input-source picker ----------
+
+    private data class SourceDef(val label: String, val inputIds: List<String>)
+
+    private val knownSources: List<SourceDef> = listOf(
+        SourceDef("HDMI 1", listOf(
+            "com.hisilicon.tvinput/.HdmiInputService/HW9",
+            "com.hisilicon.tvinput/.HdmiInputService/HW1",
+            "HW9", "HW1", "hdmi1"
+        )),
+        SourceDef("HDMI 2", listOf(
+            "com.hisilicon.tvinput/.HdmiInputService/HW10",
+            "com.hisilicon.tvinput/.HdmiInputService/HW2",
+            "HW10", "HW2", "hdmi2"
+        )),
+        SourceDef("HDMI 3", listOf(
+            "com.hisilicon.tvinput/.HdmiInputService/HW11",
+            "com.hisilicon.tvinput/.HdmiInputService/HW3",
+            "HW11", "HW3", "hdmi3"
+        )),
+        SourceDef("HDMI 4", listOf(
+            "com.hisilicon.tvinput/.HdmiInputService/HW12",
+            "com.hisilicon.tvinput/.HdmiInputService/HW4",
+            "HW12", "HW4", "hdmi4"
+        )),
+        SourceDef("AV", listOf(
+            "com.hisilicon.tvinput/.AvInputService/HW1",
+            "com.hisilicon.tvinput/.CompositeInputService/HW1",
+            "HW1", "av"
+        )),
+        SourceDef("TV", listOf(
+            "com.hisilicon.tvinput/.TunerInputService/HW0",
+            "com.hisilicon.tvinput/.TvInputService/HW0",
+            "HW0", "tv"
+        ))
+    )
+
+    /** Builds the list the picker shows: real TIF passthrough inputs first, then our hardcoded sources (deduplicated by label). */
+    private fun buildSourceList(): List<SourceDef> {
+        val out = ArrayList<SourceDef>()
+        val seen = HashSet<String>()
+        try {
+            val tim = getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager
+            if (tim != null) {
+                for (info in tim.tvInputList) {
+                    if (!info.isPassthroughInput) continue
+                    val name = (info.loadCustomLabel(this) ?: info.loadLabel(this))?.toString() ?: info.id
+                    if (!seen.add(name)) continue
+                    out.add(SourceDef(name, listOf(info.id)))
+                }
+            }
+        } catch (_: Exception) {}
+        for (s in knownSources) {
+            if (!seen.add(s.label)) continue
+            out.add(s)
+        }
+        return out
+    }
+
+    private fun showSourceDialog() {
+        val sources = buildSourceList()
+        if (sources.isEmpty()) {
+            Toast.makeText(this, "No input sources available", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val dlg = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpPx(36), dpPx(28), dpPx(36), dpPx(32))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpPx(24).toFloat()
+                setColor(Color.parseColor("#F21A1F2E"))
+                setStroke(dpPx(2), Color.parseColor("#3B82F6"))
+            }
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+
+        val title = TextView(this).apply {
+            text = "Input Source"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        root.addView(title, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dpPx(6) })
+
+        val sub = TextView(this).apply {
+            text = "Use ▲ ▼ ◀ ▶ to move, OK to select, Back to close"
+            setTextColor(Color.parseColor("#99FFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        }
+        root.addView(sub, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dpPx(18) })
+
+        // Horizontal row of tiles
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val rowScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(row)
+        }
+        root.addView(rowScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dpPx(140)
+        ))
+
+        val tileViews = ArrayList<View>()
+        for ((i, src) in sources.withIndex()) {
+            val tile = buildSourceTile(src) {
+                dlg.dismiss()
+                performSourceSwitch(src)
+            }
+            row.addView(tile, LinearLayout.LayoutParams(dpPx(160), dpPx(120)).apply {
+                if (i > 0) leftMargin = dpPx(14)
+            })
+            tileViews.add(tile)
+        }
+
+        dlg.setContentView(root, ViewGroup.LayoutParams(
+            dpPx(1000), ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+
+        val lp = dlg.window?.attributes
+        lp?.let {
+            it.width = dpPx(1000)
+            it.height = WindowManager.LayoutParams.WRAP_CONTENT
+            it.gravity = Gravity.CENTER
+            dlg.window?.attributes = it
+        }
+        dlg.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        dlg.window?.setDimAmount(0.6f)
+        dlg.window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+
+        dlg.setOnShowListener {
+            // Focus first tile so D-pad navigation starts there.
+            tileViews.firstOrNull()?.requestFocus()
+        }
+
+        dlg.show()
+    }
+
+    private fun buildSourceTile(src: SourceDef, onClick: () -> Unit): View {
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            isFocusable = true
+            isClickable = true
+            setPadding(dpPx(10), dpPx(10), dpPx(10), dpPx(10))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpPx(18).toFloat()
+                setColor(Color.parseColor("#202433"))
+                setStroke(dpPx(2), Color.parseColor("#3A4158"))
+            }
+        }
+
+        val icon = TextView(this).apply {
+            text = src.label.replace(" ", "").take(3).uppercase()
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#3B82F6"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dpPx(64), dpPx(64))
+        }
+        tile.addView(icon)
+
+        val label = TextView(this).apply {
+            text = src.label
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+        tile.addView(label, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dpPx(10) })
+
+        tile.setOnFocusChangeListener { v, hasFocus ->
+            v.animate().scaleX(if (hasFocus) 1.08f else 1f).scaleY(if (hasFocus) 1.08f else 1f).setDuration(120).start()
+            val bg = v.background as? GradientDrawable
+            bg?.setColor(Color.parseColor(if (hasFocus) "#3A4158" else "#202433"))
+            bg?.setStroke(
+                dpPx(if (hasFocus) 3 else 2),
+                Color.parseColor(if (hasFocus) "#FFFFFF" else "#3A4158")
+            )
+            // Auto-scroll the horizontal list so the focused tile is visible.
+            val parentScroll = (v.parent?.parent as? android.widget.HorizontalScrollView)
+            if (hasFocus && parentScroll != null) {
+                parentScroll.post {
+                    parentScroll.smoothScrollTo(
+                        (v.left - (parentScroll.width - v.width) / 2).coerceAtLeast(0),
+                        0
+                    )
+                }
+            }
+        }
+        tile.setOnClickListener { onClick() }
+        return tile
+    }
+
+    private fun performSourceSwitch(src: SourceDef) {
+        for (id in src.inputIds) {
+            try {
+                val uri = TvContract.buildChannelUriForPassthroughInput(id)
+                startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (_: Exception) {
+                // try next id
+            }
+        }
+        Toast.makeText(this, "Can't switch to ${src.label}", Toast.LENGTH_SHORT).show()
     }
 
     override fun onStart() {
@@ -1036,12 +1250,6 @@ class MainActivity : Activity() {
             })
         }
         appsAdapter.notifyDataSetChanged()
-
-        val inputs = queryInputs()
-        inputsAdapter.tiles = inputs
-        inputsAdapter.notifyDataSetChanged()
-        inputsLabel.visibility = if (inputs.isEmpty()) View.GONE else View.VISIBLE
-        inputsRow.visibility = if (inputs.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun updateHeroAndShelves() {
@@ -1070,89 +1278,6 @@ class MainActivity : Activity() {
             }
             topPicksAdapter.notifyDataSetChanged()
         }
-    }
-
-    // Sources are hardcoded because on this HiSilicon/Wisdom Share firmware the
-    // HDMI/AV inputs are not exposed via TvInputManager. Each tile tries several
-    // known TIF input id formats; if none resolve, the user sees a "Can't switch"
-    // toast. If that happens, we'll switch to a reflection-based SourceManagerImpl
-    // call (that's Option A's "SourceSwitcher" step).
-    private data class SourceDef(val label: String, val inputIds: List<String>)
-
-    private val knownSources: List<SourceDef> = listOf(
-        SourceDef("HDMI 1", listOf(
-            "com.hisilicon.tvinput/.HdmiInputService/HW9",
-            "com.hisilicon.tvinput/.HdmiInputService/HW1",
-            "HW9", "HW1", "hdmi1"
-        )),
-        SourceDef("HDMI 2", listOf(
-            "com.hisilicon.tvinput/.HdmiInputService/HW10",
-            "com.hisilicon.tvinput/.HdmiInputService/HW2",
-            "HW10", "HW2", "hdmi2"
-        )),
-        SourceDef("HDMI 3", listOf(
-            "com.hisilicon.tvinput/.HdmiInputService/HW11",
-            "com.hisilicon.tvinput/.HdmiInputService/HW3",
-            "HW11", "HW3", "hdmi3"
-        )),
-        SourceDef("HDMI 4", listOf(
-            "com.hisilicon.tvinput/.HdmiInputService/HW12",
-            "com.hisilicon.tvinput/.HdmiInputService/HW4",
-            "HW12", "HW4", "hdmi4"
-        )),
-        SourceDef("AV", listOf(
-            "com.hisilicon.tvinput/.AvInputService/HW1",
-            "com.hisilicon.tvinput/.CompositeInputService/HW1",
-            "HW1", "av"
-        )),
-        SourceDef("TV", listOf(
-            "com.hisilicon.tvinput/.TunerInputService/HW0",
-            "com.hisilicon.tvinput/.TvInputService/HW0",
-            "HW0", "tv"
-        ))
-    )
-
-    private fun queryInputs(): List<Tile> {
-        val out = ArrayList<Tile>()
-        // First, add any real passthrough inputs TIF does expose (so we don't
-        // miss anything vendor-specific), deduplicated by label.
-        val seenLabels = HashSet<String>()
-        try {
-            val tim = getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager
-            if (tim != null) {
-                for (info in tim.tvInputList) {
-                    if (!info.isPassthroughInput) continue
-                    val name = (info.loadCustomLabel(this) ?: info.loadLabel(this))?.toString() ?: info.id
-                    if (!seenLabels.add(name)) continue
-                    val id = info.id
-                    out.add(Tile(name, null, null, name.take(3).uppercase(), { openInput(id, name) }, null, {
-                        userInteracted = true
-                        heroHandler.removeCallbacks(heroRunnable)
-                    }))
-                }
-            }
-        } catch (_: Exception) {}
-
-        // Then add the hardcoded standard sources, skipping any label TIF already provided.
-        for (src in knownSources) {
-            if (!seenLabels.add(src.label)) continue
-            out.add(Tile(src.label, null, null, src.label.replace(" ", "").take(3).uppercase(), {
-                var ok = false
-                for (id in src.inputIds) {
-                    try {
-                        val uri = TvContract.buildChannelUriForPassthroughInput(id)
-                        startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        ok = true
-                        break
-                    } catch (_: Exception) {}
-                }
-                if (!ok) Toast.makeText(this, "Can't switch to ${src.label}", Toast.LENGTH_SHORT).show()
-            }, null, {
-                userInteracted = true
-                heroHandler.removeCallbacks(heroRunnable)
-            }))
-        }
-        return out
     }
 
     private fun openInput(inputId: String, name: String) {
