@@ -3,7 +3,6 @@ package app.tvhome.launcher
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.ActivityManager
-import android.app.Dialog
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -28,12 +27,9 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
-import android.view.Window
-import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -654,8 +650,6 @@ class MainActivity : Activity() {
         rootLayout.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(rootLayout)
 
-        SourceSwitcher.init(this)
-
         initHeroCycler()
         loadApps(true)
         fetchTmdbTrending()
@@ -679,162 +673,29 @@ class MainActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
+    /**
+     * Triggers the vendor's own single-key menu (com.hikeen.menu). That service
+     * runs as android.uid.system and has the real HiSilicon source-switching
+     * permissions. The user picks "Source" from the vendor's overlay, which
+     * calls HiMW_SourceManagerImpl.selectSource(id) internally.
+     *
+     * We tried the public TIF API (no inputs registered) and reflection into
+     * SourceManagerImpl (class loads as an empty stub via <uses-library>) — both
+     * dead ends. This is the path Zeasn (the stock launcher) uses too.
+     */
     private fun showSourceDialog() {
-        val ids = SourceSwitcher.availableSourceIds()
-        if (ids.isEmpty()) {
-            Toast.makeText(this, "No input sources available", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val labelMap = mapOf(
-            0 to "TV", 1 to "DTV", 2 to "ATV",
-            3 to "CVBS 1", 4 to "CVBS 2", 5 to "CVBS 3",
-            6 to "YPbPr 1", 7 to "YPbPr 2",
-            8 to "VGA",
-            9 to "HDMI 1", 10 to "HDMI 2", 11 to "HDMI 3", 12 to "HDMI 4",
-            13 to "HDMI 1", 14 to "HDMI 2", 15 to "HDMI 3", 16 to "HDMI 4",
-            17 to "Scart 1", 18 to "Scart 2",
-            19 to "Media", 20 to "Media 2"
-        )
-
-        val dlg = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
-        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dpPx(36), dpPx(28), dpPx(36), dpPx(32))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpPx(24).toFloat()
-                setColor(Color.parseColor("#F21A1F2E"))
-                setStroke(dpPx(2), Color.parseColor("#3B82F6"))
-            }
-            isFocusable = true
-            isFocusableInTouchMode = true
-        }
-
-        root.addView(TextView(this).apply {
-            text = "Input Source"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            typeface = Typeface.DEFAULT_BOLD
-        }, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dpPx(6) })
-
-        root.addView(TextView(this).apply {
-            text = "Use ◀ ▶ to move, OK to select, Back to close"
-            setTextColor(Color.parseColor("#99FFFFFF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        }, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dpPx(18) })
-
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val rowScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            addView(row)
-        }
-        root.addView(rowScroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dpPx(140)
-        ))
-
-        val tiles = ArrayList<View>()
-        for ((i, sourceId) in ids.withIndex()) {
-            val label = labelMap[sourceId] ?: "Source $sourceId"
-            val tile = buildSourceTileById(label) {
-                dlg.dismiss()
-                if (!SourceSwitcher.selectSource(sourceId)) {
-                    Toast.makeText(this, "Can't switch to $label", Toast.LENGTH_SHORT).show()
-                }
-            }
-            row.addView(tile, LinearLayout.LayoutParams(dpPx(160), dpPx(120)).apply {
-                if (i > 0) leftMargin = dpPx(14)
-            })
-            tiles.add(tile)
-        }
-
-        dlg.setContentView(root, ViewGroup.LayoutParams(
-            dpPx(1000), ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
-        dlg.window?.let {
-            val lp = it.attributes
-            lp.width = dpPx(1000)
-            lp.height = WindowManager.LayoutParams.WRAP_CONTENT
-            lp.gravity = Gravity.CENTER
-            it.attributes = lp
-            it.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-            it.setDimAmount(0.6f)
-            it.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        }
-        dlg.setOnShowListener { tiles.firstOrNull()?.requestFocus() }
-        dlg.show()
-    }
-
-    private fun buildSourceTileById(label: String, onClick: () -> Unit): View {
-        val tile = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            isFocusable = true
-            isClickable = true
-            setPadding(dpPx(10), dpPx(10), dpPx(10), dpPx(10))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpPx(18).toFloat()
-                setColor(Color.parseColor("#202433"))
-                setStroke(dpPx(2), Color.parseColor("#3A4158"))
-            }
-        }
-        val icon = TextView(this).apply {
-            text = label.replace(" ", "").take(3).uppercase()
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#3B82F6"))
-            }
-            layoutParams = LinearLayout.LayoutParams(dpPx(64), dpPx(64))
-        }
-        tile.addView(icon)
-
-        val lbl = TextView(this).apply {
-            text = label
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        }
-        tile.addView(lbl, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dpPx(10) })
-
-        tile.setOnFocusChangeListener { v, hasFocus ->
-            v.animate().scaleX(if (hasFocus) 1.08f else 1f).scaleY(if (hasFocus) 1.08f else 1f).setDuration(120).start()
-            (v.background as? GradientDrawable)?.apply {
-                setColor(Color.parseColor(if (hasFocus) "#3A4158" else "#202433"))
-                setStroke(
-                    dpPx(if (hasFocus) 3 else 2),
-                    Color.parseColor(if (hasFocus) "#FFFFFF" else "#3A4158")
+        try {
+            val intent = Intent().apply {
+                setClassName(
+                    "com.hikeen.menu",
+                    "com.hikeen.menu.activity.StartMenuService"
                 )
+                putExtra("Confirm", false)
             }
-            val parentScroll = (v.parent?.parent as? HorizontalScrollView)
-            if (hasFocus && parentScroll != null) {
-                parentScroll.post {
-                    parentScroll.smoothScrollTo(
-                        (v.left - (parentScroll.width - v.width) / 2).coerceAtLeast(0),
-                        0
-                    )
-                }
-            }
+            startService(intent)
+        } catch (t: Throwable) {
+            Toast.makeText(this, "Could not open input menu: ${t.message}", Toast.LENGTH_SHORT).show()
         }
-        tile.setOnClickListener { onClick() }
-        return tile
     }
 
     override fun onStart() {
