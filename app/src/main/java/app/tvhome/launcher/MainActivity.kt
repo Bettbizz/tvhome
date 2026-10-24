@@ -1072,20 +1072,86 @@ class MainActivity : Activity() {
         }
     }
 
+    // Sources are hardcoded because on this HiSilicon/Wisdom Share firmware the
+    // HDMI/AV inputs are not exposed via TvInputManager. Each tile tries several
+    // known TIF input id formats; if none resolve, the user sees a "Can't switch"
+    // toast. If that happens, we'll switch to a reflection-based SourceManagerImpl
+    // call (that's Option A's "SourceSwitcher" step).
+    private data class SourceDef(val label: String, val inputIds: List<String>)
+
+    private val knownSources: List<SourceDef> = listOf(
+        SourceDef("HDMI 1", listOf(
+            "com.hisilicon.tvinput/.HdmiInputService/HW9",
+            "com.hisilicon.tvinput/.HdmiInputService/HW1",
+            "HW9", "HW1", "hdmi1"
+        )),
+        SourceDef("HDMI 2", listOf(
+            "com.hisilicon.tvinput/.HdmiInputService/HW10",
+            "com.hisilicon.tvinput/.HdmiInputService/HW2",
+            "HW10", "HW2", "hdmi2"
+        )),
+        SourceDef("HDMI 3", listOf(
+            "com.hisilicon.tvinput/.HdmiInputService/HW11",
+            "com.hisilicon.tvinput/.HdmiInputService/HW3",
+            "HW11", "HW3", "hdmi3"
+        )),
+        SourceDef("HDMI 4", listOf(
+            "com.hisilicon.tvinput/.HdmiInputService/HW12",
+            "com.hisilicon.tvinput/.HdmiInputService/HW4",
+            "HW12", "HW4", "hdmi4"
+        )),
+        SourceDef("AV", listOf(
+            "com.hisilicon.tvinput/.AvInputService/HW1",
+            "com.hisilicon.tvinput/.CompositeInputService/HW1",
+            "HW1", "av"
+        )),
+        SourceDef("TV", listOf(
+            "com.hisilicon.tvinput/.TunerInputService/HW0",
+            "com.hisilicon.tvinput/.TvInputService/HW0",
+            "HW0", "tv"
+        ))
+    )
+
     private fun queryInputs(): List<Tile> {
         val out = ArrayList<Tile>()
+        // First, add any real passthrough inputs TIF does expose (so we don't
+        // miss anything vendor-specific), deduplicated by label.
+        val seenLabels = HashSet<String>()
         try {
-            val tim = getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager ?: return out
-            for (info in tim.tvInputList) {
-                if (!info.isPassthroughInput) continue
-                val name = (info.loadCustomLabel(this) ?: info.loadLabel(this))?.toString() ?: info.id
-                val id = info.id
-                out.add(Tile(name, null, null, name.take(3).uppercase(), { openInput(id, name) }, null, {
-                    userInteracted = true
-                    heroHandler.removeCallbacks(heroRunnable)
-                }))
+            val tim = getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager
+            if (tim != null) {
+                for (info in tim.tvInputList) {
+                    if (!info.isPassthroughInput) continue
+                    val name = (info.loadCustomLabel(this) ?: info.loadLabel(this))?.toString() ?: info.id
+                    if (!seenLabels.add(name)) continue
+                    val id = info.id
+                    out.add(Tile(name, null, null, name.take(3).uppercase(), { openInput(id, name) }, null, {
+                        userInteracted = true
+                        heroHandler.removeCallbacks(heroRunnable)
+                    }))
+                }
             }
         } catch (_: Exception) {}
+
+        // Then add the hardcoded standard sources, skipping any label TIF already provided.
+        for (src in knownSources) {
+            if (!seenLabels.add(src.label)) continue
+            out.add(Tile(src.label, null, null, src.label.replace(" ", "").take(3).uppercase(), {
+                var ok = false
+                for (id in src.inputIds) {
+                    try {
+                        val uri = TvContract.buildChannelUriForPassthroughInput(id)
+                        startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        ok = true
+                        break
+                    } catch (_: Exception) {}
+                }
+                if (!ok) Toast.makeText(this, "Can't switch to ${src.label}", Toast.LENGTH_SHORT).show()
+            }, null, {
+                userInteracted = true
+                heroHandler.removeCallbacks(heroRunnable)
+            }))
+        }
         return out
     }
 
