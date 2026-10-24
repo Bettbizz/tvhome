@@ -85,12 +85,11 @@ object SourceSwitcher {
     }
 
     private fun extractInt(ret: Any?): Int {
-        return when (ret) {
-            null -> 0
-            is Int -> ret
-            is IntArray -> if (ret.isNotEmpty()) ret[0] else 0
-            is Array<*> -> (ret.firstOrNull() as? Int) ?: 0
-            else -> 0
-        }
+    return when (ret) {
+        null -> 0
+        is Int -> ret
+        is IntArray -> if (ret.isNotEmpty()) ret[0] else 0
+        is Array<*> -> (ret.firstOrNull() as? Int) ?: 0
+        else -> 0
     }
 }
