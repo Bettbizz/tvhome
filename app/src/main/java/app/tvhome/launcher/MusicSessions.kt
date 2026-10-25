@@ -93,6 +93,7 @@ class MusicCmdReceiver : BroadcastReceiver() {
             Playlists.load(ctx, id) { pl -> Log.i("TvMusic", "added ${pl?.name}: ${pl?.songs?.size} songs") }
         }
         intent.getStringExtra("removePlaylist")?.let { Playlists.idFrom(it)?.let { id -> Playlists.remove(ctx, id) } }
+        if (intent.hasExtra("dumpScreen")) InputSwitchService.dumpScreen()
         intent.getStringExtra("playlist")?.let { id ->
             Playlists.load(ctx, id) { pl -> Log.i("TvMusic", "playlist ${pl?.name}: ${pl?.songs?.size} songs") }
         }

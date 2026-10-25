@@ -27,6 +27,7 @@ class InputSwitchService : AccessibilityService() {
         private var pendingUntil = 0L
 
         fun isRunning(): Boolean = instance != null
+        fun dumpScreen() { instance?.dumpScreen() }
 
         /** Remember which entry to click; the request expires after 5 s so a later Source press is left alone. */
         fun request(entry: String) {
@@ -302,8 +303,27 @@ class InputSwitchService : AccessibilityService() {
         }
         if (pkg != AppCatalog.PLAYFY && pkg != AppCatalog.YOUCINE) return
         Tapper.tick()
-        mainHandler.removeCallbacks(catalogScan)
-        mainHandler.postDelayed(catalogScan, 800)
+        // At most one read every 2 s: these apps redraw constantly (match timers), so waiting for quiet never ends
+        if (!scanPending) {
+            scanPending = true
+            mainHandler.postDelayed({ scanPending = false; catalogScan.run() }, 2000)
+        }
+    }
+    private var scanPending = false
+
+    /** adb debugging: the current screen's nodes (depth, class, flags, text) to logcat tag TvScreen. */
+    fun dumpScreen() {
+        val root = rootInActiveWindow ?: return
+        fun walk(n: android.view.accessibility.AccessibilityNodeInfo, d: Int) {
+            if (d > 30) return
+            val t = (n.text ?: n.contentDescription)?.toString()?.replace("
+", " ")
+            val flags = (if (n.isClickable) "C" else "") + (if (n.isFocusable) "F" else "") + (if (n.isScrollable) "S" else "") + (if (n.isFocused) "*" else "")
+            android.util.Log.i("TvScreen", "${" ".repeat(d)}${n.className?.toString()?.substringAfterLast('.')} [$flags] ${n.viewIdResourceName ?: ""} ${t ?: ""}")
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, d + 1) }
+        }
+        android.util.Log.i("TvScreen", "screen=$screen pkg=${root.packageName}")
+        walk(root, 0)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

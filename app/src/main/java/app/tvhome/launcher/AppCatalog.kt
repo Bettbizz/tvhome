@@ -106,17 +106,26 @@ internal object AppCatalog {
      * PlayFy: an item is a match when it names two teams ("A vs B" in one text, or two team names plus a time).
      * Title "A vs B"; detail the rest (kick-off time, LIVE, league).
      */
+    // PlayFy match card texts: "Football | Premier League", "Match Started", "1:33:35", "Liverpool FC", "Live", "Brighton…"
+    private val status = Regex("""^(live|hot|match started|starts? in.*|upcoming|ended|finished|ft|ht|today|tomorrow)$""", RegexOption.IGNORE_CASE)
+
     private fun readMatches(root: AccessibilityNodeInfo): List<Pair<String, String?>> =
         items(root).mapNotNull { t ->
             val vsText = t.firstOrNull { vs.containsMatchIn(it) && it.length <= 70 }
             if (vsText != null) {
                 return@mapNotNull vsText to t.filter { it != vsText }.joinToString(" · ").ifEmpty { null }
             }
-            val times = t.filter { time.containsMatchIn(it) && it.length <= 20 }
-            val names = t.filter { it !in times && it.length in 2..40 && !it.all { c -> c.isDigit() || c == ':' || c == '-' } }
-            if (times.isNotEmpty() && names.size >= 2) {
-                "${names[0]} vs ${names[1]}" to (times + names.drop(2)).joinToString(" · ")
-            } else null
+            val league = t.firstOrNull { it.contains(" | ") }
+            val live = t.any { it.equals("Live", true) || it.equals("Match Started", true) }
+            // Kick-off time or date for upcoming matches (anything with digits that is not the running timer)
+            val whenText = if (live) null else t.firstOrNull { it != league && it.any { c -> c.isDigit() } && it.length <= 30 }
+            val teams = t.filter {
+                it != league && it != whenText && !status.matches(it.trim()) && it.any { c -> c.isLetter() } &&
+                    !Regex("""^\d+(:\d\d){1,2}$""").matches(it.trim()) && it.length in 2..40
+            }
+            if (teams.size < 2) return@mapNotNull null
+            val sport = league?.substringAfter(" | ")?.trim()
+            "${teams[0]} vs ${teams[1]}" to listOfNotNull(if (live) "LIVE" else whenText, sport).joinToString(" · ").ifEmpty { null }
         }.distinctBy { it.first }
 
     // YouCine's live channel screens (activity names checked after reading the real screen; text fallback)
