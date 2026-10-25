@@ -11,15 +11,7 @@ import android.content.Intent
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
-        TvSystem.clearBootToTv(context)
+        TvSystem.openHomeAfterBoot(context)
         TvSystem.startArcKeeper(context)
-        try {
-            // Allowed from the background because this app is the default Home
-            context.startActivity(
-                Intent(context, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            )
-        } catch (_: Exception) {
-        }
     }
 }

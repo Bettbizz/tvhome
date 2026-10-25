@@ -57,6 +57,17 @@ internal object TvSystem {
         worker.execute { shell(app, "su 1000 setprop persist.sys.isTV false") }
     }
 
+    /**
+     * After a boot: clear the flag, then go Home. Starting the launcher from its boot receiver is blocked as a
+     * background start (at that moment the framework still treats the TV player as Home), but adb's shell may.
+     */
+    fun openHomeAfterBoot(ctx: Context) {
+        val app = ctx.applicationContext
+        worker.execute {
+            shell(app, "su 1000 setprop persist.sys.isTV false; am start -a android.intent.action.MAIN -c android.intent.category.HOME")
+        }
+    }
+
     /** Switches to a TV source id (9 = HDMI1, 10 = HDMI2, 3 = AV, 18 = DVB-T, 1 = DVB-C, 0 = ATV). */
     fun switchInput(ctx: Context, sourceId: Int, done: (Boolean) -> Unit) {
         val app = ctx.applicationContext
