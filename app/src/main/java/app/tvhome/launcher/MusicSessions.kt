@@ -43,24 +43,37 @@ internal object MusicSessions {
         return true
     }
 
-    /** Shuffle on/off on the music session. Works in the background (no Spotify window). Returns false if unreachable. */
+    // SHUFFLE_MODE_NONE = 0, SHUFFLE_MODE_ALL = 1; REPEAT_MODE_NONE/ONE/ALL = 0/1/2. These TransportControls methods
+    // are on the platform class only from API 29; called by reflection so the build doesn't depend on them.
+    private fun tc(ctx: Context, pkg: String): Any? = controller(ctx, pkg)?.transportControls
+
+    /** Shuffle on/off on the music session. Works in the background (no Spotify window). false if unreachable. */
     fun setShuffle(ctx: Context, on: Boolean, pkg: String = "com.spotify.tv.android"): Boolean {
-        val c = controller(ctx, pkg) ?: return false
-        c.transportControls.setShuffleMode(
-            if (on) android.media.session.PlaybackState.SHUFFLE_MODE_ALL
-            else android.media.session.PlaybackState.SHUFFLE_MODE_NONE
-        )
-        return true
+        val t = tc(ctx, pkg) ?: return false
+        return try {
+            t.javaClass.getMethod("setShuffleMode", Int::class.javaPrimitiveType).invoke(t, if (on) 1 else 0)
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "setShuffle: $e"); false
+        }
     }
 
-    fun isShuffling(ctx: Context, pkg: String = "com.spotify.tv.android"): Boolean =
-        controller(ctx, pkg)?.shuffleMode == android.media.session.PlaybackState.SHUFFLE_MODE_ALL
+    fun isShuffling(ctx: Context, pkg: String = "com.spotify.tv.android"): Boolean = try {
+        val c = controller(ctx, pkg) ?: return false
+        (c.javaClass.getMethod("getShuffleMode").invoke(c) as? Int) == 1
+    } catch (_: Exception) {
+        false
+    }
 
     /** Repeat: 0 none, 1 one track, 2 whole list. Background. */
     fun setRepeat(ctx: Context, mode: Int, pkg: String = "com.spotify.tv.android"): Boolean {
-        val c = controller(ctx, pkg) ?: return false
-        c.transportControls.setRepeatMode(mode)
-        return true
+        val t = tc(ctx, pkg) ?: return false
+        return try {
+            t.javaClass.getMethod("setRepeatMode", Int::class.javaPrimitiveType).invoke(t, mode)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 }
 
