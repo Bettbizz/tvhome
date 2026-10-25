@@ -174,6 +174,7 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
     private fun hide(notify: Boolean) {
         val c = card ?: return
         handler.removeCallbacks(autoHide)
+        stopRepeat()
         card = null
         kind = null
         rows = emptyList()
@@ -183,6 +184,36 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
             previousFocus = null
             onHidden?.invoke()
         }
+    }
+
+    private var repeatKey = 0
+    private val repeater = object : Runnable {
+        override fun run() {
+            if (card == null || repeatKey == 0) return
+            step(repeatKey, true)
+            handler.postDelayed(this, 90)
+        }
+    }
+
+    private fun stopRepeat() {
+        handler.removeCallbacks(repeater)
+        repeatKey = 0
+    }
+
+    /** One move: Up/Down change the highlighted row (wrapping on single presses only), Left/Right adjust a value row. */
+    private fun step(keyCode: Int, repeating: Boolean) {
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                val next = selected + if (keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1
+                if (repeating && (next < 0 || next >= rows.size)) return
+                select(next)
+            }
+            else -> {
+                val adjust = rows.getOrNull(selected)?.item?.onAdjust ?: return
+                adjust(if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)?.let { setDetail(selected, it) }
+            }
+        }
+        restartTimer()
     }
 
     private fun restartTimer() {
@@ -199,15 +230,21 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
             KeyEvent.KEYCODE_BACK -> {
                 if (!down) hide()
             }
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                val adjust = rows.getOrNull(selected)?.item?.onAdjust
-                if (down && adjust != null) {
-                    adjust(if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)?.let { setDetail(selected, it) }
-                    restartTimer()
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                // Holding a direction repeats it. Our own repeat: keys filtered by the accessibility helper get no
+                // repeats from Android, and the activity's own repeats are ignored so both places behave the same.
+                if (down) {
+                    if (event.repeatCount == 0) {
+                        step(event.keyCode, false)
+                        repeatKey = event.keyCode
+                        handler.removeCallbacks(repeater)
+                        handler.postDelayed(repeater, 400)
+                    }
+                } else if (event.keyCode == repeatKey) {
+                    stopRepeat()
                 }
             }
-            KeyEvent.KEYCODE_DPAD_UP -> if (down) { select(selected - 1); restartTimer() }
-            KeyEvent.KEYCODE_DPAD_DOWN -> if (down) { select(selected + 1); restartTimer() }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                 if (!down) {
                     val item = rows.getOrNull(selected)?.item
