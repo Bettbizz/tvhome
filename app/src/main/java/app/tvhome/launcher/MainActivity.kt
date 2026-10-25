@@ -320,6 +320,16 @@ class MainActivity : Activity() {
     private var apps: List<AppItem> = emptyList()
     private var trendingMovies: List<TmdbItem> = emptyList()
 
+    // Hero rotation items: the MovieBox resume movie (when there is one) followed by the trending titles
+    private class HeroItem(
+        val title: String, val desc: String, val kicker: String, val backdropUrl: String,
+        val resume: Boolean = false, val subjectId: String? = null, val percent: Int = 0
+    )
+    private var heroItems: List<HeroItem> = emptyList()
+    private lateinit var heroProgress: LinearLayout
+    private lateinit var heroProgressFill: View
+    private lateinit var heroProgressRest: View
+
     private var currentHeroIndex = 0
     private val heroHandler = Handler(Looper.getMainLooper())
     private lateinit var heroRunnable: Runnable
@@ -563,7 +573,15 @@ class MainActivity : Activity() {
                 cornerRadius = dpPx(24).toFloat()
                 setColor(Color.parseColor("#55FFFFFF"))
             }
-            setOnClickListener { openTarget("movies", "Movies") }
+            setOnClickListener {
+                val resumeId = currentHeroResumeId()
+                if (resumeId != null) {
+                    recordMedia(AppCatalog.MBOX)
+                    TvSystem.startActivityView(this@MainActivity, MovieBoxHistory.deepLink(resumeId))
+                } else {
+                    openTarget("movies", "Movies")
+                }
+            }
             setOnLongClickListener {
                 pickTarget("movies", "Choose the app for Movies")
                 true
@@ -637,6 +655,18 @@ class MainActivity : Activity() {
             addView(resumeColumn)
         }
         contentContainer.addView(heroRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // Orange resume progress bar, end to end under the hero; shown only while the hero is on the resume movie
+        heroProgressFill = View(this).apply { setBackgroundColor(Color.parseColor("#F59E0B")) }
+        heroProgressRest = View(this).apply { setBackgroundColor(Color.parseColor("#33FFFFFF")) }
+        heroProgress = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+            setPadding(sidePad(), dpPx(14), sidePad(), 0)
+            addView(heroProgressFill, LinearLayout.LayoutParams(0, dpPx(5), 30f))
+            addView(heroProgressRest, LinearLayout.LayoutParams(0, dpPx(5), 70f))
+        }
+        contentContainer.addView(heroProgress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // --- 3. CONTENT ROWS ---
         pinnedLabel = sectionLabel("Pinned")
@@ -823,7 +853,8 @@ class MainActivity : Activity() {
             if (TvSystem.arcAutoEnabled(this)) "Home theatre sound: Auto (ARC) - turn off" else "Home theatre sound: Off - turn on Auto (ARC)",
             "Reconnect Wi-Fi",
             "Back up settings",
-            "Restore settings"
+            "Restore settings",
+            "Screensaver delay"
         )
         AlertDialog.Builder(this)
             .setTitle("Bizzfy TV")
@@ -871,7 +902,21 @@ class MainActivity : Activity() {
                             else Toast.makeText(this, "No backup found (Download/bizzfy-settings.json)", Toast.LENGTH_LONG).show()
                         }
                     }
+                    10 -> showScreensaverDelay()
                 }
+            }
+            .show()
+    }
+
+    /** How long the TV waits idle before the now-playing screensaver appears (sleep_timeout). */
+    private fun showScreensaverDelay() {
+        val labels = arrayOf("2 minutes", "5 minutes", "10 minutes", "30 minutes", "Never")
+        val values = arrayOf(120000L, 300000L, 600000L, 1800000L, 86400000L)
+        AlertDialog.Builder(this)
+            .setTitle("Screensaver after")
+            .setItems(labels) { _, which ->
+                TvSystem.shellAsync(this, "settings put secure sleep_timeout ${values[which]}")
+                Toast.makeText(this, "Screensaver after ${labels[which].lowercase()}", Toast.LENGTH_SHORT).show()
             }
             .show()
     }
@@ -978,32 +1023,56 @@ class MainActivity : Activity() {
     private fun initHeroCycler() {
         heroRunnable = object : Runnable {
             override fun run() {
-                if (trendingMovies.isNotEmpty() && !heroPaused()) {
-                    currentHeroIndex = (currentHeroIndex + 1) % trendingMovies.size
-                    updateHeroBanner(trendingMovies[currentHeroIndex])
+                if (heroItems.isNotEmpty() && !heroPaused()) {
+                    currentHeroIndex = (currentHeroIndex + 1) % heroItems.size
+                    updateHeroBanner(heroItems[currentHeroIndex])
                 }
                 heroHandler.postDelayed(this, heroIntervalMs)
             }
         }
     }
 
-    private fun updateHeroBanner(movie: TmdbItem) {
-        heroTitle.text = movie.title
-        heroDesc.text = movie.overview
-        heroKicker.text = "TRENDING ${movie.mediaType.uppercase()}"
-        if (movie.backdropUrl.isNotEmpty()) {
-            heroBackdropImage.loadUrl(movie.backdropUrl, 1280, true)
+    /** Rebuild the hero rotation: the resume movie (if any) first, then the trending titles. */
+    private fun rebuildHeroItems() {
+        val resume = MovieBoxHistory.list(this).firstOrNull()?.let {
+            HeroItem(it.title, "Resume where you left off on MovieBox", "CONTINUE WATCHING",
+                it.coverUrl ?: "", resume = true, subjectId = it.subjectId, percent = it.percent)
+        }
+        heroItems = listOfNotNull(resume) + trendingMovies.map {
+            HeroItem(it.title, it.overview, "TRENDING ${it.mediaType.uppercase()}", it.backdropUrl)
+        }
+        if (currentHeroIndex >= heroItems.size) currentHeroIndex = 0
+    }
+
+    private fun updateHeroBanner(item: HeroItem) {
+        heroTitle.text = item.title
+        heroDesc.text = item.desc
+        heroKicker.text = item.kicker
+        if (item.backdropUrl.isNotEmpty()) heroBackdropImage.loadUrl(item.backdropUrl, 1280, true)
+        if (item.resume) {
+            watchButton.text = "▶  Resume"
+            heroProgress.visibility = View.VISIBLE
+            (heroProgressFill.layoutParams as LinearLayout.LayoutParams).weight = item.percent.coerceIn(1, 100).toFloat()
+            (heroProgressRest.layoutParams as LinearLayout.LayoutParams).weight = (100 - item.percent).coerceIn(0, 99).toFloat()
+            heroProgress.requestLayout()
+        } else {
+            watchButton.text = "Watch now"
+            heroProgress.visibility = View.GONE
         }
     }
+
+    private fun currentHeroResumeId(): String? = heroItems.getOrNull(currentHeroIndex)?.takeIf { it.resume }?.subjectId
 
     /** Called when a trending card gets focus: show it as the backdrop (after a short pause so fast scrolling stays smooth). */
     private fun previewHero(index: Int) {
         val old = previewRunnable
         if (old != null) previewHandler.removeCallbacks(old)
         val r = Runnable {
-            if (index >= 0 && index < trendingMovies.size) {
-                currentHeroIndex = index
-                updateHeroBanner(trendingMovies[index])
+            // index is into trendingMovies; map to the matching hero item (resume item, if present, is first)
+            val heroIdx = heroItems.indexOfFirst { !it.resume && it.title == trendingMovies.getOrNull(index)?.title }
+            if (heroIdx >= 0) {
+                currentHeroIndex = heroIdx
+                updateHeroBanner(heroItems[heroIdx])
             }
         }
         previewRunnable = r
@@ -1255,6 +1324,7 @@ class MainActivity : Activity() {
                 (continueTileProgress?.layoutParams as? FrameLayout.LayoutParams)?.let {
                     it.width = dpPx((236 * top.percent / 100).coerceIn(3, 236)); continueTileProgress?.layoutParams = it
                 }
+                rebuildHeroItems()   // include the resume movie in the hero rotation
             }
         }
     }
@@ -1715,7 +1785,8 @@ class MainActivity : Activity() {
     private fun updateHeroAndShelves() {
         if (trendingMovies.isNotEmpty()) {
             currentHeroIndex = 0
-            updateHeroBanner(trendingMovies[0])
+            rebuildHeroItems()
+            heroItems.firstOrNull()?.let { updateHeroBanner(it) }
 
             topPicksAdapter.tiles = trendingMovies.mapIndexed { index, movie ->
                 Tile(
