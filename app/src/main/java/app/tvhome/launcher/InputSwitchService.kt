@@ -318,28 +318,23 @@ class InputSwitchService : AccessibilityService() {
     fun goHome() {
         val top = topPackage()
         if (top == null || top == packageName) return
-        // Move the launcher's own task to the front (no system Home → the app we leave keeps running). Start the
-        // activity only as a fallback; never GLOBAL_ACTION_HOME, which makes apps like YouCine quit themselves.
-        try {
-            val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
-            val taskId = am.appTasks.mapNotNull { it.taskInfo }
-                .firstOrNull { (it.baseActivity ?: it.topActivity)?.packageName == packageName }?.taskId
-            if (taskId != null && taskId >= 0) {
-                am.moveTaskToFront(taskId, 0)
-                android.util.Log.i("TvHome", "goHome moveTaskToFront $taskId")
-                return
+        // Bring the launcher's own task to the front (no system Home → the app we leave keeps running). The launcher
+        // task id comes from "am stack list"; moveTaskToFront works from here and does not make YouCine quit.
+        val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+        TvSystem.shellAsync(this, "am stack list") { out ->
+            val id = out?.lines()?.firstOrNull { it.contains("taskId=") && it.contains("$packageName/") }
+                ?.let { Regex("""taskId=(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+            mainHandler.post {
+                if (id != null) {
+                    try { am.moveTaskToFront(id, 0); android.util.Log.i("TvHome", "goHome moveTaskToFront $id"); return@post }
+                    catch (e: Exception) { android.util.Log.w("TvHome", "moveTaskToFront: $e") }
+                }
+                try {
+                    startActivity(android.content.Intent(this, MainActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                    android.util.Log.i("TvHome", "goHome startActivity")
+                } catch (e: Exception) { android.util.Log.w("TvHome", "goHome startActivity: $e") }
             }
-        } catch (e: Exception) {
-            android.util.Log.w("TvHome", "goHome moveTaskToFront: $e")
-        }
-        try {
-            startActivity(
-                android.content.Intent(this, MainActivity::class.java)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-            )
-            android.util.Log.i("TvHome", "goHome startActivity")
-        } catch (e: Exception) {
-            android.util.Log.w("TvHome", "goHome startActivity: $e")
         }
     }
 
