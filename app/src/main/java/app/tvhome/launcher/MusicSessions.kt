@@ -100,6 +100,8 @@ class MusicCmdReceiver : BroadcastReceiver() {
         }
         intent.getStringExtra("removePlaylist")?.let { Playlists.idFrom(it)?.let { id -> Playlists.remove(ctx, id) } }
         if (intent.hasExtra("dumpScreen")) InputSwitchService.dumpScreen()
+        // Select an entry in PlayFy / YouCine as the home screen would: --es tap "<package>|<title>"
+        intent.getStringExtra("tap")?.split("|", limit = 2)?.takeIf { it.size == 2 }?.let { Tapper.play(ctx, it[0], it[1]) }
         intent.getStringExtra("playlist")?.let { id ->
             Playlists.load(ctx, id) { pl -> Log.i("TvMusic", "playlist ${pl?.name}: ${pl?.songs?.size} songs") }
         }
