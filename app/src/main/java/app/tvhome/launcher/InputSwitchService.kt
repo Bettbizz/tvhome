@@ -60,7 +60,57 @@ class InputSwitchService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    // Home: a short press goes on as a normal Home; held for 600 ms it opens our Recent apps card instead of the
+    // TV's own recents screen (the firmware opens that from its Home handling, which runs after this filter).
+    private var homeHeld = false
+    private val homeLongPress = Runnable {
+        homeHeld = true
+        showRecents()
+    }
+
+    private fun handleHome(event: KeyEvent): Boolean {
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) {
+                homeHeld = false
+                mainHandler.removeCallbacks(homeLongPress)
+                mainHandler.postDelayed(homeLongPress, 600)
+            }
+            KeyEvent.ACTION_UP -> {
+                mainHandler.removeCallbacks(homeLongPress)
+                if (!homeHeld) {
+                    panel?.hide()
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
+            }
+        }
+        return true
+    }
+
+    private fun showRecents() {
+        val host = overlay ?: addOverlay() ?: run { performGlobalAction(GLOBAL_ACTION_RECENTS); return }
+        val p = panel ?: OverlayPanel(this, host).also {
+            it.onHidden = { removeOverlay() }
+            panel = it
+        }
+        val recent = try { RecentApps.entries(this).map { it.first } } catch (_: Exception) { emptyList() }
+        val items = recent.take(7).map { pkg ->
+            val label = WatchListen.appLabel(this, pkg)
+            OverlayPanel.Item(label.take(2).uppercase(), label) { TvSystem.launchApp(this, pkg) }
+        }.toMutableList()
+        if (items.isEmpty()) {
+            items.add(OverlayPanel.Item("–", "No recent apps"))
+        } else {
+            items.add(OverlayPanel.Item("✕", "Clear all", "Close all ${recent.size} apps") {
+                TvSystem.closeApps(this, recent)
+                RecentApps.clear(this)
+                android.widget.Toast.makeText(this, "Recent apps cleared", android.widget.Toast.LENGTH_SHORT).show()
+            })
+        }
+        p.show("recents", "Recent apps", items)
+    }
+
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_HOME) return handleHome(event)
         val p = panel
         if (p != null && p.isShowing) {
             if (event.keyCode == KeyEvent.KEYCODE_MENU) {

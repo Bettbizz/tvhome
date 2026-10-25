@@ -97,8 +97,8 @@ internal object TvMenus {
                 Toast.makeText(ctx, "Watch + Listen stopped", Toast.LENGTH_SHORT).show()
             })
         }
-        items.add(OverlayPanel.Item("◐", "Picture mode", "Standard, vivid, soft…") { showTvHotkey(ctx, 2000) })
-        items.add(OverlayPanel.Item("♪", "Sound mode", "Standard, music, movie…") { showTvHotkey(ctx, 2003) })
+        items.add(OverlayPanel.Item("◐", "Picture", "Mode, brightness, contrast…") { showPictureCard(ctx, panel, ui) })
+        items.add(OverlayPanel.Item("♪", "Sound", "Mode and equalizer") { showSoundCard(ctx, panel, ui) })
         outputIndex = items.size
         items.add(OverlayPanel.Item("🔊", "Sound output", "…") { toggleSoundOutput(ctx, ui) })
         if (topPkg != null) {
@@ -113,8 +113,7 @@ internal object TvMenus {
                 }
             })
         }
-        items.add(OverlayPanel.Item("☾", "Sleep timer") { showTvHotkey(ctx, 223) })
-        items.add(OverlayPanel.Item("☰", "Picture & sound settings", "Brightness, contrast, balance…") { openTvMenu(ctx) })
+        items.add(OverlayPanel.Item("☾", "Sleep timer", SleepTimer.describe()) { showSleepCard(ctx, panel) })
         items.add(OverlayPanel.Item("⚙", "All settings", "Network, apps, system") { openAllSettings(ctx) })
 
         panel.show("menu", "Menu", items)
@@ -134,6 +133,152 @@ internal object TvMenus {
                     }
                 }
             }
+        }
+    }
+
+    // ---------- Picture and sound cards (values read and set through TvCtl) ----------
+
+    private val pictureModes = listOf("Standard", "Dynamic", "Soft", "User")
+    private val soundModes = listOf("Standard", "News", "Music", "Movie", "Sports", "User")
+    private const val USER_SOUND_MODE = 5
+    private val eqBands = listOf("120 Hz", "500 Hz", "1.5 kHz", "5 kHz", "10 kHz")
+    private val pictureLabels = listOf("Brightness", "Contrast", "Colour", "Sharpness", "Backlight")
+
+    private fun slider(v: Int) = "◀  $v  ▶"
+
+    /** Read the TV's picture/sound state, then fill a card once it answers (the first time takes ~20 s). */
+    private fun withTvState(ctx: Context, panel: OverlayPanel, kind: String, ui: (() -> Unit) -> Unit, fill: (Map<String, String>) -> Unit) {
+        TvSystem.tvCtl(ctx, "get") { answer ->
+            ui {
+                if (!panel.isShowingKind(kind)) return@ui
+                val state = TvSystem.parseTvState(answer)
+                if (state.isEmpty()) {
+                    Toast.makeText(ctx, "Couldn't read the TV's settings", Toast.LENGTH_SHORT).show()
+                } else {
+                    fill(state)
+                }
+            }
+        }
+    }
+
+    /** Pick-one rows: the current one is marked and highlighted once the TV answers. */
+    private fun showModeCard(
+        ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, kind: String, title: String,
+        modes: List<String>, stateKey: String, command: String, extra: List<OverlayPanel.Item>
+    ) {
+        val items = modes.mapIndexed { i, name ->
+            OverlayPanel.Item(name.take(2).uppercase(), name, if (i == 0) "Reading…" else null) {
+                TvSystem.tvCtl(ctx, command, i.toString()) { answer ->
+                    ui {
+                        val ok = answer?.startsWith("ok") == true
+                        Toast.makeText(ctx, if (ok) "$title: $name" else "Couldn't change $title", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        } + extra
+        panel.show(kind, title, items)
+        withTvState(ctx, panel, kind, ui) { state ->
+            panel.setDetail(0, null)
+            val current = state[stateKey]?.toIntOrNull() ?: return@withTvState
+            if (current in modes.indices) {
+                panel.setDetail(current, "● Current")
+                panel.select(current)
+            }
+        }
+    }
+
+    fun showPictureCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit) {
+        showModeCard(
+            ctx, panel, ui, "picture", "Picture mode", pictureModes, "picture", "picture",
+            listOf(OverlayPanel.Item("⚙", "Adjust picture", "Brightness, contrast, colour…") { showPictureSettingsCard(ctx, panel, ui) })
+        )
+    }
+
+    fun showSoundCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit) {
+        showModeCard(
+            ctx, panel, ui, "sound", "Sound mode", soundModes, "sound", "sound",
+            listOf(OverlayPanel.Item("≋", "Equalizer", "Your own sound (User mode)") { showEqualizerCard(ctx, panel, ui) })
+        )
+    }
+
+    /** Rows adjusted with Left / Right in steps of 5 (0-100); each change is sent at once. */
+    private fun showSliderCard(
+        ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, kind: String, title: String,
+        labels: List<String>, read: (Map<String, String>) -> List<Int>?, send: (Int, Int) -> Unit,
+        extra: (IntArray) -> List<OverlayPanel.Item>
+    ) {
+        val values = IntArray(labels.size) { -1 }
+        val items = labels.mapIndexed { i, label ->
+            OverlayPanel.Item(label.take(2).uppercase(), label, "Reading…", onAdjust = { delta ->
+                if (values[i] < 0) null else {
+                    values[i] = (values[i] + delta * 5).coerceIn(0, 100)
+                    send(i, values[i])
+                    slider(values[i])
+                }
+            })
+        } + extra(values)
+        panel.show(kind, title, items)
+        withTvState(ctx, panel, kind, ui) { state ->
+            val v = read(state) ?: return@withTvState
+            v.forEachIndexed { i, x ->
+                if (i < values.size) {
+                    values[i] = x
+                    panel.setDetail(i, slider(x))
+                }
+            }
+        }
+    }
+
+    fun showPictureSettingsCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit) {
+        showSliderCard(
+            ctx, panel, ui, "picture_settings", "Adjust picture", pictureLabels,
+            read = { s -> TvCtl.pictureSettings.map { s[it]?.toIntOrNull() ?: return@showSliderCard null } },
+            send = { i, v -> TvSystem.tvCtl(ctx, "pic", TvCtl.pictureSettings[i], v.toString()) },
+            extra = { listOf(OverlayPanel.Item("☰", "More TV picture & sound options", "The TV's own menu") { openTvMenu(ctx) }) }
+        )
+    }
+
+    fun showEqualizerCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit) {
+        // The equalizer only applies in the User sound mode; switch to it on the first change
+        var userModeSet = false
+        showSliderCard(
+            ctx, panel, ui, "equalizer", "Equalizer  ◀ ▶ to adjust", eqBands,
+            read = { s ->
+                if (s["sound"]?.toIntOrNull() == USER_SOUND_MODE) userModeSet = true
+                s["eq"]?.split(",")?.mapNotNull { it.toIntOrNull() }
+            },
+            send = { band, v ->
+                if (!userModeSet) {
+                    userModeSet = true
+                    TvSystem.tvCtl(ctx, "sound", USER_SOUND_MODE.toString())
+                }
+                TvSystem.tvCtl(ctx, "eq", band.toString(), v.toString())
+            },
+            extra = { values ->
+                listOf(OverlayPanel.Item("↺", "Reset to flat", "All bands to 50") {
+                    for (b in eqBands.indices) {
+                        values[b] = 50
+                        TvSystem.tvCtl(ctx, "eq", b.toString(), "50")
+                    }
+                    showEqualizerCard(ctx, panel, ui)
+                })
+            }
+        )
+    }
+
+    fun showSleepCard(ctx: Context, panel: OverlayPanel) {
+        val choices = listOf(0, 15, 30, 45, 60, 90, 120)
+        val items = choices.map { m ->
+            OverlayPanel.Item(if (m == 0) "✕" else m.toString(), if (m == 0) "Off" else "$m minutes") {
+                SleepTimer.set(ctx, m)
+                Toast.makeText(ctx, if (m == 0) "Sleep timer off" else "The TV will sleep in $m minutes", Toast.LENGTH_SHORT).show()
+            }
+        }
+        panel.show("sleep", "Sleep timer", items)
+        SleepTimer.minutesLeft()?.let { left ->
+            val i = choices.indexOfFirst { it >= left }.takeIf { it > 0 } ?: 0
+            panel.setDetail(i, "● $left min left")
+            panel.select(i)
         }
     }
 

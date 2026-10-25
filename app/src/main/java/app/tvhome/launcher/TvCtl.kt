@@ -52,14 +52,31 @@ object TvCtl {
         }
     }
 
+    private fun runSafely(args: List<String>): String = try {
+        run(args)
+    } catch (t: Throwable) {
+        "error ${t.javaClass.simpleName}: ${t.message}"
+    }
+
+    /**
+     * "serve": stay running and answer one command per input line (starting a Java VM on this TV takes ~20 s,
+     * so the launcher starts this once and keeps it). Anything else: run one command and exit.
+     */
     @JvmStatic
     fun main(args: Array<String>) {
-        println(
-            try {
-                run(args.toList())
-            } catch (t: Throwable) {
-                "error ${t.javaClass.simpleName}: ${t.message}"
+        if (args.firstOrNull() == "serve") {
+            println("ready")
+            System.out.flush()
+            while (true) {
+                val line = readLine() ?: break
+                val cmd = line.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+                if (cmd.isEmpty()) continue
+                if (cmd[0] == "quit") break
+                println(runSafely(cmd))
+                System.out.flush()
             }
-        )
+            return
+        }
+        println(runSafely(args.toList()))
     }
 }

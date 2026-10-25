@@ -24,7 +24,17 @@ import android.widget.TextView
  */
 internal class OverlayPanel(private val ctx: Context, private val host: FrameLayout) {
 
-    class Item(val icon: String, val title: String, var detail: String? = null, val onClick: () -> Unit)
+    /**
+     * onAdjust: for value rows (brightness, EQ band...): called with -1 / +1 on Left / Right, returns the new detail
+     * text. OK on such a row runs onClick without closing the card.
+     */
+    class Item(
+        val icon: String,
+        val title: String,
+        var detail: String? = null,
+        val onAdjust: ((Int) -> String?)? = null,
+        val onClick: () -> Unit = {}
+    )
 
     private class Row(val view: LinearLayout, val icon: TextView, val title: TextView, val detail: TextView, val item: Item)
 
@@ -61,9 +71,10 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
     }
 
     fun show(k: String, title: String, items: List<Item>, selectedIndex: Int = 0) {
-        hide()
+        // Replacing one card with another (Menu -> Sound -> Equalizer) keeps the overlay and the saved focus
+        hide(false)
         kind = k
-        previousFocus = host.findFocus()
+        if (previousFocus == null) previousFocus = host.findFocus()
 
         val c = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -158,16 +169,20 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
         r.detail.visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
     }
 
-    fun hide() {
+    fun hide() = hide(true)
+
+    private fun hide(notify: Boolean) {
         val c = card ?: return
         handler.removeCallbacks(autoHide)
         card = null
         kind = null
         rows = emptyList()
         host.removeView(c)
-        previousFocus?.requestFocus()
-        previousFocus = null
-        onHidden?.invoke()
+        if (notify) {
+            previousFocus?.requestFocus()
+            previousFocus = null
+            onHidden?.invoke()
+        }
     }
 
     private fun restartTimer() {
@@ -183,14 +198,31 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
             KeyEvent.KEYCODE_BACK -> {
                 if (!down) hide()
             }
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {}
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val adjust = rows.getOrNull(selected)?.item?.onAdjust
+                if (down && adjust != null) {
+                    adjust(if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)?.let { setDetail(selected, it) }
+                    restartTimer()
+                }
+            }
             KeyEvent.KEYCODE_DPAD_UP -> if (down) { select(selected - 1); restartTimer() }
             KeyEvent.KEYCODE_DPAD_DOWN -> if (down) { select(selected + 1); restartTimer() }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                 if (!down) {
                     val item = rows.getOrNull(selected)?.item
-                    hide()
-                    item?.onClick?.invoke()
+                    if (item?.onAdjust != null) {
+                        item.onClick()
+                        restartTimer()
+                    } else {
+                        // The action may open another card in its place; only close the overlay if it did not
+                        hide(false)
+                        item?.onClick?.invoke()
+                        if (card == null) {
+                            previousFocus?.requestFocus()
+                            previousFocus = null
+                            onHidden?.invoke()
+                        }
+                    }
                 }
             }
             else -> return false

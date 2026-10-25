@@ -36,6 +36,13 @@ internal object RecentApps {
         }
     }
 
+    fun clear(ctx: Context) {
+        try {
+            ctx.getSharedPreferences("tvhome", Context.MODE_PRIVATE).edit().remove(KEY).apply()
+        } catch (_: Exception) {
+        }
+    }
+
     /** Newest first: (package, time it came to the front). */
     fun entries(ctx: Context): List<Pair<String, Long>> {
         val text = ctx.getSharedPreferences("tvhome", Context.MODE_PRIVATE).getString(KEY, "") ?: ""

@@ -125,6 +125,23 @@ internal object TvSystem {
         }
     }
 
+    /** Close apps completely (Recent apps "Clear all"). Never this launcher. */
+    fun closeApps(ctx: Context, pkgs: List<String>) {
+        val app = ctx.applicationContext
+        val list = pkgs.filter { it != app.packageName && it.matches(Regex("[A-Za-z0-9_.]+")) }
+        if (list.isEmpty()) return
+        worker.execute { shell(app, list.joinToString("; ") { "am force-stop $it" }) }
+    }
+
+    /** Put the TV to sleep like the Power button (only if the screen is on, so it never wakes it instead). */
+    fun goToSleep(ctx: Context) {
+        val app = ctx.applicationContext
+        worker.execute {
+            val pm = app.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (pm == null || pm.isInteractive) shell(app, "input keyevent KEYCODE_POWER")
+        }
+    }
+
     /** Open an installed app by package name (its TV launcher entry, or its phone one). */
     fun launchApp(ctx: Context, pkg: String) {
         val pm = ctx.packageManager
@@ -146,33 +163,87 @@ internal object TvSystem {
         )
     }
 
-    private var tvCtlInProcess: Boolean? = null
+    // ---------- TvCtl session (picture / sound settings) ----------
+    // Apps may not load the TV's native library, so TvCtl runs as the system user through adb. Starting it takes
+    // ~20 s on this TV, so one "serve" session is kept open on its own thread and connection and fed one command
+    // per line.
+    private val tvCtlWorker = Executors.newSingleThreadExecutor()
+    private var tvCtlDadb: Dadb? = null
+    private var tvCtlStream: dadb.AdbShellStream? = null
+    private val tvCtlBuffer = StringBuilder()
 
-    /**
-     * Run a TvCtl command (picture/sound settings). Tries the TV library inside this app first; if the firmware
-     * does not allow that, runs TvCtl as the system user through adb. Result (one line, or null) on the worker.
-     */
-    fun tvCtl(ctx: Context, vararg args: String, done: (String?) -> Unit = {}) {
-        val app = ctx.applicationContext
-        worker.execute {
-            if (tvCtlInProcess != false) {
-                try {
-                    val out = TvCtl.run(args.toList())
-                    tvCtlInProcess = true
-                    done(out)
-                    return@execute
-                } catch (_: Throwable) {
-                    tvCtlInProcess = false
-                }
+    private fun tvCtlReadLine(stream: dadb.AdbShellStream): String? {
+        while (true) {
+            val nl = tvCtlBuffer.indexOf("\n")
+            if (nl >= 0) {
+                val line = tvCtlBuffer.substring(0, nl).trim()
+                tvCtlBuffer.delete(0, nl + 1)
+                return line
             }
-            val apk = app.applicationInfo.sourceDir
-            val out = shell(
-                app,
-                "su 1000 sh -c 'CLASSPATH=/system/framework/HitvShare.jar:$apk app_process /system/bin app.tvhome.launcher.TvCtl ${args.joinToString(" ")}'"
-            )
-            done(out?.lines()?.lastOrNull { it.isNotBlank() }?.trim())
+            when (val p = stream.read()) {
+                is dadb.AdbShellPacket.StdOut -> tvCtlBuffer.append(String(p.payload))
+                is dadb.AdbShellPacket.StdError -> {}
+                is dadb.AdbShellPacket.Exit -> return null
+            }
         }
     }
+
+    private fun tvCtlSession(ctx: Context): dadb.AdbShellStream? {
+        tvCtlStream?.let { return it }
+        val apk = ctx.applicationInfo.sourceDir
+        val d = Dadb.create("127.0.0.1", 5555, keys(ctx), connectTimeout = 3000, socketTimeout = 90000)
+        val s = d.openShell(
+            "su 1000 sh -c 'CLASSPATH=/system/framework/HitvShare.jar:$apk exec app_process /system/bin app.tvhome.launcher.TvCtl serve'"
+        )
+        tvCtlBuffer.setLength(0)
+        // Wait for "ready" (the slow start)
+        while (true) {
+            val line = tvCtlReadLine(s) ?: run { s.close(); d.close(); return null }
+            if (line == "ready") break
+        }
+        tvCtlDadb = d
+        tvCtlStream = s
+        return s
+    }
+
+    private fun tvCtlReset() {
+        try { tvCtlStream?.close() } catch (_: Throwable) {}
+        try { tvCtlDadb?.close() } catch (_: Throwable) {}
+        tvCtlStream = null
+        tvCtlDadb = null
+    }
+
+    /** Run a TvCtl command (see TvCtl). Result: its one-line answer, or null; delivered on the TvCtl thread. */
+    fun tvCtl(ctx: Context, vararg args: String, done: (String?) -> Unit = {}) {
+        val app = ctx.applicationContext
+        tvCtlWorker.execute {
+            var answer: String? = null
+            for (attempt in 0..1) {
+                try {
+                    val s = tvCtlSession(app) ?: break
+                    s.write(args.joinToString(" ") + "\n")
+                    answer = tvCtlReadLine(s)
+                    if (answer != null) break
+                    tvCtlReset()
+                } catch (_: Throwable) {
+                    tvCtlReset()
+                }
+            }
+            done(answer)
+        }
+    }
+
+    /** Start the TvCtl session in the background so the Menu's picture/sound cards answer at once later. */
+    fun warmUpTvCtl(ctx: Context) {
+        tvCtl(ctx, "get")
+    }
+
+    /** Parse the answer of "get" into name -> value(s). */
+    fun parseTvState(answer: String?): Map<String, String> =
+        answer?.takeIf { !it.startsWith("error") }?.split(" ")?.mapNotNull {
+            val i = it.indexOf('=')
+            if (i > 0) it.substring(0, i) to it.substring(i + 1) else null
+        }?.toMap() ?: emptyMap()
 
     /** The TV's current source id (persist.sys.memorysource), or null. Result on the worker thread. */
     fun currentSource(ctx: Context, done: (Int?) -> Unit) {
@@ -223,6 +294,8 @@ internal object TvSystem {
         arcKeeperStarted = true
         val app = ctx.applicationContext
         worker.scheduleWithFixedDelay({ keepArc(app) }, 10, 20, TimeUnit.SECONDS)
+        // Start the picture/sound helper a while after start-up, when the TV is no longer busy booting
+        worker.schedule({ warmUpTvCtl(app) }, 45, TimeUnit.SECONDS)
         // Every minute: keep the accessibility helper (Menu card in other apps, input tiles) switched on
         worker.scheduleWithFixedDelay({
             try { ensureAccessibilityHelper(app) } catch (_: Throwable) {}
