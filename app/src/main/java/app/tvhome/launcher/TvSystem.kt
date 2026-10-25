@@ -107,6 +107,12 @@ internal object TvSystem {
         worker.execute { done(shell(app, "appops get $pkg PLAY_AUDIO")?.contains("ignore")) }
     }
 
+    /** Any shell command on the worker; done gets its output (null when adb is unreachable). */
+    fun shellAsync(ctx: Context, command: String, done: (String?) -> Unit = {}) {
+        val app = ctx.applicationContext
+        worker.execute { done(shell(app, command)) }
+    }
+
     /**
      * Start an activity through adb's shell, which may start activities from the background (an accessibility
      * service may not). Falls back to a normal start.

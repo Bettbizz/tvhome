@@ -44,6 +44,41 @@ internal object MusicSessions {
     }
 }
 
+/**
+ * Plays a spotify: link (song or playlist). Spotify's TV app only plays by opening itself, so the app that was in
+ * front is brought back once the song has changed (task found with "am stack list", moved with moveTaskToFront).
+ */
+internal object SpotifyPlay {
+    fun play(ctx: Context, uri: String, returnPkg: String?) {
+        val app = ctx.applicationContext
+        val before = MusicWatcher.latest?.title
+        TvSystem.shellAsync(app, "am start -a android.intent.action.VIEW -d $uri")
+        if (returnPkg == null || returnPkg == "com.spotify.tv.android") return
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        var tries = 0
+        fun check() {
+            TvSystem.nowPlaying(app) { np ->
+                tries++
+                if ((np?.title != null && np.title != before) || tries >= 6) bringBack(app, returnPkg)
+                else main.postDelayed({ check() }, 700)
+            }
+        }
+        main.postDelayed({ check() }, 900)
+    }
+
+    private fun bringBack(ctx: Context, pkg: String) {
+        TvSystem.shellAsync(ctx, "am stack list") { out ->
+            val id = out?.lines()?.firstOrNull { it.contains("taskId=") && it.contains("$pkg/") }
+                ?.let { Regex("""taskId=(\d+)""").find(it)?.groupValues?.get(1)?.toInt() } ?: return@shellAsync
+            try {
+                (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).moveTaskToFront(id, 0)
+            } catch (e: Exception) {
+                Log.w("TvMusic", "moveTaskToFront $id: $e")
+            }
+        }
+    }
+}
+
 /** adb test hook: am broadcast -a app.tvhome.launcher.MUSIC_CMD --es uri ... | --es search ... (shell only). */
 class MusicCmdReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
@@ -51,5 +86,9 @@ class MusicCmdReceiver : BroadcastReceiver() {
         Log.i("TvMusic", "session=${c?.packageName} actions=${c?.playbackState?.actions} queue=${c?.queue?.size}")
         intent.getStringExtra("uri")?.let { Log.i("TvMusic", "playUri $it -> ${MusicSessions.playUri(ctx, it)}") }
         intent.getStringExtra("search")?.let { Log.i("TvMusic", "playSearch $it -> ${MusicSessions.playSearch(ctx, it)}") }
+        intent.getStringExtra("play")?.let { SpotifyPlay.play(ctx, it, intent.getStringExtra("back")) }
+        intent.getStringExtra("playlist")?.let { id ->
+            Playlists.load(ctx, id) { pl -> Log.i("TvMusic", "playlist ${pl?.name}: ${pl?.songs?.size} songs") }
+        }
     }
 }
