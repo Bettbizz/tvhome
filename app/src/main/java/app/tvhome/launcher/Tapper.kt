@@ -67,8 +67,46 @@ internal object Tapper {
      * task back as it is instead of reopening the app, which always starts again at the splash and home screens.
      * Falls back to opening the app when YouCine was closed or left elsewhere.
      */
+    // YouCine's task and whether it was left on a live screen, noted while YouCine is in front (asking the TV with
+    // "am stack list" at pick time costs about a second)
+    @Volatile private var youCineTask: Int? = null
+    @Volatile private var youCineOnLive = false
+    private var youCineTaskCheckedAt = 0L
+
+    /** Called by the helper's regular screen read while YouCine is in front. */
+    fun noteYouCine(ctx: Context, root: AccessibilityNodeInfo) {
+        youCineOnLive = AppCatalog.isYouCinePlayer(root) ||
+            root.findAccessibilityNodeInfosByText("LiveStream").any { it.text?.toString() == "LiveStream" }
+        val now = SystemClock.uptimeMillis()
+        if (youCineTask != null && now - youCineTaskCheckedAt < 30_000) return
+        youCineTaskCheckedAt = now
+        TvSystem.shellAsync(ctx, "am stack list") { out ->
+            val line = out?.lines()?.firstOrNull { it.contains("taskId=") && it.contains("${AppCatalog.YOUCINE}/") }
+            youCineTask = line?.let { Regex("""taskId=(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+        }
+    }
+
     private fun resumeYouCine(ctx: Context, j: Job) {
         val app = ctx.applicationContext
+        val id = youCineTask
+        if (youCineOnLive && id != null) {
+            j.resumed = true
+            try {
+                (app.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).moveTaskToFront(id, 0)
+            } catch (_: Exception) {
+                youCineTask = null
+            }
+            // Not back within 2 s (the task was gone): open YouCine the long way
+            main.postDelayed({
+                val front = try { service?.rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
+                if (job === j && front != AppCatalog.YOUCINE) {
+                    j.resumed = false
+                    youCineTask = null
+                    TvSystem.launchApp(app, AppCatalog.YOUCINE)
+                }
+            }, 2000)
+            return
+        }
         TvSystem.shellAsync(app, "am stack list") { out ->
             val line = out?.lines()?.firstOrNull { it.contains("taskId=") && it.contains("${AppCatalog.YOUCINE}/") }
             val onLive = line?.substringAfter("topActivity=", "")?.contains("com.live.ui") == true
@@ -108,7 +146,7 @@ internal object Tapper {
     private fun keys(ctx: Context, j: Job, code: String, count: Int) {
         j.keys += count
         // The list takes a moment to catch up with several presses: read it again only after that
-        j.lastAction = SystemClock.uptimeMillis() + 500
+        j.lastAction = SystemClock.uptimeMillis() + 300
         android.util.Log.i("TvTap", "keys $code x$count")
         TvSystem.pressKeys(ctx, List(count) { code })
     }
@@ -131,7 +169,7 @@ internal object Tapper {
             // Seen on two reads in a row before OK (the screen can lag behind the presses)
             if (!j.confirmed) {
                 j.confirmed = true
-                j.lastAction = SystemClock.uptimeMillis()
+                j.lastAction = SystemClock.uptimeMillis() - 200
                 return
             }
             key(s, j, "KEYCODE_DPAD_CENTER")

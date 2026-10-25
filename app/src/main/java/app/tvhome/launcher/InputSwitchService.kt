@@ -295,6 +295,7 @@ class InputSwitchService : AccessibilityService() {
         val pkg = root?.packageName?.toString()
         if (root != null && (pkg == AppCatalog.PLAYFY || pkg == AppCatalog.YOUCINE)) {
             try { AppCatalog.scan(this, pkg, root, screen) } catch (_: Exception) {}
+            if (pkg == AppCatalog.YOUCINE) try { Tapper.noteYouCine(this, root) } catch (_: Exception) {}
         }
     }
 
