@@ -289,6 +289,10 @@ class InputSwitchService : AccessibilityService() {
     }
 
     private fun handleHome(event: KeyEvent): Boolean {
+        android.util.Log.i("TvHome", "HOME action=${event.action} repeat=${event.repeatCount} top=${topPackage()}")
+        // Diagnostic: `settings put global tvhome_home_test consume` makes short-home only consume the key (no
+        // navigation), to see whether consuming alone keeps the foreground app (YouCine) alive.
+        val mode = try { android.provider.Settings.Global.getString(contentResolver, "tvhome_home_test") } catch (_: Exception) { null }
         when (event.action) {
             KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) {
                 homeHeld = false
@@ -297,7 +301,7 @@ class InputSwitchService : AccessibilityService() {
             }
             KeyEvent.ACTION_UP -> {
                 mainHandler.removeCallbacks(homeLongPress)
-                if (!homeHeld) {
+                if (!homeHeld && mode != "consume") {
                     panel?.hide()
                     goHome()
                 }
@@ -339,6 +343,7 @@ class InputSwitchService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        android.util.Log.i("TvHome", "key code=${event.keyCode} action=${event.action}")
         if (event.keyCode == KeyEvent.KEYCODE_HOME) return handleHome(event)
         val p = panel
         if (p != null && p.isShowing) {
