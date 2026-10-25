@@ -58,11 +58,13 @@ internal object MusicSessions {
         }
     }
 
-    fun isShuffling(ctx: Context, pkg: String = "com.spotify.tv.android"): Boolean = try {
+    fun isShuffling(ctx: Context, pkg: String = "com.spotify.tv.android"): Boolean {
         val c = controller(ctx, pkg) ?: return false
-        (c.javaClass.getMethod("getShuffleMode").invoke(c) as? Int) == 1
-    } catch (_: Exception) {
-        false
+        return try {
+            (c.javaClass.getMethod("getShuffleMode").invoke(c) as? Int) == 1
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /** Repeat: 0 none, 1 one track, 2 whole list. Background. */
