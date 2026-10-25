@@ -17,10 +17,11 @@ internal object AppCatalog {
     const val PLAYFY = "com.playfy.tv"
     const val YOUCINE = "com.world.youcinetv"
 
-    class Entry(val title: String, val detail: String?, val seenAt: Long)
+    /** num: YouCine's channel number (from its player's channel list), when known. */
+    class Entry(val title: String, val detail: String?, val seenAt: Long, val num: Int? = null)
 
     private const val PREFS = "catalog"
-    private const val MAX = 60
+    private const val MAX = 150
     // Matches are dropped 12 h after they were last seen; channels stay until seen again (they rarely change)
     private const val MATCH_TTL = 12 * 3600_000L
 
@@ -36,7 +37,10 @@ internal object AppCatalog {
         return try {
             val arr = JSONArray(raw)
             (0 until arr.length()).map { arr.getJSONObject(it) }
-                .map { Entry(it.getString("t"), it.optString("d").ifEmpty { null }, it.optLong("s")) }
+                .map {
+                    Entry(it.getString("t"), it.optString("d").ifEmpty { null }, it.optLong("s"),
+                        if (it.has("n")) it.getInt("n") else null)
+                }
                 .filter { pkg != PLAYFY || now - it.seenAt < MATCH_TTL }
         } catch (_: Exception) {
             emptyList()
@@ -45,20 +49,33 @@ internal object AppCatalog {
 
     /** Called by the helper (debounced) while one of the apps is on screen. */
     fun scan(ctx: Context, pkg: String, root: AccessibilityNodeInfo, screen: String?) {
-        val found = when (pkg) {
-            PLAYFY -> readMatches(root)
-            YOUCINE -> if (isYouCineLiveScreen(root, screen)) readChannels(root) else emptyList()
+        val now = System.currentTimeMillis()
+        val seen = when (pkg) {
+            PLAYFY -> readMatches(root).map { Entry(it.first, it.second, now) }
+            YOUCINE -> when {
+                screen?.contains("LivePlay") == true -> numberedChannels(root).map { Entry(it.second, null, now, it.first) }
+                isYouCineLiveScreen(root, screen) -> readChannels(root).map { Entry(it.first, it.second, now) }
+                else -> emptyList()
+            }
             else -> emptyList()
         }
-        if (found.isEmpty()) return
-        val now = System.currentTimeMillis()
-        // Newly seen entries first in screen order, then the older ones not on screen now
-        val seen = found.map { Entry(it.first, it.second, now) }
-        val titles = seen.map { it.title }.toSet()
-        val merged = (seen + entries(ctx, pkg).filter { it.title !in titles }).take(MAX)
+        if (seen.isEmpty()) return
+        // Newly seen entries first in screen order, then the older ones not on screen now (keeping known numbers);
+        // YouCine's channels in channel-number order
+        val titles = seen.map { it.title.lowercase() }.toSet()
+        val before = entries(ctx, pkg)
+        val nums = before.filter { it.num != null }.associate { it.title.lowercase() to it.num }
+        var merged = (seen.map { if (it.num == null && nums[it.title.lowercase()] != null) Entry(it.title, it.detail, it.seenAt, nums[it.title.lowercase()]) else it } +
+            before.filter { it.title.lowercase() !in titles })
+        if (pkg == YOUCINE) merged = merged.sortedBy { it.num ?: Int.MAX_VALUE }
+        merged = merged.take(MAX)
         val old = ctx.getSharedPreferences(PREFS, 0).getString(pkg, null)
         val json = JSONArray().also { arr ->
-            merged.forEach { arr.put(JSONObject().put("t", it.title).put("d", it.detail ?: "").put("s", it.seenAt)) }
+            merged.forEach {
+                val o = JSONObject().put("t", it.title).put("d", it.detail ?: "").put("s", it.seenAt)
+                it.num?.let { n -> o.put("n", n) }
+                arr.put(o)
+            }
         }.toString()
         ctx.getSharedPreferences(PREFS, 0).edit().putString(pkg, json).apply()
         // Tell the home screen only when the titles changed (seen times alone change on every scan)
@@ -132,6 +149,13 @@ internal object AppCatalog {
     // YouCine's channel list: com.live.ui.activity.LiveStreamListActivity (a list of channel names)
     private fun isYouCineLiveScreen(root: AccessibilityNodeInfo, screen: String?): Boolean =
         screen?.substringAfterLast('.')?.lowercase()?.contains("livestreamlist") == true
+
+    /** YouCine's player channel list (OK while a channel plays): items "35  NAT GEO WILD" -> (35, "NAT GEO WILD"). */
+    fun numberedChannels(root: AccessibilityNodeInfo): List<Pair<Int, String>> =
+        items(root).mapNotNull { t ->
+            val m = Regex("""^(\d+)\s+(.+)$""").find(t.first().trim()) ?: return@mapNotNull null
+            m.groupValues[1].toInt() to m.groupValues[2].trim()
+        }
 
     /** YouCine channels: short single-name items (a channel name, maybe with a programme line). */
     private fun readChannels(root: AccessibilityNodeInfo): List<Pair<String, String?>> =

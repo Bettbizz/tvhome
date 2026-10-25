@@ -23,7 +23,7 @@ internal object Tapper {
         var firstSeen = 0L
         var resumed = false
         var sawHeading = false
-        var backs = 0
+        var oks = 0
         var lastAction = 0L
     }
 
@@ -98,42 +98,66 @@ internal object Tapper {
         return own + (0 until n.childCount).flatMap { i -> n.getChild(i)?.let { texts(it, d + 1) } ?: emptyList() }
     }
 
+    private fun channelName(t: String) = t.replace(Regex("""^\d+\s+"""), "").trim()
+    private fun channelNum(t: String) = Regex("""^(\d+)\s""").find(t.trim())?.groupValues?.get(1)?.toIntOrNull()
+
+    /** Several presses of one key in one go (moving through a long channel list). */
+    private fun keys(ctx: Context, j: Job, code: String, count: Int) {
+        j.keys += count
+        j.lastAction = SystemClock.uptimeMillis()
+        TvSystem.shellAsync(ctx, "input keyevent " + List(count) { code }.joinToString(" "))
+    }
+
     /**
-     * YouCine only reacts to the remote, so it is driven with key presses, as you would: on its home screen Down
-     * until a Livestream card has the focus, Right until it is the channel, OK; on the channel list Down until the
-     * channel has the focus, OK.
+     * YouCine only reacts to the remote, so it is driven with key presses, as you would:
+     * - playing a channel: OK shows the numbered channel list; Up/Down straight to the channel's number, OK.
+     * - home screen: Down to the Livestream row (once the page has loaded it), OK on its card to start playing,
+     *   then the channel list as above (or OK directly when the card is the channel).
      */
     private fun youCineStep(s: AccessibilityService, j: Job, root: AccessibilityNodeInfo) {
-        if (j.keys >= 40) return
+        if (j.keys >= 120) return
+        val title = j.title ?: return
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         // YouCine's card label sits beside the focused card (same parent), not inside it
         val ft = focused?.let { f ->
             texts(f) + (f.parent?.takeIf { it.childCount <= 3 }?.let { texts(it) } ?: emptyList())
         } ?: emptyList()
-        if (ft.any { it.equals(j.title, true) }) {
+        if (ft.any { channelName(it).equals(title, true) }) {
             key(s, j, "KEYCODE_DPAD_CENTER")
             job = null
             return
         }
-        val known = AppCatalog.entries(s, j.pkg).map { it.title.lowercase() }
+        val catalog = AppCatalog.entries(s, j.pkg)
+        if (InputSwitchService.currentScreen?.contains("LivePlay") == true) {
+            val list = AppCatalog.numberedChannels(root)
+            if (list.isEmpty()) {
+                // OK opens the channel list over the picture
+                if (j.oks < 3) { j.oks++; key(s, j, "KEYCODE_DPAD_CENTER") }
+                return
+            }
+            val at = ft.firstNotNullOfOrNull { channelNum(it) }
+            val target = list.firstOrNull { it.second.equals(title, true) }?.first
+                ?: catalog.firstOrNull { it.title.equals(title, true) }?.num
+            if (at != null && target != null && target != at) {
+                val n = minOf(Math.abs(target - at), 20)
+                keys(s, j, if (target < at) "KEYCODE_DPAD_UP" else "KEYCODE_DPAD_DOWN", n)
+            } else {
+                key(s, j, "KEYCODE_DPAD_DOWN")
+            }
+            return
+        }
+        val known = catalog.map { it.title.lowercase() }
         val onList = root.findAccessibilityNodeInfosByText("LiveStream").any { it.text?.toString() == "LiveStream" }
         if (onList) {
-            // Up or Down toward the channel (the list is in the saved order)
+            // YouCine's own channel list screen: Up or Down toward the channel (saved order)
             val at = ft.firstNotNullOfOrNull { t -> known.indexOf(t.lowercase()).takeIf { it >= 0 } }
-            val target = known.indexOf(j.title!!.lowercase())
+            val target = known.indexOf(title.lowercase())
             key(s, j, if (at != null && target in 0 until at) "KEYCODE_DPAD_UP" else "KEYCODE_DPAD_DOWN")
             return
         }
-        // On a playing channel: Back shows the channel list
-        if (InputSwitchService.currentScreen?.contains("LivePlay") == true && j.backs < 2) {
-            j.backs++
-            key(s, j, "KEYCODE_BACK")
-            return
-        }
-        // Home screen: is the focus on a Livestream card (a channel name we know)?
-        val inRow = ft.any { it.lowercase() in known.toSet() }
-        if (inRow) {
-            key(s, j, "KEYCODE_DPAD_RIGHT")
+        // Home screen: on a Livestream card, OK starts that channel; the player's list then leads to ours
+        if (ft.any { it.lowercase() in known.toSet() }) {
+            key(s, j, "KEYCODE_DPAD_CENTER")
             return
         }
         // Move toward the "Livestream" heading only once the page has loaded it (keys pressed while the page is

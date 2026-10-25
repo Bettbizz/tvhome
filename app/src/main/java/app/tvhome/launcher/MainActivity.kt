@@ -1128,7 +1128,7 @@ class MainActivity : Activity() {
         }
         val channels = AppCatalog.entries(this, pkg)
         val items = channels.mapIndexed { i, c ->
-            OverlayPanel.Item("${i + 1}", c.title, c.detail) {
+            OverlayPanel.Item("${c.num ?: (i + 1)}", c.title, c.detail) {
                 recordMedia(pkg)
                 Tapper.play(this, pkg, c.title)
             }
