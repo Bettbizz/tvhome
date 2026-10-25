@@ -59,8 +59,14 @@ internal object SpotifyPlay {
         fun check() {
             TvSystem.nowPlaying(app) { np ->
                 tries++
-                if ((np?.title != null && np.title != before) || tries >= 6) bringBack(app, returnPkg)
-                else main.postDelayed({ check() }, 700)
+                when {
+                    (np?.title != null && np.title != before && np.playing) || tries >= 16 -> bringBack(app, returnPkg)
+                    else -> {
+                        // Spotify that was idle sometimes only opens the page the first time: ask once more
+                        if (tries == 7) TvSystem.shellAsync(app, "am start -a android.intent.action.VIEW -d $uri")
+                        main.postDelayed({ check() }, 700)
+                    }
+                }
             }
         }
         main.postDelayed({ check() }, 900)
