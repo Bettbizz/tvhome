@@ -90,10 +90,10 @@ internal object SpotifyPlay {
      */
     fun playShuffled(ctx: Context, uri: String, returnPkg: String?) {
         val app = ctx.applicationContext
-        MusicSessions.setShuffle(app, true)
-        play(ctx, uri, returnPkg)
-        val main = android.os.Handler(android.os.Looper.getMainLooper())
-        for (d in listOf(3000L, 6000L, 9000L)) main.postDelayed({ MusicSessions.setShuffle(app, true) }, d)
+        // Open the playlist in Spotify, then let the accessibility helper turn on Smart Shuffle and press Play.
+        // (This TV's media session exposes no shuffle control, so Spotify's own button is the only way.)
+        TvSystem.shellAsync(app, "am start -a android.intent.action.VIEW -d $uri")
+        Tapper.enableSpotifyShuffle(app, returnPkg)
     }
 
     fun play(ctx: Context, uri: String, returnPkg: String?) {

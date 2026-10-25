@@ -34,6 +34,57 @@ internal object Tapper {
 
     fun attach(s: AccessibilityService?) { service = s }
 
+    // ---------- Spotify Smart Shuffle (shuffle + algorithmic recommendations), driven on the playlist screen ----------
+    // The TV's media framework has no shuffle control, so the only way is Spotify's own button. When the launcher
+    // opens a playlist Spotify auto-plays it in order; this turns on Smart Shuffle and presses Play, then returns.
+    private const val SPOTIFY = "com.spotify.tv.android"
+
+    fun enableSpotifyShuffle(ctx: Context, returnPkg: String?) {
+        val s = service ?: return
+        val until = SystemClock.uptimeMillis() + 12_000
+        var shuffled = false
+        fun step() {
+            if (SystemClock.uptimeMillis() > until) { if (returnPkg != null) backTo(ctx, returnPkg); return }
+            val root = try { s.rootInActiveWindow } catch (_: Exception) { null }
+            if (root == null || root.packageName?.toString() != SPOTIFY) { main.postDelayed({ step() }, 400); return }
+            if (!shuffled) {
+                // "Enable smart shuffle" (or plain "Enable shuffle"); skip if already enabled ("Disable…")
+                val btn = root.findAccessibilityNodeInfosByText("shuffle").firstOrNull {
+                    val t = (it.text ?: it.contentDescription)?.toString()?.lowercase() ?: ""
+                    t.contains("enable") && t.contains("shuffle")
+                }
+                if (btn != null) { clickNode(btn); shuffled = true; main.postDelayed({ step() }, 900); return }
+                // Already on, or button not found yet: give it a moment, then just press Play
+                shuffled = true
+                main.postDelayed({ step() }, 600)
+                return
+            }
+            // Press Play to start (Smart Shuffle plays a shuffled, recommendation-mixed order)
+            clickText(root, "Play")
+            if (returnPkg != null) main.postDelayed({ backTo(ctx, returnPkg) }, 1500)
+        }
+        main.postDelayed({ step() }, 1200)
+    }
+
+    private fun clickNode(node: AccessibilityNodeInfo): Boolean {
+        var n: AccessibilityNodeInfo? = node
+        while (n != null && !n.isClickable && !n.isFocusable) n = n.parent
+        val t = n ?: return false
+        t.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        return t.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    private fun backTo(ctx: Context, pkg: String) {
+        TvSystem.shellAsync(ctx, "am stack list") { out ->
+            val id = out?.lines()?.firstOrNull { it.contains("taskId=") && it.contains("$pkg/") }
+                ?.let { Regex("""taskId=(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() } ?: return@shellAsync
+            try {
+                (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).moveTaskToFront(id, 0)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     // How to reach the list when the entry is not on the first screen. "@row:X" = the first card of the row titled X.
     // PlayFy's home already lists every match (just scroll); YouCine's channels open from its home "Livestream" row.
     private val navFor = mapOf(
