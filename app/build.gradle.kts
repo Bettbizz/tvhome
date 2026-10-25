@@ -14,6 +14,16 @@ android {
         versionCode = 1
         versionName = "1.0"
     }
+    // One fixed debug key in the repo, so every CI build can update the installed launcher in place
+    // (a fresh runner key each build forced an uninstall, which wiped favorites and settings)
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
