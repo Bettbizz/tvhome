@@ -48,6 +48,9 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
     private val handler = Handler(Looper.getMainLooper())
     private val autoHide = Runnable { hide() }
 
+    /** Show the card just below this view (cleared when the card closes for good). */
+    var anchor: View? = null
+
     /** Called after the card closes (the overlay window removes itself then). */
     var onHidden: (() -> Unit)? = null
 
@@ -170,11 +173,24 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
         }
         rows = newRows
 
-        host.addView(c, FrameLayout.LayoutParams(dp(340), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.TOP).apply {
-            leftMargin = dp(32)
-            topMargin = dp(96)
-            bottomMargin = dp(32)
-        })
+        // Usually top left; with an anchor (the Listen tile's playlist button) just below that view, same width
+        val a = anchor
+        val lp = if (a != null && a.isAttachedToWindow) {
+            val hostAt = IntArray(2).also { host.getLocationInWindow(it) }
+            val at = IntArray(2).also { a.getLocationInWindow(it) }
+            FrameLayout.LayoutParams(a.width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.TOP).apply {
+                leftMargin = at[0] - hostAt[0]
+                topMargin = at[1] - hostAt[1] + a.height + dp(10)
+                bottomMargin = dp(24)
+            }
+        } else {
+            FrameLayout.LayoutParams(dp(340), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.TOP).apply {
+                leftMargin = dp(32)
+                topMargin = dp(96)
+                bottomMargin = dp(32)
+            }
+        }
+        host.addView(c, lp)
         card = c
         // The home screen keeps its own focus out of the way while the card is open
         previousFocus?.clearFocus()
@@ -219,6 +235,7 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
     /** The card is gone for good: give focus back to the screen and let the overlay window go. */
     private fun notifyHidden() {
         back = null
+        anchor = null
         previousFocus?.requestFocus()
         previousFocus = null
         onHidden?.invoke()

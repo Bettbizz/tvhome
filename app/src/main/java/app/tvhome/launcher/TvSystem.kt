@@ -285,6 +285,7 @@ internal object TvSystem {
     /** Run a TvCtl command (see TvCtl). Result: its one-line answer, or null; delivered on the TvCtl thread. */
     fun tvCtl(ctx: Context, vararg args: String, done: (String?) -> Unit = {}) {
         val app = ctx.applicationContext
+        tvCtlLastUse = android.os.SystemClock.uptimeMillis()
         tvCtlWorker.execute {
             var answer: String? = null
             for (attempt in 0..1) {
@@ -304,7 +305,17 @@ internal object TvSystem {
 
     /** Start the TvCtl session in the background so the Menu's picture/sound cards answer at once later. */
     fun warmUpTvCtl(ctx: Context) {
-        tvCtl(ctx, "get")
+        if (tvCtlStream == null) tvCtl(ctx, "get")
+    }
+
+    // The TvCtl session holds about 40 MB on a 1 GB TV: close it after 15 min without use. It starts again when
+    // YouCine or the home screen comes up (warmUpTvCtl), or with the next command (about 20 s that time).
+    @Volatile private var tvCtlLastUse = 0L
+
+    private fun closeIdleTvCtl() {
+        if (tvCtlStream != null && android.os.SystemClock.uptimeMillis() - tvCtlLastUse > 15 * 60_000L) {
+            tvCtlWorker.execute { tvCtlReset() }
+        }
     }
 
     /** Parse the answer of "get" into name -> value(s). */
@@ -365,6 +376,7 @@ internal object TvSystem {
         worker.scheduleWithFixedDelay({ keepArc(app) }, 10, 20, TimeUnit.SECONDS)
         // Start the picture/sound helper a while after start-up, when the TV is no longer busy booting
         worker.schedule({ warmUpTvCtl(app) }, 45, TimeUnit.SECONDS)
+        worker.scheduleWithFixedDelay({ closeIdleTvCtl() }, 5, 5, TimeUnit.MINUTES)
         // Every minute: keep the accessibility helper (Menu card in other apps, input tiles) switched on
         worker.scheduleWithFixedDelay({
             try { ensureAccessibilityHelper(app) } catch (_: Throwable) {}

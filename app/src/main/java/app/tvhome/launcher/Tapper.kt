@@ -75,13 +75,17 @@ internal object Tapper {
 
     /** Called by the helper's regular screen read while YouCine is in front. */
     fun noteYouCine(ctx: Context, root: AccessibilityNodeInfo) {
+        TvSystem.warmUpTvCtl(ctx)
         youCineOnLive = AppCatalog.isYouCinePlayer(root) ||
             root.findAccessibilityNodeInfosByText("LiveStream").any { it.text?.toString() == "LiveStream" }
         val now = SystemClock.uptimeMillis()
-        if (youCineTask != null && now - youCineTaskCheckedAt < 30_000) return
+        if (youCineTask != null && now - youCineTaskCheckedAt < 10_000) return
         youCineTaskCheckedAt = now
         TvSystem.shellAsync(ctx, "am stack list") { out ->
-            val line = out?.lines()?.firstOrNull { it.contains("taskId=") && it.contains("${AppCatalog.YOUCINE}/") }
+            // YouCine leaves old tasks behind each time it is opened from its icon: the one on screen is the one to resume
+            val line = out?.lines()?.firstOrNull {
+                it.contains("taskId=") && it.contains("${AppCatalog.YOUCINE}/") && it.contains("visible=true")
+            } ?: return@shellAsync
             youCineTask = line?.let { Regex("""taskId=(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
         }
     }

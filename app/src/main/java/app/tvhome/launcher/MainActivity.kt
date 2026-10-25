@@ -104,13 +104,13 @@ internal fun roundClipPx(v: View, radiusPx: Float) {
 }
 
 /**
- * Small image loader for a low-RAM TV: 2 download threads max, 24 MB bitmap cache,
+ * Small image loader for a low-RAM TV: 2 download threads max, 16 MB bitmap cache,
  * images decoded at reduced size in RGB_565 (half the memory of the default).
  * keepOld = keep the previous picture until the new one is ready, then fade it in (used for the full-screen backdrop).
  */
 internal object ImageLoader {
     private val pool = Executors.newFixedThreadPool(2)
-    private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+    private val cache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
@@ -707,6 +707,7 @@ class MainActivity : Activity() {
         MusicWatcher.refreshSoon(300)
         AppCatalog.addListener(catalogListener)
         refreshMatches()
+        TvSystem.warmUpTvCtl(this)
     }
 
     override fun onStop() {
@@ -1004,10 +1005,27 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    // System tools and helpers kept out of "Your apps"; they stay reachable from its "More apps" tile
+    private val hiddenFromRow = setOf(
+        "com.hikeen.cleanmaster",          // A Key Clean-up
+        "com.hisilicon.dlna.dmp",          // dmpdemo
+        "com.hisilicon.miracast",
+        "com.hikeen.settingbase",
+        "com.hisilicon.tvui",              // TV player (the inputs row switches sources)
+        "com.android.tv.settings",         // the gear at the top
+        "com.android.traceur",             // System Tracing
+        "com.cybercat.adbappcontrol.tv",
+        "de.szalkowski.activitylauncher.oss",
+        "com.instantbits.cast.receiver"
+    )
+
     private fun rebuildAppsRow() {
-        appsAdapter.tiles = apps.map { app ->
+        val (hidden, shown) = apps.partition { it.component.packageName in hiddenFromRow }
+        appsAdapter.tiles = shown.map { app ->
             Tile(app.label, app.icon, null, null, { launch(app) }, { toggleFavorite(app) })
-        }
+        } + listOfNotNull(hidden.takeIf { it.isNotEmpty() }?.let {
+            Tile("More apps", null, null, "⋯", { showMoreApps(it) })
+        })
         appsAdapter.notifyDataSetChanged()
 
         val favApps = favList().mapNotNull { k -> apps.firstOrNull { it.key == k } }
@@ -1117,6 +1135,13 @@ class MainActivity : Activity() {
             Tapper.refresh(this, AppCatalog.PLAYFY)
         }
         panel.show("matches", "Matches", items, compact = true)
+    }
+
+    /** The apps kept out of "Your apps" (tools, system helpers), in a card. */
+    private fun showMoreApps(hidden: List<AppItem>) {
+        panel.show("moreapps", "More apps", hidden.map { app ->
+            OverlayPanel.Item(app.label.take(2).uppercase(), app.label) { launch(app) }
+        }, compact = true)
     }
 
     /** Live: YouCine's channels in a card (when Live opens YouCine); any other Live app just opens. */
@@ -1276,6 +1301,8 @@ class MainActivity : Activity() {
             // Playlists: always on the Listen tile, playing or not
             if (withControls) {
                 addView(controlButton("☰", { card }) {
+                    // Below the Continue Listening tile (the Menu's playlist card stays top left)
+                    panel.anchor = card.box
                     TvMenus.showPlaylists(this@MainActivity, panel, null, { f -> runOnUiThread(f) })
                 }, LinearLayout.LayoutParams(dpPx(32), dpPx(32)).apply { leftMargin = dpPx(6) })
             }
