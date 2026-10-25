@@ -1063,6 +1063,18 @@ class MainActivity : Activity() {
 
     private fun currentHeroResumeId(): String? = heroItems.getOrNull(currentHeroIndex)?.takeIf { it.resume }?.subjectId
 
+    /** Called when the static Resume tile gets focus: show the resume movie in the hero (backdrop + Resume + bar). */
+    private fun previewResumeHero() {
+        val old = previewRunnable
+        if (old != null) previewHandler.removeCallbacks(old)
+        val r = Runnable {
+            val idx = heroItems.indexOfFirst { it.resume }
+            if (idx >= 0) { currentHeroIndex = idx; updateHeroBanner(heroItems[idx]) }
+        }
+        previewRunnable = r
+        previewHandler.postDelayed(r, 250)
+    }
+
     /** Called when a trending card gets focus: show it as the backdrop (after a short pause so fast scrolling stays smooth). */
     private fun previewHero(index: Int) {
         val old = previewRunnable
@@ -1306,6 +1318,7 @@ class MainActivity : Activity() {
                 v.animate().scaleX(if (hasFocus) 1.08f else 1f).scaleY(if (hasFocus) 1.08f else 1f).setDuration(120).start()
                 v.translationZ = if (hasFocus) 16f else 0f
                 (card.background as GradientDrawable).setStroke(dpPx(if (hasFocus) 3 else 2), Color.parseColor(if (hasFocus) "#F59E0B" else "#55F59E0B"))
+                if (hasFocus) previewResumeHero()   // show the resume movie in the hero while this tile is highlighted
             }
             layoutParams = LinearLayout.LayoutParams(dpPx(252), ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dpPx(28) }
         }
