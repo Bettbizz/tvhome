@@ -1151,8 +1151,9 @@ class MainActivity : Activity() {
     // The static "Resume" tile pinned at the left of the Trending row (last movie watched on MovieBox)
     private var continueTileTitle: TextView? = null
     private var continueTileProgress: View? = null
+    private var continueTilePoster: ImageView? = null
     private var continueTileCard: View? = null
-    private var continueMovieTitle: String? = null
+    private var continueMovieId: String? = null
 
     /** The static Resume tile: a 252x142 card with RESUME kicker, the movie title and a progress bar. */
     private fun makeContinueTile(): View {
@@ -1172,25 +1173,41 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
         }
         continueTileTitle = title
-        val track = View(this).apply { setBackgroundColor(Color.parseColor("#33FFFFFF")) }
+        val track = View(this).apply { setBackgroundColor(Color.parseColor("#59000000")) }
         val bar = View(this).apply { setBackgroundColor(Color.parseColor(accent)) }
         continueTileProgress = bar
         val progressRow = FrameLayout(this).apply {
             addView(track, FrameLayout.LayoutParams(dpPx(236), dpPx(4)))
             addView(bar, FrameLayout.LayoutParams(dpPx(60), dpPx(4)))
         }
-        val card = LinearLayout(this).apply {
+        // Poster image fills the card; a dark gradient keeps the text readable over it
+        val poster = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        continueTilePoster = poster
+        val scrim = View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#66000000"), Color.parseColor("#00000000"), Color.parseColor("#E6000000")))
+        }
+        val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dpPx(14), dpPx(12), dpPx(14), dpPx(12))
+            addView(kicker)
+            addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 0, 1f))
+            addView(title)
+            addView(progressRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpPx(10) })
+        }
+        val card = FrameLayout(this).apply {
             background = GradientDrawable().apply {
                 cornerRadius = dpPx(17).toFloat()
                 setColor(Color.parseColor("#202433"))
                 setStroke(dpPx(2), Color.parseColor("#55F59E0B"))
             }
-            addView(kicker)
-            addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 0, 1f))
-            addView(title)
-            addView(progressRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpPx(10) })
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dpPx(17).toFloat()) }
+            }
+            addView(poster, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(textCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         val label = TextView(this).apply {
             text = "Continue on MovieBox"
@@ -1209,9 +1226,10 @@ class MainActivity : Activity() {
             addView(card, LinearLayout.LayoutParams(dpPx(252), dpPx(142)))
             addView(label, LinearLayout.LayoutParams(dpPx(252), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpPx(8) })
             setOnClickListener {
-                val t = continueMovieTitle ?: return@setOnClickListener
+                val id = continueMovieId ?: return@setOnClickListener
                 recordMedia(AppCatalog.MBOX)
-                Tapper.play(this@MainActivity, AppCatalog.MBOX, t)
+                // Open the exact movie via MovieBox's deep link
+                TvSystem.startActivityView(this@MainActivity, MovieBoxHistory.deepLink(id))
             }
             setOnFocusChangeListener { v, hasFocus ->
                 v.animate().scaleX(if (hasFocus) 1.08f else 1f).scaleY(if (hasFocus) 1.08f else 1f).setDuration(120).start()
@@ -1226,17 +1244,18 @@ class MainActivity : Activity() {
 
     private fun refreshContinueMovie() {
         val card = continueTileCard ?: return
-        val top = AppCatalog.entries(this, AppCatalog.MBOX).firstOrNull()
-        if (top == null) {
-            card.visibility = View.GONE
-            return
-        }
-        continueMovieTitle = top.title
-        card.visibility = View.VISIBLE
-        continueTileTitle?.text = top.title
-        val pct = top.detail?.filter { it.isDigit() }?.toIntOrNull() ?: 0
-        (continueTileProgress?.layoutParams as? LinearLayout.LayoutParams)?.let {
-            it.width = dpPx((236 * pct / 100).coerceIn(2, 236)); continueTileProgress?.layoutParams = it
+        MovieBoxHistory.refresh(this) {
+            runOnUiThread {
+                val top = MovieBoxHistory.list(this).firstOrNull()
+                if (top == null) { card.visibility = View.GONE; return@runOnUiThread }
+                continueMovieId = top.subjectId
+                card.visibility = View.VISIBLE
+                continueTileTitle?.text = top.title
+                continueTilePoster?.let { iv -> top.coverUrl?.let { iv.loadUrl(it, 300) } }
+                (continueTileProgress?.layoutParams as? FrameLayout.LayoutParams)?.let {
+                    it.width = dpPx((236 * top.percent / 100).coerceIn(3, 236)); continueTileProgress?.layoutParams = it
+                }
+            }
         }
     }
 

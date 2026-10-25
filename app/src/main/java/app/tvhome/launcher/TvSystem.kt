@@ -107,6 +107,11 @@ internal object TvSystem {
         worker.execute { done(shell(app, "appops get $pkg PLAY_AUDIO")?.contains("ignore")) }
     }
 
+    /** Open a URI (e.g. a MovieBox deep link) through the adb shell's VIEW intent. */
+    fun startActivityView(ctx: Context, uri: String) {
+        shellAsync(ctx, "am start -a android.intent.action.VIEW -d '$uri'")
+    }
+
     /** Turn Wi-Fi off and on again (through the adb shell) to recover from a dropped connection. */
     fun reconnectWifi(ctx: Context) {
         shellAsync(ctx, "svc wifi disable; sleep 2; svc wifi enable")
