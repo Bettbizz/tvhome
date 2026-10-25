@@ -144,6 +144,22 @@ internal object TvMenus {
         }
         items.add(OverlayPanel.Item("◐", "Picture", "Mode, brightness, contrast…") { showPictureCard(ctx, panel, ui, back) })
         items.add(OverlayPanel.Item("♪", "Sound", "Mode and equalizer") { showSoundCard(ctx, panel, ui, back) })
+        // Per-app picture/sound profile: save the current settings for this app, applied automatically next time
+        if (topPkg != null && topPkg !in setOf("app.tvhome.launcher", "com.hisilicon.tvui")) {
+            val label = WatchListen.appLabel(ctx, topPkg)
+            if (Profiles.has(ctx, topPkg)) {
+                items.add(OverlayPanel.Item("★", "Auto picture/sound: on", "For $label · OK to forget") {
+                    Profiles.clear(ctx, topPkg)
+                    ui { Toast.makeText(ctx, "$label profile cleared", Toast.LENGTH_SHORT).show() }
+                })
+            } else {
+                items.add(OverlayPanel.Item("☆", "Save picture/sound for $label", "Apply these settings automatically here") {
+                    Profiles.saveCurrent(ctx, topPkg) { ok ->
+                        ui { Toast.makeText(ctx, if (ok) "Saved for $label" else "Couldn't read TV settings", Toast.LENGTH_SHORT).show() }
+                    }
+                })
+            }
+        }
         outputIndex = items.size
         items.add(OverlayPanel.Item("🔊", "Sound output", "…") { toggleSoundOutput(ctx, ui) })
         if (topPkg != null) {

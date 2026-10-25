@@ -107,6 +107,11 @@ internal object TvSystem {
         worker.execute { done(shell(app, "appops get $pkg PLAY_AUDIO")?.contains("ignore")) }
     }
 
+    /** Turn Wi-Fi off and on again (through the adb shell) to recover from a dropped connection. */
+    fun reconnectWifi(ctx: Context) {
+        shellAsync(ctx, "svc wifi disable; sleep 2; svc wifi enable")
+    }
+
     /** Any shell command on the worker; done gets its output (null when adb is unreachable). */
     fun shellAsync(ctx: Context, command: String, done: (String?) -> Unit = {}) {
         val app = ctx.applicationContext

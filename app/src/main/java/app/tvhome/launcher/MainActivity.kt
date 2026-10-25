@@ -793,7 +793,10 @@ class MainActivity : Activity() {
             "Clear Favorites",
             "Accounts & sign-in",
             "TV settings",
-            if (TvSystem.arcAutoEnabled(this)) "Home theatre sound: Auto (ARC) - turn off" else "Home theatre sound: Off - turn on Auto (ARC)"
+            if (TvSystem.arcAutoEnabled(this)) "Home theatre sound: Auto (ARC) - turn off" else "Home theatre sound: Off - turn on Auto (ARC)",
+            "Reconnect Wi-Fi",
+            "Back up settings",
+            "Restore settings"
         )
         AlertDialog.Builder(this)
             .setTitle("Bizzfy TV")
@@ -827,6 +830,19 @@ class MainActivity : Activity() {
                             if (on) "Sound will switch back to the home theatre whenever it is on" else "Automatic home theatre sound is off",
                             Toast.LENGTH_LONG
                         ).show()
+                    }
+                    7 -> {
+                        TvSystem.reconnectWifi(this)
+                        Toast.makeText(this, "Reconnecting Wi-Fi…", Toast.LENGTH_SHORT).show()
+                    }
+                    8 -> Backup.backup(this) { ok ->
+                        runOnUiThread { Toast.makeText(this, if (ok) "Settings backed up to Download/bizzfy-settings.json" else "Backup failed", Toast.LENGTH_LONG).show() }
+                    }
+                    9 -> Backup.restore(this) { ok ->
+                        runOnUiThread {
+                            if (ok) { Toast.makeText(this, "Settings restored", Toast.LENGTH_SHORT).show(); loadApps(false); refreshMatches() }
+                            else Toast.makeText(this, "No backup found (Download/bizzfy-settings.json)", Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             }

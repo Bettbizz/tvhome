@@ -188,6 +188,8 @@ class InputSwitchService : AccessibilityService() {
         }
     }
 
+    private var lastProfileApp: String? = null
+
     override fun onInterrupt() {}
 
     // ---------- Soft warning when many apps are open ----------
@@ -458,6 +460,13 @@ class InputSwitchService : AccessibilityService() {
         event?.let { catalogEvent(it) }
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             event.packageName?.toString()?.let { RecentApps.record(this, it) }
+            // A different app came to the front: apply its saved picture/sound profile (once per app change)
+            event.packageName?.toString()?.let { pkg ->
+                if (pkg != lastProfileApp && pkg != packageName && (event.className?.toString()?.contains("Activity") == true)) {
+                    lastProfileApp = pkg
+                    if (Profiles.has(this, pkg)) mainHandler.postDelayed({ Profiles.apply(this, pkg) }, 800)
+                }
+            }
             // A different app in front: check how many apps are open (soft warning when the TV gets crowded)
             mainHandler.removeCallbacks(crowdCheck)
             mainHandler.postDelayed(crowdCheck, 3000)
