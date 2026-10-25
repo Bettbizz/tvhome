@@ -81,7 +81,8 @@ internal object AppCatalog {
             if (depth > 8) return false
             for (i in 0 until n.childCount) {
                 val c = n.getChild(i) ?: continue
-                if (c.isClickable || c.isFocusable || hasClickableChild(c, depth + 1)) return true
+                // Clickable only: PlayFy's cards hold a focusable (not clickable) league label
+                if (c.isClickable || hasClickableChild(c, depth + 1)) return true
             }
             return false
         }
