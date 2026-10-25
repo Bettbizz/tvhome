@@ -317,20 +317,30 @@ class InputSwitchService : AccessibilityService() {
      */
     fun goHome() {
         val top = topPackage()
-        if (top == null || top == packageName) {
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            return
+        if (top == null || top == packageName) return
+        // Move the launcher's own task to the front (no system Home → the app we leave keeps running). Start the
+        // activity only as a fallback; never GLOBAL_ACTION_HOME, which makes apps like YouCine quit themselves.
+        try {
+            val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+            val taskId = am.appTasks.mapNotNull { it.taskInfo }
+                .firstOrNull { (it.baseActivity ?: it.topActivity)?.packageName == packageName }?.taskId
+            if (taskId != null && taskId >= 0) {
+                am.moveTaskToFront(taskId, 0)
+                android.util.Log.i("TvHome", "goHome moveTaskToFront $taskId")
+                return
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("TvHome", "goHome moveTaskToFront: $e")
         }
         try {
             startActivity(
                 android.content.Intent(this, MainActivity::class.java)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             )
-        } catch (_: Exception) {
-            performGlobalAction(GLOBAL_ACTION_HOME)
-            return
+            android.util.Log.i("TvHome", "goHome startActivity")
+        } catch (e: Exception) {
+            android.util.Log.w("TvHome", "goHome startActivity: $e")
         }
-        mainHandler.postDelayed({ if (topPackage() != packageName) performGlobalAction(GLOBAL_ACTION_HOME) }, 1500)
     }
 
     private fun showRecents() {
