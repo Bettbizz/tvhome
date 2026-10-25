@@ -663,7 +663,16 @@ class MainActivity : Activity() {
                 topMargin = dpPx(32)
             }
         )
-        contentContainer.addView(topPicksRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(184)))
+        // A static "Resume" tile (last MovieBox movie) fixed at the left; the Trending row scrolls to its right
+        val continueTile = makeContinueTile()
+        val trendingRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            clipChildren = false
+            setPadding(sidePad(), 0, 0, 0)
+            addView(continueTile, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(topPicksRow, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        }
+        contentContainer.addView(trendingRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(184)))
         contentContainer.addView(sectionLabel("Favorite Apps"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         contentContainer.addView(favoritesRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(146)))
         contentContainer.addView(sectionLabel("Your apps"),LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -716,6 +725,7 @@ class MainActivity : Activity() {
         AppCatalog.addListener(catalogListener)
         refreshMatches()
         refreshPins()
+        refreshContinueMovie()
         TvSystem.warmUpTvCtl(this)
         if (trendingMovies.isEmpty()) fetchTmdbTrending()
     }
@@ -1123,7 +1133,104 @@ class MainActivity : Activity() {
 
     // ---------- Upcoming Matches (PlayFy) and Live channels (YouCine), read from the apps' screens ----------
 
-    private val catalogListener: (String) -> Unit = { pkg -> if (pkg == AppCatalog.PLAYFY) refreshMatches() }
+    private val catalogListener: (String) -> Unit = { pkg ->
+        when (pkg) {
+            AppCatalog.PLAYFY -> refreshMatches()
+            AppCatalog.MBOX -> refreshContinueMovie()
+        }
+    }
+
+    // The static "Resume" tile pinned at the left of the Trending row (last movie watched on MovieBox)
+    private var continueTileTitle: TextView? = null
+    private var continueTileProgress: View? = null
+    private var continueTileCard: View? = null
+    private var continueMovieTitle: String? = null
+
+    /** The static Resume tile: a 252x142 card with RESUME kicker, the movie title and a progress bar. */
+    private fun makeContinueTile(): View {
+        val accent = "#F59E0B"
+        val kicker = TextView(this).apply {
+            text = "▶  RESUME"
+            setTextColor(Color.parseColor(accent))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.1f
+        }
+        val title = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        continueTileTitle = title
+        val track = View(this).apply { setBackgroundColor(Color.parseColor("#33FFFFFF")) }
+        val bar = View(this).apply { setBackgroundColor(Color.parseColor(accent)) }
+        continueTileProgress = bar
+        val progressRow = FrameLayout(this).apply {
+            addView(track, FrameLayout.LayoutParams(dpPx(236), dpPx(4)))
+            addView(bar, FrameLayout.LayoutParams(dpPx(60), dpPx(4)))
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpPx(14), dpPx(12), dpPx(14), dpPx(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dpPx(17).toFloat()
+                setColor(Color.parseColor("#202433"))
+                setStroke(dpPx(2), Color.parseColor("#55F59E0B"))
+            }
+            addView(kicker)
+            addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 0, 1f))
+            addView(title)
+            addView(progressRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpPx(10) })
+        }
+        val label = TextView(this).apply {
+            text = "Continue on MovieBox"
+            setTextColor(Color.parseColor("#B3FFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            isFocusable = true
+            isClickable = true
+            visibility = View.GONE
+            addView(card, LinearLayout.LayoutParams(dpPx(252), dpPx(142)))
+            addView(label, LinearLayout.LayoutParams(dpPx(252), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpPx(8) })
+            setOnClickListener {
+                val t = continueMovieTitle ?: return@setOnClickListener
+                recordMedia(AppCatalog.MBOX)
+                Tapper.play(this@MainActivity, AppCatalog.MBOX, t)
+            }
+            setOnFocusChangeListener { v, hasFocus ->
+                v.animate().scaleX(if (hasFocus) 1.08f else 1f).scaleY(if (hasFocus) 1.08f else 1f).setDuration(120).start()
+                v.translationZ = if (hasFocus) 16f else 0f
+                (card.background as GradientDrawable).setStroke(dpPx(if (hasFocus) 3 else 2), Color.parseColor(if (hasFocus) "#F59E0B" else "#55F59E0B"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dpPx(252), ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dpPx(28) }
+        }
+        continueTileCard = wrap
+        return wrap
+    }
+
+    private fun refreshContinueMovie() {
+        val card = continueTileCard ?: return
+        val top = AppCatalog.entries(this, AppCatalog.MBOX).firstOrNull()
+        if (top == null) {
+            card.visibility = View.GONE
+            return
+        }
+        continueMovieTitle = top.title
+        card.visibility = View.VISIBLE
+        continueTileTitle?.text = top.title
+        val pct = top.detail?.filter { it.isDigit() }?.toIntOrNull() ?: 0
+        (continueTileProgress?.layoutParams as? LinearLayout.LayoutParams)?.let {
+            it.width = dpPx((236 * pct / 100).coerceIn(2, 236)); continueTileProgress?.layoutParams = it
+        }
+    }
 
     /** The label beside Watch now: how many matches are live (or coming up); hidden when PlayFy has none. */
     private fun refreshMatches() {

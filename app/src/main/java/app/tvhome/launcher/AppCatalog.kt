@@ -16,6 +16,7 @@ import java.util.concurrent.CopyOnWriteArraySet
 internal object AppCatalog {
     const val PLAYFY = "com.playfy.tv"
     const val YOUCINE = "com.world.youcinetv"
+    const val MBOX = "com.community.mbox.tv"
 
     /** num: YouCine's channel number (from its player's channel list), when known. */
     class Entry(val title: String, val detail: String?, val seenAt: Long, val num: Int? = null)
@@ -57,9 +58,20 @@ internal object AppCatalog {
                 isYouCineLiveScreen(root, screen) -> readChannels(root).map { Entry(it.first, it.second, now) }
                 else -> emptyList()
             }
+            MBOX -> readMovieBoxContinue(root).map { Entry(it.first, it.second, now) }
             else -> emptyList()
         }
         if (seen.isEmpty()) return
+        // MovieBox's "continue watching" replaces the list in its current on-screen order (no stale movies kept)
+        if (pkg == MBOX) {
+            val json = JSONArray().also { arr -> seen.forEach { arr.put(JSONObject().put("t", it.title).put("d", it.detail ?: "").put("s", it.seenAt)) } }.toString()
+            val old = ctx.getSharedPreferences(PREFS, 0).getString(pkg, null)
+            ctx.getSharedPreferences(PREFS, 0).edit().putString(pkg, json).apply()
+            if (old == null || JSONArray(old).let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("t") } } != seen.map { it.title }) {
+                main.post { listeners.forEach { it(pkg) } }
+            }
+            return
+        }
         // Newly seen entries first in screen order, then the older ones not on screen now (keeping known numbers);
         // YouCine's channels in channel-number order
         val titles = seen.map { it.title.lowercase() }.toSet()
@@ -85,6 +97,23 @@ internal object AppCatalog {
     }
 
     // ---------- Reading the screens ----------
+
+    // MovieBox's "Continue watching" row: items have a content-description like "Delivery Man, 36 percent watched".
+    private val mboxItem = Regex("""^(.+?),\s*(\d+)\s*percent watched$""", RegexOption.IGNORE_CASE)
+
+    fun readMovieBoxContinue(root: AccessibilityNodeInfo): List<Pair<String, String?>> {
+        val out = ArrayList<Pair<String, String?>>()
+        fun walk(n: AccessibilityNodeInfo, d: Int) {
+            if (d > 25) return
+            (n.contentDescription ?: n.text)?.toString()?.let { t ->
+                mboxItem.find(t.trim())?.let { m -> out.add(m.groupValues[1].trim() to "${m.groupValues[2]}% watched") }
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, d + 1) }
+        }
+        walk(root, 0)
+        return out.distinctBy { it.first }
+    }
+
 
     /** Every clickable or focusable item that has no clickable item inside it, with its texts in screen order. */
     private fun items(root: AccessibilityNodeInfo): List<List<String>> {

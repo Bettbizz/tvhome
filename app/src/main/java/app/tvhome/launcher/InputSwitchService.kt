@@ -420,7 +420,7 @@ class InputSwitchService : AccessibilityService() {
     private val catalogScan = Runnable {
         val root = try { rootInActiveWindow } catch (_: Exception) { null }
         val pkg = root?.packageName?.toString()
-        if (root != null && (pkg == AppCatalog.PLAYFY || pkg == AppCatalog.YOUCINE)) {
+        if (root != null && (pkg == AppCatalog.PLAYFY || pkg == AppCatalog.YOUCINE || pkg == AppCatalog.MBOX)) {
             try { AppCatalog.scan(this, pkg, root, screen) } catch (_: Exception) {}
             if (pkg == AppCatalog.YOUCINE) try { Tapper.noteYouCine(this, root) } catch (_: Exception) {}
         }
