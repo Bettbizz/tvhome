@@ -24,6 +24,7 @@ internal object Tapper {
         var resumed = false
         var sawHeading = false
         var oks = 0
+        var confirmed = false
         var lastAction = 0L
     }
 
@@ -104,7 +105,8 @@ internal object Tapper {
     /** Several presses of one key in one go (moving through a long channel list). */
     private fun keys(ctx: Context, j: Job, code: String, count: Int) {
         j.keys += count
-        j.lastAction = SystemClock.uptimeMillis()
+        // The list takes a moment to catch up with several presses: read it again only after that
+        j.lastAction = SystemClock.uptimeMillis() + 900
         TvSystem.shellAsync(ctx, "input keyevent " + List(count) { code }.joinToString(" "))
     }
 
@@ -123,10 +125,17 @@ internal object Tapper {
             texts(f) + (f.parent?.takeIf { it.childCount <= 3 }?.let { texts(it) } ?: emptyList())
         } ?: emptyList()
         if (ft.any { channelName(it).equals(title, true) }) {
+            // Seen on two reads in a row before OK (the screen can lag behind the presses)
+            if (!j.confirmed) {
+                j.confirmed = true
+                j.lastAction = SystemClock.uptimeMillis()
+                return
+            }
             key(s, j, "KEYCODE_DPAD_CENTER")
             job = null
             return
         }
+        j.confirmed = false
         val catalog = AppCatalog.entries(s, j.pkg)
         if (AppCatalog.isYouCinePlayer(root)) {
             val list = AppCatalog.numberedChannels(root)
