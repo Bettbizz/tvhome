@@ -413,8 +413,12 @@ class MainActivity : Activity() {
             setPadding(sidePad(), 0, sidePad(), dpPx(16))
         }
 
+        // Profile button: the Bizzfy logo on a dark green circle
         val profileAvatar = ImageView(this).apply {
-            setBackgroundColor(Color.parseColor("#3B82F6"))
+            setBackgroundColor(Color.parseColor("#123524"))
+            setImageResource(R.drawable.profile_logo)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dpPx(3), dpPx(3), dpPx(3), dpPx(3))
             roundClip(this, 0.5f)
             isFocusable = true
             isClickable = true
@@ -423,7 +427,7 @@ class MainActivity : Activity() {
                 v.animate().scaleX(if (hasFocus) 1.15f else 1f).scaleY(if (hasFocus) 1.15f else 1f).setDuration(120).start()
             }
         }
-        navBar.addView(profileAvatar, LinearLayout.LayoutParams(dpPx(36), dpPx(36)))
+        navBar.addView(profileAvatar, LinearLayout.LayoutParams(dpPx(46), dpPx(46)))
 
         val navTabs = listOf("Search", "Home", "Live", "Apps", "Watch + Listen")
         for ((index, tab) in navTabs.withIndex()) {
