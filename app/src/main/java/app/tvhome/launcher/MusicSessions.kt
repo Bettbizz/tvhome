@@ -149,6 +149,16 @@ class MusicCmdReceiver : BroadcastReceiver() {
         if (intent.hasExtra("dumpScreen")) InputSwitchService.dumpScreen()
         if (intent.hasExtra("home")) InputSwitchService.goHome()
         if (intent.hasExtra("crowd")) InputSwitchService.checkCrowd()
+        if (intent.hasExtra("shuffleMethods")) {
+            val c = MusicSessions.controller(ctx, "com.spotify.tv.android")
+            Log.i("TvMusic", "controller=${c?.packageName}")
+            c?.let { ctrl ->
+                ctrl.javaClass.methods.filter { it.name.contains("huffle", true) || it.name.contains("epeat", true) }
+                    .forEach { Log.i("TvMusic", "controller.${it.name}(${it.parameterTypes.joinToString { p -> p.simpleName }})") }
+                ctrl.transportControls.javaClass.methods.filter { it.name.contains("huffle", true) || it.name.contains("epeat", true) }
+                    .forEach { Log.i("TvMusic", "tc.${it.name}(${it.parameterTypes.joinToString { p -> p.simpleName }})") }
+            }
+        }
         if (intent.hasExtra("shuffleOn")) Log.i("TvMusic", "setShuffle(true) -> ${MusicSessions.setShuffle(ctx, true)} now=${MusicSessions.isShuffling(ctx)}")
         intent.getStringExtra("shufflePlay")?.let { SpotifyPlay.playShuffled(ctx, it, intent.getStringExtra("back")) }
         // Select an entry in PlayFy / YouCine as the home screen would: --es tap "<package>|<title>"
