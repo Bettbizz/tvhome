@@ -89,12 +89,37 @@ internal object Tapper {
             }
             if (!typed) {
                 typed = true
-                // Type into the focused search field, then submit
-                TvSystem.shellAsync(ctx, "input text ${query.trim().replace(" ", "%s")}")
-                main.postDelayed({ TvSystem.shellAsync(ctx, "input keyevent KEYCODE_ENTER") }, 900)
+                typeByClicking(s, pkg, query.trim().lowercase(), 0)
             }
         }
         main.postDelayed({ step() }, 1200)
+    }
+
+    private fun letterKey(root: AccessibilityNodeInfo, key: String): AccessibilityNodeInfo? =
+        root.findAccessibilityNodeInfosByText(key).firstOrNull {
+            (it.text ?: it.contentDescription)?.toString()?.trim()?.lowercase() == key
+        }
+
+    /**
+     * Type a query by clicking the on-screen keyboard's letter keys one by one (MovieBox and most TV apps use a
+     * custom keyboard that ignores injected text). If there's no on-screen keyboard, fall back to injected text.
+     */
+    private fun typeByClicking(s: AccessibilityService, pkg: String, q: String, i: Int) {
+        if (i >= q.length) {
+            main.postDelayed({ TvSystem.shellAsync(s, "input keyevent KEYCODE_ENTER") }, 500)
+            return
+        }
+        val root = try { s.rootInActiveWindow } catch (_: Exception) { null }
+        if (root == null || root.packageName?.toString() != pkg) return
+        // First letter missing a grid key → this app uses a real text field; inject the whole query instead
+        if (i == 0 && letterKey(root, q[0].toString()) == null) {
+            TvSystem.shellAsync(s, "input text ${q.replace(" ", "%s")}")
+            main.postDelayed({ TvSystem.shellAsync(s, "input keyevent KEYCODE_ENTER") }, 700)
+            return
+        }
+        val ch = q[i]
+        (if (ch == ' ') letterKey(root, "space") else letterKey(root, ch.toString()))?.let { clickNode(it) }
+        main.postDelayed({ typeByClicking(s, pkg, q, i + 1) }, 320)
     }
 
     private fun clickNode(node: AccessibilityNodeInfo): Boolean {
