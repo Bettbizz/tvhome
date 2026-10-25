@@ -119,6 +119,15 @@ internal object TvMenus {
                 })
             }
         }
+        // YouCine's channels: picked while watching YouCine, the channel changes in place (YouCine closes itself
+        // when left, so changing from inside it is the quick way)
+        val channels = AppCatalog.entries(ctx, AppCatalog.YOUCINE)
+        if (channels.isNotEmpty()) {
+            items.add(OverlayPanel.Item("📺", "Live channels",
+                if (topPkg == AppCatalog.YOUCINE) "Switch channel in YouCine" else "${channels.size} YouCine channels") {
+                showLiveChannels(ctx, panel, back)
+            })
+        }
         if (Playlists.ids(ctx).isNotEmpty()) {
             items.add(OverlayPanel.Item("☰", "Playlists", "Your Spotify playlists and their songs") {
                 showPlaylists(ctx, panel, topPkg, ui, back)
@@ -191,6 +200,16 @@ internal object TvMenus {
                 })
             }
         }
+    }
+
+    /** YouCine's channels in channel-number order; OK switches to one (Tapper drives YouCine). */
+    fun showLiveChannels(ctx: Context, panel: OverlayPanel, back: (() -> Unit)? = null) {
+        val items = AppCatalog.entries(ctx, AppCatalog.YOUCINE).mapIndexed { i, c ->
+            OverlayPanel.Item("${c.num ?: (i + 1)}", c.title, c.detail) {
+                Tapper.play(ctx, AppCatalog.YOUCINE, c.title)
+            }
+        }
+        panel.show("live", "Live channels", items, back = back, compact = true)
     }
 
     /** Favourite playlists; OK opens one's song list. topPkg: the app to come back to after Spotify starts a song. */
