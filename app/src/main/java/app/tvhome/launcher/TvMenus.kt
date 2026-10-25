@@ -88,9 +88,11 @@ internal object TvMenus {
         // Sub-cards come back here with Back
         val back = { showMenu(ctx, panel, topPkg, ui) }
 
-        if (WatchListen.isActive(ctx)) {
-            val video = WatchListen.videoPkg(ctx)
-            val music = WatchListen.musicPkg(ctx)
+        val wl = WatchListen.isActive(ctx)
+        val playingPkg = MusicWatcher.latest?.pkg
+        // The music row: during Watch + Listen, or whenever a music app plays in the background of another app
+        if (wl || (playingPkg != null && playingPkg != topPkg)) {
+            val music = if (wl) WatchListen.musicPkg(ctx) else playingPkg
             val musicLabel = WatchListen.appLabel(ctx, music)
             // Control the music without leaving the video: Left/Right = previous/next, OK = pause/play
             musicIndex = items.size
@@ -100,6 +102,7 @@ internal object TvMenus {
                         // Show the new track once the music app has switched
                         Thread.sleep(1500)
                         refreshMusicRow(ctx, panel, musicIndex, ui)
+                        MusicWatcher.refreshSoon(0)
                     }
                     if (delta < 0) "⏮  Previous song…" else "⏭  Next song…"
                 },
@@ -107,13 +110,17 @@ internal object TvMenus {
                     TvSystem.mediaKey(ctx, "play-pause") {
                         Thread.sleep(700)
                         refreshMusicRow(ctx, panel, musicIndex, ui)
+                        MusicWatcher.refreshSoon(0)
                     }
                 }))
-            if (topPkg != music) {
+            if (wl && topPkg != music) {
                 items.add(OverlayPanel.Item("♪", "Change music in $musicLabel", "Pick a playlist; come back with Menu > Watch, not Home") {
                     music?.let { TvSystem.launchApp(ctx, it) }
                 })
             }
+        }
+        if (wl) {
+            val video = WatchListen.videoPkg(ctx)
             if (topPkg != video) {
                 items.add(OverlayPanel.Item("▶", "Watch ${WatchListen.appLabel(ctx, video)}", "Video muted, your music keeps playing") {
                     WatchListen.watchNow(ctx)

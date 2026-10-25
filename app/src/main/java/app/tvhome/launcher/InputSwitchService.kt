@@ -50,12 +50,135 @@ class InputSwitchService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        MusicWatcher.start(this)
+        MusicWatcher.addListener(musicListener)
     }
 
     override fun onDestroy() {
+        MusicWatcher.removeListener(musicListener)
+        hideChip()
         removeOverlay()
         instance = null
         super.onDestroy()
+    }
+
+    // ---------- Now-playing tile over other apps ----------
+    // Bottom right, small and see-through, never focused or touched: the song playing in the music app, with
+    // moving bars. Shown while music plays and another app (not the music app, not the home screen) is in front.
+    private var chip: android.widget.LinearLayout? = null
+    private var chipTitle: android.widget.TextView? = null
+    private var chipArtist: android.widget.TextView? = null
+    private var chipBars: List<android.view.View> = emptyList()
+    private val musicListener: (TvSystem.NowPlaying?) -> Unit = { updateChip() }
+    private val barAnimation = object : Runnable {
+        override fun run() {
+            chipBars.forEach { it.animate().scaleY((0.25 + Math.random() * 0.75).toFloat()).setDuration(220).start() }
+            mainHandler.postDelayed(this, 240)
+        }
+    }
+
+    private val chipCheck = Runnable { updateChip() }
+
+    private fun updateChip() {
+        val np = MusicWatcher.latest
+        val top = topPackage()
+        val show = np != null && np.playing && top != null && top != np.pkg &&
+            top != packageName && top != "com.android.systemui"
+        if (!show || np == null) {
+            hideChip()
+            return
+        }
+        showChip(np)
+    }
+
+    private fun showChip(np: TvSystem.NowPlaying) {
+        if (chip == null) {
+            val ctx = this
+            fun dp(v: Int) = ctx.dpPx(v)
+            val bars = (0 until 3).map {
+                android.view.View(ctx).apply {
+                    setBackgroundColor(android.graphics.Color.parseColor("#22C55E"))
+                    pivotY = dp(14).toFloat()
+                }
+            }
+            val barBox = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.BOTTOM
+                bars.forEachIndexed { i, b ->
+                    addView(b, android.widget.LinearLayout.LayoutParams(dp(3), dp(14)).apply { if (i > 0) leftMargin = dp(2) })
+                }
+            }
+            val title = android.widget.TextView(ctx).apply {
+                setTextColor(android.graphics.Color.WHITE)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                maxWidth = dp(260)
+            }
+            val artist = android.widget.TextView(ctx).apply {
+                setTextColor(android.graphics.Color.parseColor("#B3FFFFFF"))
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                maxWidth = dp(260)
+            }
+            val texts = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                addView(title)
+                addView(artist)
+            }
+            val box = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(8), dp(14), dp(8))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(android.graphics.Color.parseColor("#A6101420"))
+                }
+                addView(barBox)
+                addView(texts, android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { leftMargin = dp(10) })
+            }
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = android.view.Gravity.BOTTOM or android.view.Gravity.END
+                x = dp(32)
+                y = dp(32)
+            }
+            try {
+                (getSystemService(WINDOW_SERVICE) as WindowManager).addView(box, lp)
+            } catch (_: Exception) {
+                return
+            }
+            chip = box
+            chipTitle = title
+            chipArtist = artist
+            chipBars = bars
+            mainHandler.post(barAnimation)
+        }
+        val app = WatchListen.appLabel(this, np.pkg)
+        chipTitle?.text = np.title ?: app
+        chipArtist?.text = listOfNotNull(np.artist, app.takeIf { np.title != null }).joinToString(" · ")
+    }
+
+    private fun hideChip() {
+        val c = chip ?: return
+        mainHandler.removeCallbacks(barAnimation)
+        chip = null
+        chipBars = emptyList()
+        try {
+            (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(c)
+        } catch (_: Exception) {
+        }
     }
 
     override fun onInterrupt() {}
@@ -163,6 +286,9 @@ class InputSwitchService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             event.packageName?.toString()?.let { RecentApps.record(this, it) }
+            // A different app in front: show or hide the now-playing tile (once the window has settled)
+            mainHandler.removeCallbacks(chipCheck)
+            mainHandler.postDelayed(chipCheck, 400)
         }
         val entry = pendingEntry ?: return
         if (SystemClock.uptimeMillis() > pendingUntil) {

@@ -297,7 +297,10 @@ class MainActivity : Activity() {
     private lateinit var heroTitle: TextView
     private lateinit var heroDesc: TextView
     private lateinit var watchButton: TextView
-    private class ResumeCard(val box: LinearLayout, val icon: ImageView, val title: TextView)
+    private class ResumeCard(
+        val box: LinearLayout, val main: LinearLayout, val icon: ImageView, val kicker: TextView, val title: TextView,
+        val controls: LinearLayout?, val playPause: TextView?, val accent: String, val defaultKicker: String
+    )
     private lateinit var watchCard: ResumeCard
     private lateinit var listenCard: ResumeCard
     private lateinit var appsRow: RecyclerView
@@ -577,11 +580,11 @@ class MainActivity : Activity() {
 
         // "Continue watching" and "Continue listening" cards: app icon + app name, on the right of the hero text
         watchCard = makeResumeCard("CONTINUE WATCHING", "#3B82F6")
-        listenCard = makeResumeCard("CONTINUE LISTENING", "#22C55E")
+        listenCard = makeResumeCard("CONTINUE LISTENING", "#22C55E", withControls = true)
         val resumeColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(watchCard.box, LinearLayout.LayoutParams(dpPx(250), dpPx(72)))
-            addView(listenCard.box, LinearLayout.LayoutParams(dpPx(250), dpPx(72)).apply { topMargin = dpPx(12) })
+            addView(watchCard.box, LinearLayout.LayoutParams(dpPx(340), dpPx(72)))
+            addView(listenCard.box, LinearLayout.LayoutParams(dpPx(340), dpPx(72)).apply { topMargin = dpPx(12) })
         }
 
         val heroRow = LinearLayout(this).apply {
@@ -663,10 +666,13 @@ class MainActivity : Activity() {
         super.onResume()
         TvSystem.clearBootToTv(this)
         refreshResumeBox()
+        MusicWatcher.addListener(musicListener)
+        MusicWatcher.refreshSoon(300)
     }
 
     override fun onStop() {
         super.onStop()
+        MusicWatcher.removeListener(musicListener)
         heroHandler.removeCallbacks(heroRunnable)
         if (receiverRegistered) {
             try { unregisterReceiver(packageReceiver) } catch (_: Exception) {}
@@ -1076,7 +1082,39 @@ class MainActivity : Activity() {
 
     // ---------- Continue watching / listening ----------
 
-    private fun makeResumeCard(kicker: String, accent: String): ResumeCard {
+    private fun setCardFocus(card: ResumeCard) {
+        val focused = card.box.hasFocus()
+        (card.box.background as? GradientDrawable)?.setStroke(
+            dpPx(if (focused) 3 else 2),
+            Color.parseColor(if (focused) "#FFFFFF" else card.accent)
+        )
+    }
+
+    /** Small round button on the Listen tile (previous / play-pause / next). */
+    private fun controlButton(glyph: String, card: () -> ResumeCard, onClick: () -> Unit): TextView = TextView(this).apply {
+        text = glyph
+        setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        gravity = Gravity.CENTER
+        isFocusable = true
+        isClickable = true
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#33FFFFFF"))
+        }
+        setOnClickListener { onClick() }
+        setOnFocusChangeListener { v, hasFocus ->
+            (v.background as? GradientDrawable)?.setColor(Color.parseColor(if (hasFocus) "#22C55E" else "#33FFFFFF"))
+            v.post { setCardFocus(card()) }
+        }
+    }
+
+    private fun mediaControl(key: String) {
+        TvSystem.mediaKey(this, key)
+        MusicWatcher.refreshSoon()
+    }
+
+    private fun makeResumeCard(kicker: String, accent: String, withControls: Boolean = false): ResumeCard {
         val icon = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         roundClip(icon, 0.22f)
         val kickerView = TextView(this).apply {
@@ -1084,6 +1122,8 @@ class MainActivity : Activity() {
             setTextColor(Color.parseColor(if (accent == "#3B82F6") "#7DD3FC" else "#86EFAC"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
         val title = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -1097,6 +1137,30 @@ class MainActivity : Activity() {
             addView(kickerView)
             addView(title)
         }
+        // The app part (icon + texts) opens the app; the Listen tile adds previous / play-pause / next buttons
+        lateinit var card: ResumeCard
+        val main = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isFocusable = true
+            isClickable = true
+            addView(icon, LinearLayout.LayoutParams(dpPx(44), dpPx(44)))
+            addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = dpPx(12)
+            })
+            setOnFocusChangeListener { v, _ -> v.post { setCardFocus(card) } }
+        }
+        var playPause: TextView? = null
+        val controls = if (!withControls) null else LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            val lp = { LinearLayout.LayoutParams(dpPx(32), dpPx(32)).apply { leftMargin = dpPx(6) } }
+            addView(controlButton("⏮", { card }) { mediaControl("previous") }, lp())
+            playPause = controlButton("❚❚", { card }) { mediaControl("play-pause") }
+            addView(playPause, lp())
+            addView(controlButton("⏭", { card }) { mediaControl("next") }, lp())
+        }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1108,40 +1172,41 @@ class MainActivity : Activity() {
                 setStroke(dpPx(2), Color.parseColor(accent))
             }
             visibility = View.GONE
-            addView(icon, LinearLayout.LayoutParams(dpPx(44), dpPx(44)))
-            addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                leftMargin = dpPx(12)
-            })
-            isFocusable = true
-            isClickable = true
-            setOnFocusChangeListener { v, hasFocus ->
-                (v.background as? GradientDrawable)?.setStroke(
-                    dpPx(if (hasFocus) 3 else 2),
-                    Color.parseColor(if (hasFocus) "#FFFFFF" else accent)
-                )
-            }
+            addView(main, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (controls != null) addView(controls)
         }
-        return ResumeCard(box, icon, title)
+        card = ResumeCard(box, main, icon, kickerView, title, controls, playPause, accent, kicker)
+        return card
     }
 
-    // Music apps for "Continue listening" (besides any app Android lists in its audio category)
-    private val knownMusicPackages = setOf(
-        "com.spotify.tv.android",
-        "com.spotify.music",
-        "com.google.android.youtube.tvmusic",
-        "tunein.player",
-        "com.soundcloud.android",
-        "deezer.android.tv",
-        "com.audiomack"
-    )
+    private fun isMusicApp(pkg: String): Boolean = MusicApps.isMusic(this, pkg)
 
-    private fun isMusicApp(pkg: String): Boolean {
-        if (pkg in knownMusicPackages) return true
-        return try {
-            packageManager.getApplicationInfo(pkg, 0).category == android.content.pm.ApplicationInfo.CATEGORY_AUDIO
-        } catch (_: Exception) {
-            false
+    /** Music playing (or paused) in a music app: the Listen tile shows the song with its controls. */
+    private val musicListener: (TvSystem.NowPlaying?) -> Unit = { np -> applyNowPlaying(np) }
+    private var showingNowPlaying = false
+
+    private fun applyNowPlaying(np: TvSystem.NowPlaying?) {
+        if (!::listenCard.isInitialized) return
+        if (np == null) {
+            if (showingNowPlaying) {
+                showingNowPlaying = false
+                listenCard.controls?.visibility = View.GONE
+                refreshResumeBox()
+            }
+            return
         }
+        showingNowPlaying = true
+        val app = WatchListen.appLabel(this, np.pkg)
+        listenCard.kicker.text = if (np.playing) "NOW PLAYING · ${app.uppercase()}" else "PAUSED · ${app.uppercase()}"
+        listenCard.title.text = listOfNotNull(np.title, np.artist).joinToString(" · ").ifEmpty { app }
+        try {
+            listenCard.icon.setImageDrawable(packageManager.getApplicationIcon(np.pkg))
+        } catch (_: Exception) {
+        }
+        listenCard.playPause?.text = if (np.playing) "❚❚" else "▶"
+        listenCard.controls?.visibility = View.VISIBLE
+        listenCard.main.setOnClickListener { TvSystem.launchApp(this, np.pkg) }
+        listenCard.box.visibility = View.VISIBLE
     }
 
     private fun mediaPackages(): Set<String> {
@@ -1219,7 +1284,10 @@ class MainActivity : Activity() {
             val savedWatch = if (savedMedia != null && !isMusicApp(savedMedia)) savedMedia else null
             val savedListen = prefs().getString("last_music_pkg", null) ?: savedMedia?.takeIf { isMusicApp(it) }
             showResume(watchCard, newest(Pair(savedWatch, prefs().getLong("last_media_time", 0L)), watchUsage))
-            showResume(listenCard, newest(Pair(savedListen, prefs().getLong("last_music_time", 0L)), listenUsage))
+            // While a music app has a session, the Listen tile shows its song instead (applyNowPlaying)
+            if (!showingNowPlaying) {
+                showResume(listenCard, newest(Pair(savedListen, prefs().getLong("last_music_time", 0L)), listenUsage))
+            }
         } catch (_: Exception) {
         }
     }
@@ -1230,12 +1298,13 @@ class MainActivity : Activity() {
             card.box.visibility = View.GONE
             return
         }
+        card.kicker.text = card.defaultKicker
         card.title.text = WatchListen.appLabel(this, pkg)
         try {
             card.icon.setImageDrawable(packageManager.getApplicationIcon(pkg))
         } catch (_: Exception) {
         }
-        card.box.setOnClickListener {
+        card.main.setOnClickListener {
             recordMedia(pkg)
             try {
                 startActivity(intent)

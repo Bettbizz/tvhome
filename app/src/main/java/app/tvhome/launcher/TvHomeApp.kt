@@ -10,5 +10,6 @@ class TvHomeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         TvSystem.startArcKeeper(this)
+        MusicWatcher.start(this)
     }
 }
