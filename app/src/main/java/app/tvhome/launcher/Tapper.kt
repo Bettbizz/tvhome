@@ -70,7 +70,10 @@ internal object Tapper {
     private fun youCineStep(s: AccessibilityService, j: Job, root: AccessibilityNodeInfo) {
         if (j.keys >= 40) return
         val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        val ft = focused?.let { texts(it) } ?: emptyList()
+        // YouCine's card label sits beside the focused card (same parent), not inside it
+        val ft = focused?.let { f ->
+            texts(f) + (f.parent?.takeIf { it.childCount <= 3 }?.let { texts(it) } ?: emptyList())
+        } ?: emptyList()
         if (ft.any { it.equals(j.title, true) }) {
             key(s, j, "KEYCODE_DPAD_CENTER")
             job = null
