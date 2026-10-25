@@ -20,6 +20,8 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- The TV's source list (HotkeyService), opened by the Source button -->
+        <package android:name="com.hikeen.tvsettings" />
     </queries>
 
     <application

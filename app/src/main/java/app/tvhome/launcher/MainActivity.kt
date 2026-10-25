@@ -16,8 +16,6 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.media.tv.TvContract
-import android.media.tv.TvInputManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -813,33 +811,22 @@ class MainActivity : Activity() {
     // The launcher gives the Watch button focus when it opens, so only pause once you have pressed a remote key
     private var userInteracted = false
 
-    // ---------- Source button -> the TV's own input menu (com.hikeen.menu) ----------
-    // The Source key arrives as key code 2001. The vendor menu says "Press: Move, Press & Hold: Select",
-    // so a short press sends Confirm=false (next item) and a hold sends Confirm=true (select).
+    // ---------- Source button -> the TV's own source list ----------
+    // The Source key arrives as key code 2001. The firmware's sources-only overlay (ATV, DVB-T, DVB-C, AV, HDMI...)
+    // is HotkeyService in com.hikeen.tvsettings: the same service the system starts when an app ignores Source.
+    // It runs as a system window, so it takes the remote and switches inputs by itself. Sending Source again closes it.
     private val keySourceButton = 2001
-    private var vendorMenuVisible = false
-    private var sourceHoldFired = false
-    private val menuHandler = Handler(Looper.getMainLooper())
-    private val menuTimeout = Runnable { vendorMenuVisible = false }
-    private val sourceHoldRunnable = Runnable {
-        sourceHoldFired = true
-        sendVendorMenu(true)
-    }
 
-    private fun sendVendorMenu(confirm: Boolean) {
+    private fun showSourceList() {
         try {
             val intent = Intent().apply {
-                setClassName("com.hikeen.menu", "com.hikeen.menu.activity.StartMenuService")
-                putExtra("Confirm", confirm)
+                setClassName("com.hikeen.tvsettings", "com.hikeen.tvsettings.menu.HotkeyService")
+                putExtra("keyevent_keycode", keySourceButton)
+                putExtra("keyevent_keystate", 1)
             }
             startService(intent)
-            vendorMenuVisible = !confirm
-            // One timer only: cancel the previous one before starting a new 8 s countdown
-            menuHandler.removeCallbacks(menuTimeout)
-            if (vendorMenuVisible) menuHandler.postDelayed(menuTimeout, 8000)
         } catch (t: Throwable) {
-            vendorMenuVisible = false
-            Toast.makeText(this, "Could not open the input menu: ${t.message}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Could not open the source list: ${t.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -848,35 +835,8 @@ class MainActivity : Activity() {
         val code = event.keyCode
 
         if (code == keySourceButton || code == KeyEvent.KEYCODE_TV_INPUT) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                sourceHoldFired = false
-                menuHandler.removeCallbacks(sourceHoldRunnable)
-                menuHandler.postDelayed(sourceHoldRunnable, 700)
-            } else if (event.action == KeyEvent.ACTION_UP) {
-                menuHandler.removeCallbacks(sourceHoldRunnable)
-                if (!sourceHoldFired) sendVendorMenu(false)
-            }
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) showSourceList()
             return true
-        }
-
-        // While the vendor menu is on screen, the remote drives it and the launcher underneath stays still
-        if (vendorMenuVisible) {
-            if (code == KeyEvent.KEYCODE_BACK) {
-                if (event.action == KeyEvent.ACTION_UP) {
-                    vendorMenuVisible = false
-                    menuHandler.removeCallbacks(menuTimeout)
-                }
-                return true
-            }
-            val isNav = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN ||
-                code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
-            val isOk = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
-            if (isNav || isOk) {
-                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                    sendVendorMenu(isOk)
-                }
-                return true
-            }
         }
         return super.dispatchKeyEvent(event)
     }
@@ -974,38 +934,10 @@ class MainActivity : Activity() {
         }
         favoritesAdapter.notifyDataSetChanged()
 
-        val inputs = queryInputs()
-        inputsAdapter.tiles = if (inputs.isEmpty()) {
-            listOf(Tile("No sources found", null, null, "?", {
-                Toast.makeText(this, "This TV didn't report any HDMI/AV inputs to apps", Toast.LENGTH_LONG).show()
-            }))
-        } else {
-            inputs
-        }
+        // This TV reports no inputs to TvInputManager, and only its own system apps may switch inputs directly,
+        // so the tile opens the firmware's source list (same as the Source button)
+        inputsAdapter.tiles = listOf(Tile("Choose input", null, null, "HDMI", { showSourceList() }))
         inputsAdapter.notifyDataSetChanged()
-    }
-
-    private fun queryInputs(): List<Tile> {
-        val out = ArrayList<Tile>()
-        try {
-            val tim = getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager ?: return out
-            for (info in tim.tvInputList) {
-                if (!info.isPassthroughInput) continue
-                val name = (info.loadCustomLabel(this) ?: info.loadLabel(this))?.toString() ?: info.id
-                val id = info.id
-                out.add(Tile(name, null, null, name.take(3).uppercase(), { openInput(id, name) }))
-            }
-        } catch (_: Exception) {}
-        return out
-    }
-
-    private fun openInput(inputId: String, name: String) {
-        try {
-            val uri = TvContract.buildChannelUriForPassthroughInput(inputId)
-            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) {
-            Toast.makeText(this, "Can't switch to $name from here yet", Toast.LENGTH_SHORT).show()
-        }
     }
 
     private fun launch(item: AppItem) {
