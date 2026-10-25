@@ -1,15 +1,23 @@
 package app.tvhome.launcher
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.FrameLayout
 
 /**
- * Switches the TV to one input from the launcher's input tiles.
- * Normal apps may not switch inputs on this TV, but the firmware's source list (HotkeyService in com.hikeen.tvsettings)
- * can, so the launcher opens that list and this service clicks the requested entry as soon as the list appears.
- * Enabled once with adb: settings put secure enabled_accessibility_services ...:app.tvhome.launcher/.InputSwitchService
+ * Accessibility helper, enabled with adb (TvSystem keeps it enabled):
+ * - Menu card over other apps: the Menu key in any player app opens our Menu card in an overlay window, and the
+ *   remote drives the card while it is open (the window never takes focus, the keys are filtered here).
+ *   The home screen and the TV's own sources (HDMI, TV) keep their own Menu handling.
+ * - Input tiles fallback: when switching through adb is not possible, the launcher opens the firmware's source list
+ *   (HotkeyService in com.hikeen.tvsettings) and this service clicks the requested entry as soon as it appears.
  */
 class InputSwitchService : AccessibilityService() {
 
@@ -25,7 +33,19 @@ class InputSwitchService : AccessibilityService() {
             pendingEntry = entry
             pendingUntil = SystemClock.uptimeMillis() + 5000
         }
+
+        // Apps whose own Menu key we leave alone: this launcher, the TV player (sources) and the TV's settings
+        private val keepOwnMenu = setOf(
+            "app.tvhome.launcher",
+            "com.hisilicon.tvui",
+            "com.hikeen.tvsettings",
+            "com.hikeen.tv.factorymenu"
+        )
     }
+
+    private var overlay: FrameLayout? = null
+    private var panel: OverlayPanel? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -33,11 +53,76 @@ class InputSwitchService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        removeOverlay()
         instance = null
         super.onDestroy()
     }
 
     override fun onInterrupt() {}
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val p = panel
+        if (p != null && p.isShowing) {
+            if (event.keyCode == KeyEvent.KEYCODE_MENU) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) p.hide()
+                return true
+            }
+            return p.handleKey(event)
+        }
+        if (event.keyCode != KeyEvent.KEYCODE_MENU) return false
+        val top = topPackage() ?: return false
+        if (top in keepOwnMenu) return false
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) showMenu(top)
+        return true
+    }
+
+    private fun topPackage(): String? = try {
+        rootInActiveWindow?.packageName?.toString()
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun showMenu(top: String) {
+        val host = overlay ?: addOverlay() ?: return
+        val p = panel ?: OverlayPanel(this, host).also {
+            it.onHidden = { removeOverlay() }
+            panel = it
+        }
+        // Not host.post: the overlay is removed as soon as the card closes, and results (toasts) arrive after that
+        TvMenus.showMenu(this, p, top) { f -> mainHandler.post(f) }
+    }
+
+    /** Full-screen, untouchable, never-focused window that only holds the card. */
+    private fun addOverlay(): FrameLayout? {
+        return try {
+            val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+            val host = FrameLayout(this)
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            )
+            wm.addView(host, lp)
+            overlay = host
+            host
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun removeOverlay() {
+        val host = overlay ?: return
+        overlay = null
+        panel = null
+        try {
+            (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(host)
+        } catch (_: Exception) {
+        }
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val entry = pendingEntry ?: return

@@ -77,6 +77,75 @@ internal object TvSystem {
         }
     }
 
+    /**
+     * Silence one app (Android's PLAY_AUDIO switch: its video keeps playing, its sound is dropped).
+     * Undo with "allow": on this firmware an explicit "default" also counts as muted.
+     */
+    fun setAppMuted(ctx: Context, pkg: String, muted: Boolean, done: () -> Unit = {}) {
+        val app = ctx.applicationContext
+        worker.execute {
+            shell(app, "appops set $pkg PLAY_AUDIO ${if (muted) "ignore" else "allow"}")
+            done()
+        }
+    }
+
+    /**
+     * Stop one app from taking audio focus, so starting its video does not pause music playing in another app.
+     * (Blocking the music app instead does not work: Spotify then refuses to play.)
+     */
+    fun setAppFocusBlocked(ctx: Context, pkg: String, blocked: Boolean, done: () -> Unit = {}) {
+        val app = ctx.applicationContext
+        worker.execute {
+            shell(app, "appops set $pkg TAKE_AUDIO_FOCUS ${if (blocked) "ignore" else "allow"}")
+            done()
+        }
+    }
+
+    /** Result on the worker thread; null when unknown. */
+    fun isAppMuted(ctx: Context, pkg: String, done: (Boolean?) -> Unit) {
+        val app = ctx.applicationContext
+        worker.execute { done(shell(app, "appops get $pkg PLAY_AUDIO")?.contains("ignore")) }
+    }
+
+    /**
+     * Start an activity through adb's shell, which may start activities from the background (an accessibility
+     * service may not). Falls back to a normal start.
+     */
+    fun startActivity(ctx: Context, component: String, extras: String = "") {
+        val app = ctx.applicationContext
+        worker.execute {
+            val out = shell(app, "am start -n $component $extras")
+            if (out == null || out.contains("Error")) {
+                try {
+                    val cn = android.content.ComponentName.unflattenFromString(component) ?: return@execute
+                    app.startActivity(android.content.Intent().setComponent(cn).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    /** Open an installed app by package name (its TV launcher entry, or its phone one). */
+    fun launchApp(ctx: Context, pkg: String) {
+        val pm = ctx.packageManager
+        val intent = pm.getLeanbackLaunchIntentForPackage(pkg) ?: pm.getLaunchIntentForPackage(pkg) ?: return
+        val cn = intent.component ?: return
+        startActivity(ctx, cn.flattenToShortString())
+    }
+
+    private const val A11Y = "app.tvhome.launcher/.InputSwitchService"
+
+    /** Android drops the accessibility helper when the app is updated; add it back if it is missing. */
+    private fun ensureAccessibilityHelper(ctx: Context) {
+        shell(
+            ctx,
+            "s=\$(settings get secure enabled_accessibility_services); case \"\$s\" in *$A11Y*) ;; null|'') " +
+                "settings put secure enabled_accessibility_services $A11Y;; *) " +
+                "settings put secure enabled_accessibility_services \"\$s:$A11Y\";; esac; " +
+                "settings put secure accessibility_enabled 1"
+        )
+    }
+
     /** The TV's current source id (persist.sys.memorysource), or null. Result on the worker thread. */
     fun currentSource(ctx: Context, done: (Int?) -> Unit) {
         val app = ctx.applicationContext
@@ -126,6 +195,10 @@ internal object TvSystem {
         arcKeeperStarted = true
         val app = ctx.applicationContext
         worker.scheduleWithFixedDelay({ keepArc(app) }, 10, 20, TimeUnit.SECONDS)
+        // Every minute: keep the accessibility helper (Menu card in other apps, input tiles) switched on
+        worker.scheduleWithFixedDelay({
+            try { ensureAccessibilityHelper(app) } catch (_: Throwable) {}
+        }, 15, 60, TimeUnit.SECONDS)
         // Keep the boot-to-TV-player flag off even while an input is on screen (only the boot/Home rule reads it),
         // so switching the TV off at the wall still boots straight into this launcher
         worker.scheduleWithFixedDelay({

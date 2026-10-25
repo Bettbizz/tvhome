@@ -422,7 +422,7 @@ class MainActivity : Activity() {
         }
         navBar.addView(profileAvatar, LinearLayout.LayoutParams(dpPx(36), dpPx(36)))
 
-        val navTabs = listOf("Search", "Home", "Live", "Apps")
+        val navTabs = listOf("Search", "Home", "Live", "Apps", "Watch + Listen")
         for ((index, tab) in navTabs.withIndex()) {
             val pill = TextView(this).apply {
                 text = tab
@@ -444,6 +444,7 @@ class MainActivity : Activity() {
                         "Home" -> { scroll.smoothScrollTo(0, 0); watchButton.requestFocus() }
                         "Live" -> openTarget("live", "Live")
                         "Apps" -> scroll.smoothScrollTo(0, appsRow.top)
+                        "Watch + Listen" -> showWatchListen()
                     }
                 }
                 if (tab == "Live") {
@@ -834,21 +835,7 @@ class MainActivity : Activity() {
     private val keySourceButton = 2001
     private lateinit var panel: OverlayPanel
 
-    /** The firmware's hotkey overlays: 2001 source list, 2000 picture mode, 2003 sound mode, 223 sleep timer. */
-    private fun showTvHotkey(keyCode: Int) {
-        try {
-            val intent = Intent().apply {
-                setClassName("com.hikeen.tvsettings", "com.hikeen.tvsettings.menu.HotkeyService")
-                putExtra("keyevent_keycode", keyCode)
-                putExtra("keyevent_keystate", 1)
-            }
-            startService(intent)
-        } catch (t: Throwable) {
-            Toast.makeText(this, "Could not open that TV setting: ${t.message}", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun showSourceList() = showTvHotkey(keySourceButton)
+    private fun showSourceList() = TvMenus.showTvHotkey(this, keySourceButton)
 
     private fun showSourcePanel() {
         val items = tvInputs.map { input ->
@@ -861,59 +848,58 @@ class MainActivity : Activity() {
                 val i = tvInputs.indexOfFirst { it.sourceId == id }
                 if (i >= 0) {
                     panel.setDetail(i, "● Now playing")
-                    panel.focus(i)
+                    panel.select(i)
                 }
             }
         }
     }
 
-    private fun showMenuPanel() {
-        val items = listOf(
-            OverlayPanel.Item("◐", "Picture mode", "Standard, vivid, soft…") { showTvHotkey(2000) },
-            OverlayPanel.Item("♪", "Sound mode", "Standard, music, movie…") { showTvHotkey(2003) },
-            OverlayPanel.Item("🔊", "Sound output", "…") { toggleSoundOutput() },
-            OverlayPanel.Item("☾", "Sleep timer") { showTvHotkey(223) },
-            OverlayPanel.Item("☰", "Picture & sound settings", "Brightness, contrast, balance…") { openTvMenu() },
-            OverlayPanel.Item("⚙", "All settings", "Network, apps, system") {
-                try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
-            }
-        )
-        panel.show("menu", "Menu", items)
-        TvSystem.soundOnHomeTheatre(this) { ht ->
-            runOnUiThread {
-                if (panel.isShowingKind("menu")) {
-                    panel.setDetail(2, when (ht) { true -> "Home theatre"; false -> "TV speakers"; else -> null })
-                }
-            }
-        }
+    private fun showMenuPanel() = TvMenus.showMenu(this, panel, null) { f -> runOnUiThread(f) }
+
+    // ---------- Watch + Listen ----------
+    // Pick a music app and a video app each time; only that video app is muted, and only until Stop (or a reboot).
+
+    /** Apps worth offering: favorites, the media apps this launcher knows, then the rest (the card shows 7). */
+    private fun watchListenCandidates(preferred: String?, exclude: String?): List<AppItem> {
+        val order = LinkedHashSet<String>()
+        if (preferred != null) order.add(preferred)
+        order.addAll(favList().mapNotNull { k -> apps.firstOrNull { it.key == k }?.component?.packageName })
+        order.addAll(mediaPackages())
+        apps.forEach { order.add(it.component.packageName) }
+        return order.filter { it != exclude }.mapNotNull { p -> apps.firstOrNull { it.component.packageName == p } }.take(7)
     }
 
-    private fun toggleSoundOutput() {
-        TvSystem.soundOnHomeTheatre(this) { ht ->
-            val toHomeTheatre = ht != true
-            TvSystem.setSoundOnHomeTheatre(this, toHomeTheatre) { htOn ->
-                runOnUiThread {
-                    val msg = when {
-                        !toHomeTheatre -> "Sound: TV speakers"
-                        htOn -> "Sound: home theatre"
-                        else -> "Home theatre is off. Sound will move to it when it is switched on."
-                    }
-                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    private fun showWatchListen() {
+        if (WatchListen.isActive(this)) {
+            val music = WatchListen.musicPkg(this)
+            val video = WatchListen.videoPkg(this)
+            panel.show("wl", "Watch + Listen", listOf(
+                OverlayPanel.Item("▶", "Watch ${WatchListen.appLabel(this, video)}", "Video muted, your music keeps playing") { WatchListen.watchNow(this) },
+                OverlayPanel.Item("♪", "Open ${WatchListen.appLabel(this, music)}", "Change the music") { music?.let { TvSystem.launchApp(this, it) } },
+                OverlayPanel.Item("■", "Stop Watch + Listen", "${WatchListen.appLabel(this, video)} gets its sound back") {
+                    WatchListen.stop(this)
+                    Toast.makeText(this, "Watch + Listen stopped", Toast.LENGTH_SHORT).show()
                 }
-            }
+            ))
+            return
         }
+        if (apps.isEmpty()) {
+            Toast.makeText(this, "Apps are still loading, try again in a moment", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val musicChoices = watchListenCandidates("com.spotify.tv.android", null)
+        panel.show("wl", "1/2  Music from", musicChoices.map { app ->
+            OverlayPanel.Item(app.label.take(2).uppercase(), app.label) { pickWatchApp(app.component.packageName) }
+        })
     }
 
-    /** The TV's full Picture / Sound / Lock / Settings menu (it can only open at its top level). */
-    private fun openTvMenu() {
-        try {
-            startActivity(
-                Intent().setClassName("com.hikeen.tvsettings", "com.hikeen.tvsettings.menu.SettingsActivity")
-                    .putExtra("keyevent_keycode", KeyEvent.KEYCODE_MENU)
-            )
-        } catch (_: Exception) {
-            try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
-        }
+    private fun pickWatchApp(music: String) {
+        val videoChoices = watchListenCandidates(targetPkg("live"), music)
+        panel.show("wl", "2/2  Watch (muted)", videoChoices.map { app ->
+            OverlayPanel.Item(app.label.take(2).uppercase(), app.label, "Muted until you stop Watch + Listen") {
+                WatchListen.start(this, music, app.component.packageName)
+            }
+        })
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

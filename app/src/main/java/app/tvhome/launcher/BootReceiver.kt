@@ -13,5 +13,7 @@ class BootReceiver : BroadcastReceiver() {
         if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
         TvSystem.openHomeAfterBoot(context)
         TvSystem.startArcKeeper(context)
+        // Watch + Listen never outlives a reboot, so its video app is never left muted
+        if (WatchListen.isActive(context)) WatchListen.stop(context)
     }
 }
