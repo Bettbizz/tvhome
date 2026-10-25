@@ -313,9 +313,7 @@ class MainActivity : Activity() {
     private val topPicksAdapter by lazy { TileAdapter(this, STYLE_CARD) }
     private val appsAdapter by lazy { TileAdapter(this, STYLE_CIRCLE) }
     private val inputsAdapter by lazy { TileAdapter(this, STYLE_CIRCLE) }
-    private val matchesAdapter by lazy { TileAdapter(this, STYLE_CARD) }
-    private lateinit var matchesRow: RecyclerView
-    private lateinit var matchesLabel: TextView
+    private lateinit var matchesPill: TextView
     private var apps: List<AppItem> = emptyList()
     private var trendingMovies: List<TmdbItem> = emptyList()
 
@@ -571,6 +569,38 @@ class MainActivity : Activity() {
             }
         }
 
+        // Small "● 4 live matches" label beside Watch now (PlayFy's matches); opens the matches card
+        matchesPill = TextView(this).apply {
+            setTextColor(Color.parseColor("#E6FFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dpPx(16), dpPx(8), dpPx(18), dpPx(8))
+            isFocusable = true
+            isClickable = true
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpPx(20).toFloat()
+                setColor(Color.parseColor("#33000000"))
+                setStroke(dpPx(1), Color.parseColor("#40FFFFFF"))
+            }
+            setOnClickListener { showMatches() }
+            setOnFocusChangeListener { v, hasFocus ->
+                v.animate().scaleX(if (hasFocus) 1.06f else 1f).scaleY(if (hasFocus) 1.06f else 1f).setDuration(120).start()
+                (background as? GradientDrawable)?.setColor(Color.parseColor(if (hasFocus) "#3A4158" else "#33000000"))
+            }
+        }
+        val heroButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            addView(watchButton)
+            addView(matchesPill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                leftMargin = dpPx(16)
+            })
+        }
+
         val heroTextLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(heroKicker)
@@ -578,7 +608,7 @@ class MainActivity : Activity() {
             addView(heroDesc)
             val bp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             bp.topMargin = dpPx(16)
-            addView(watchButton, bp)
+            addView(heroButtons, bp)
         }
 
         // "Continue watching" and "Continue listening" cards: app icon + app name, on the right of the hero text
@@ -607,8 +637,6 @@ class MainActivity : Activity() {
         appsRow = makeRow(appsAdapter)
         inputsLabel = sectionLabel("Inputs & Sources")
         inputsRow = makeRow(inputsAdapter)
-        matchesLabel = sectionLabel("Upcoming Matches")
-        matchesRow = makeRow(matchesAdapter)
 
         val hint = TextView(this).apply {
             text = "Hold OK on an app to add or remove it from Favorites  •  Hold OK on Live or Watch now to choose which app they open"
@@ -617,15 +645,10 @@ class MainActivity : Activity() {
             setPadding(sidePad(), dpPx(8), sidePad(), 0)
         }
 
-        // Matches read from PlayFy's screen (hidden until PlayFy's list has been seen once)
-        contentContainer.addView(matchesLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dpPx(32)
-        })
-        contentContainer.addView(matchesRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(184)))
         contentContainer.addView(
             sectionLabel("Trending Movies & TV"),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dpPx(12)
+                topMargin = dpPx(32)
             }
         )
         contentContainer.addView(topPicksRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(184)))
@@ -1058,26 +1081,38 @@ class MainActivity : Activity() {
 
     private val catalogListener: (String) -> Unit = { pkg -> if (pkg == AppCatalog.PLAYFY) refreshMatches() }
 
+    /** The label beside Watch now: how many matches are live (or coming up); hidden when PlayFy has none. */
     private fun refreshMatches() {
-        if (!::matchesRow.isInitialized) return
+        if (!::matchesPill.isInitialized) return
         val matches = AppCatalog.entries(this, AppCatalog.PLAYFY)
         val installed = packageManager.getLaunchIntentForPackage(AppCatalog.PLAYFY) != null ||
             packageManager.getLeanbackLaunchIntentForPackage(AppCatalog.PLAYFY) != null
-        val show = installed && matches.isNotEmpty()
-        matchesLabel.visibility = if (show) View.VISIBLE else View.GONE
-        matchesRow.visibility = if (show) View.VISIBLE else View.GONE
-        if (!show) return
-        val tiles = matches.map { m ->
-            // Card text: the two teams on their own lines, kick-off / LIVE underneath
-            val teams = m.title.split(Regex("""\s(?:vs\.?|v|x|-)\s""", RegexOption.IGNORE_CASE), limit = 2)
-            val glyph = if (teams.size == 2) "${teams[0].trim()}\nvs\n${teams[1].trim()}" else m.title
-            Tile(m.detail ?: m.title, null, null, glyph, onClick = {
+        if (!installed || matches.isEmpty()) {
+            matchesPill.visibility = View.GONE
+            return
+        }
+        val live = matches.count { it.detail?.startsWith("LIVE") == true }
+        val text = if (live > 0) "●  $live live match${if (live == 1) "" else "es"}"
+            else "●  ${matches.size} upcoming match${if (matches.size == 1) "" else "es"}"
+        matchesPill.text = android.text.SpannableString(text).apply {
+            setSpan(android.text.style.ForegroundColorSpan(Color.parseColor(if (live > 0) "#EF4444" else "#7DD3FC")),
+                0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        matchesPill.visibility = View.VISIBLE
+    }
+
+    /** PlayFy's matches in a card: OK opens one in PlayFy; Refresh reads PlayFy's list again. */
+    private fun showMatches() {
+        val items = AppCatalog.entries(this, AppCatalog.PLAYFY).map { m ->
+            val live = m.detail?.startsWith("LIVE") == true
+            OverlayPanel.Item(if (live) "●" else "◷", m.title, m.detail) {
                 recordMedia(AppCatalog.PLAYFY)
                 Tapper.play(this, AppCatalog.PLAYFY, m.title)
-            })
-        } + Tile("Refresh from PlayFy", null, null, "↻", onClick = { Tapper.refresh(this, AppCatalog.PLAYFY) })
-        matchesAdapter.tiles = tiles
-        matchesAdapter.notifyDataSetChanged()
+            }
+        } + OverlayPanel.Item("↻", "Refresh from PlayFy", "Opens PlayFy for a few seconds") {
+            Tapper.refresh(this, AppCatalog.PLAYFY)
+        }
+        panel.show("matches", "Matches", items, compact = true)
     }
 
     /** Live: YouCine's channels in a card (when Live opens YouCine); any other Live app just opens. */
