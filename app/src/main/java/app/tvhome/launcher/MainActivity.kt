@@ -676,6 +676,7 @@ class MainActivity : Activity() {
 
         rootLayout.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(rootLayout)
+        panel = OverlayPanel(this, rootLayout)
 
         initHeroCycler()
         loadApps(true)
@@ -827,48 +828,109 @@ class MainActivity : Activity() {
     // The launcher gives the Watch button focus when it opens, so only pause once you have pressed a remote key
     private var userInteracted = false
 
-    // ---------- Source button -> the TV's own source list ----------
-    // The Source key arrives as key code 2001. The firmware's sources-only overlay (ATV, DVB-T, DVB-C, AV, HDMI...)
-    // is HotkeyService in com.hikeen.tvsettings: the same service the system starts when an app ignores Source.
-    // It runs as a system window, so it takes the remote and switches inputs by itself. Sending Source again closes it.
+    // ---------- Source and Menu buttons -> our floating panels ----------
+    // The Source key arrives as key code 2001. The firmware's own overlays (HotkeyService in com.hikeen.tvsettings)
+    // are full-height native panels, so the launcher shows its own cards and only uses the firmware for the actions.
     private val keySourceButton = 2001
+    private lateinit var panel: OverlayPanel
 
-    private fun showSourceList() {
+    /** The firmware's hotkey overlays: 2001 source list, 2000 picture mode, 2003 sound mode, 223 sleep timer. */
+    private fun showTvHotkey(keyCode: Int) {
         try {
             val intent = Intent().apply {
                 setClassName("com.hikeen.tvsettings", "com.hikeen.tvsettings.menu.HotkeyService")
-                putExtra("keyevent_keycode", keySourceButton)
+                putExtra("keyevent_keycode", keyCode)
                 putExtra("keyevent_keystate", 1)
             }
             startService(intent)
         } catch (t: Throwable) {
-            Toast.makeText(this, "Could not open the source list: ${t.message}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Could not open that TV setting: ${t.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showSourceList() = showTvHotkey(keySourceButton)
+
+    private fun showSourcePanel() {
+        val items = tvInputs.map { input ->
+            OverlayPanel.Item(input.icon, input.label, input.detail) { openInput(input) }
+        }
+        panel.show("source", "Source", items)
+        TvSystem.currentSource(this) { id ->
+            runOnUiThread {
+                if (!panel.isShowingKind("source")) return@runOnUiThread
+                val i = tvInputs.indexOfFirst { it.sourceId == id }
+                if (i >= 0) {
+                    panel.setDetail(i, "● Now playing")
+                    panel.focus(i)
+                }
+            }
+        }
+    }
+
+    private fun showMenuPanel() {
+        val items = listOf(
+            OverlayPanel.Item("◐", "Picture mode") { showTvHotkey(2000) },
+            OverlayPanel.Item("♪", "Sound mode") { showTvHotkey(2003) },
+            OverlayPanel.Item("🔊", "Sound output", "…") { toggleSoundOutput() },
+            OverlayPanel.Item("☾", "Sleep timer") { showTvHotkey(223) },
+            OverlayPanel.Item("☰", "Picture & sound settings", "Brightness, contrast, balance…") { openTvMenu() },
+            OverlayPanel.Item("⚙", "All settings", "Network, apps, system") {
+                try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
+            }
+        )
+        panel.show("menu", "Menu", items)
+        TvSystem.soundOnHomeTheatre(this) { ht ->
+            runOnUiThread {
+                if (panel.isShowingKind("menu")) {
+                    panel.setDetail(2, when (ht) { true -> "Home theatre"; false -> "TV speakers"; else -> null })
+                }
+            }
+        }
+    }
+
+    private fun toggleSoundOutput() {
+        TvSystem.soundOnHomeTheatre(this) { ht ->
+            val toHomeTheatre = ht != true
+            TvSystem.setSoundOnHomeTheatre(this, toHomeTheatre) { htOn ->
+                runOnUiThread {
+                    val msg = when {
+                        !toHomeTheatre -> "Sound: TV speakers"
+                        htOn -> "Sound: home theatre"
+                        else -> "Home theatre is off. Sound will move to it when it is switched on."
+                    }
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    /** The TV's full Picture / Sound / Lock / Settings menu (it can only open at its top level). */
+    private fun openTvMenu() {
+        try {
+            startActivity(
+                Intent().setClassName("com.hikeen.tvsettings", "com.hikeen.tvsettings.menu.SettingsActivity")
+                    .putExtra("keyevent_keycode", KeyEvent.KEYCODE_MENU)
+            )
+        } catch (_: Exception) {
+            try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
         }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) userInteracted = true
         val code = event.keyCode
+        val firstDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
 
+        // Source / Menu open their card, or close it when pressed again
         if (code == keySourceButton || code == KeyEvent.KEYCODE_TV_INPUT) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) showSourceList()
+            if (firstDown) { if (panel.isShowingKind("source")) panel.hide() else showSourcePanel() }
             return true
         }
-
-        // Menu: the TV's own Picture / Sound / Lock / Settings panel, as inside a source
         if (code == KeyEvent.KEYCODE_MENU) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                try {
-                    startActivity(
-                        Intent().setClassName("com.hikeen.tvsettings", "com.hikeen.tvsettings.menu.SettingsActivity")
-                            .putExtra("keyevent_keycode", KeyEvent.KEYCODE_MENU)
-                    )
-                } catch (_: Exception) {
-                    try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
-                }
-            }
+            if (firstDown) { if (panel.isShowingKind("menu")) panel.hide() else showMenuPanel() }
             return true
         }
+        if (panel.handleKey(event)) return true
         return super.dispatchKeyEvent(event)
     }
 
@@ -973,16 +1035,17 @@ class MainActivity : Activity() {
         inputsAdapter.notifyDataSetChanged()
     }
 
-    // entry = text in the firmware's source list, sourceId = the TV's source number, label = name under the tile
-    private class TvInput(val entry: String, val sourceId: Int, val label: String)
+    // entry = text in the firmware's source list, sourceId = the TV's source number, label = name under the tile,
+    // icon/detail = how the Source card shows it
+    private class TvInput(val entry: String, val sourceId: Int, val label: String, val icon: String, val detail: String?)
 
     private val tvInputs = listOf(
-        TvInput("HDMI1", 9, "HDMI 1"),
-        TvInput("HDMI2", 10, "HDMI 2"),
-        TvInput("AV", 3, "AV"),
-        TvInput("DVB-T", 18, "Antenna TV"),
-        TvInput("DVB-C", 1, "Cable TV"),
-        TvInput("ATV", 0, "Analog TV")
+        TvInput("HDMI1", 9, "HDMI 1", "H1", null),
+        TvInput("HDMI2", 10, "HDMI 2", "H2", null),
+        TvInput("AV", 3, "AV", "AV", null),
+        TvInput("DVB-T", 18, "Antenna TV", "T", "DVB-T"),
+        TvInput("DVB-C", 1, "Cable TV", "C", "DVB-C"),
+        TvInput("ATV", 0, "Analog TV", "A", "ATV")
     )
 
     private fun openInput(input: TvInput) {

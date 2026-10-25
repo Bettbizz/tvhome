@@ -77,6 +77,44 @@ internal object TvSystem {
         }
     }
 
+    /** The TV's current source id (persist.sys.memorysource), or null. Result on the worker thread. */
+    fun currentSource(ctx: Context, done: (Int?) -> Unit) {
+        val app = ctx.applicationContext
+        worker.execute { done(shell(app, "getprop persist.sys.memorysource")?.trim()?.toIntOrNull()) }
+    }
+
+    /** true = home theatre (ARC), false = TV speakers, null = unknown. Result on the worker thread. */
+    fun soundOnHomeTheatre(ctx: Context, done: (Boolean?) -> Unit) {
+        val app = ctx.applicationContext
+        worker.execute { done(readOutput(app)?.let { it == OUT_ARC }) }
+    }
+
+    /**
+     * Sound to the TV speakers (also turns the automatic ARC off, or it would switch straight back), or to the
+     * home theatre (turns it back on). Done = whether the home theatre is on, so the caller can explain silence.
+     */
+    fun setSoundOnHomeTheatre(ctx: Context, homeTheatre: Boolean, done: (Boolean) -> Unit) {
+        val app = ctx.applicationContext
+        setArcAuto(app, homeTheatre)
+        worker.execute {
+            if (!homeTheatre) {
+                shell(app, "su 1000 service call VnAudioManager 3 i32 $OUT_SPEAKER")
+                done(false)
+            } else {
+                val on = homeTheatreOn(app)
+                // Only force ARC while the home theatre answers; otherwise the check switches it once it does
+                if (on) shell(app, "su 1000 service call VnAudioManager 3 i32 $OUT_ARC")
+                done(on)
+            }
+        }
+    }
+
+    private fun readOutput(ctx: Context): Int? {
+        val out = shell(ctx, "su 1000 service call VnAudioManager 4") ?: return null
+        // Result: Parcel(00000000 00000002   '........')  -> second word is the output device
+        return Regex("""Parcel\(\s*\w+\s+(\w+)""").find(out)?.groupValues?.get(1)?.toIntOrNull(16)
+    }
+
     /**
      * After a reboot with the home theatre off, the TV falls back to its speakers and stops asking for ARC, so the
      * home theatre stays silent once switched on. Every 20 s while the screen is on: if the output is the speakers
@@ -110,10 +148,7 @@ internal object TvSystem {
             if (!arcAutoEnabled(ctx)) return
             val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
             if (pm != null && !pm.isInteractive) return
-            val out = shell(ctx, "su 1000 service call VnAudioManager 4") ?: return
-            // Result: Parcel(00000000 00000002   '........')  -> second word is the output device
-            val device = Regex("""Parcel\(\s*\w+\s+(\w+)""").find(out)?.groupValues?.get(1)?.toIntOrNull(16) ?: return
-            if (device != OUT_SPEAKER) return
+            if (readOutput(ctx) != OUT_SPEAKER) return
             if (!homeTheatreOn(ctx)) return
             shell(ctx, "su 1000 service call VnAudioManager 3 i32 $OUT_ARC")
         } catch (_: Throwable) {
