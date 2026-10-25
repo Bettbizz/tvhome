@@ -88,6 +88,14 @@ internal object TvSystem {
         arcKeeperStarted = true
         val app = ctx.applicationContext
         worker.scheduleWithFixedDelay({ keepArc(app) }, 10, 20, TimeUnit.SECONDS)
+        // Keep the boot-to-TV-player flag off even while an input is on screen (only the boot/Home rule reads it),
+        // so switching the TV off at the wall still boots straight into this launcher
+        worker.scheduleWithFixedDelay({
+            try {
+                shell(app, "[ \"\$(getprop persist.sys.isTV)\" = true ] && su 1000 setprop persist.sys.isTV false")
+            } catch (_: Throwable) {
+            }
+        }, 5, 5, TimeUnit.SECONDS)
     }
 
     fun arcAutoEnabled(ctx: Context): Boolean =

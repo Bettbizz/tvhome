@@ -854,6 +854,21 @@ class MainActivity : Activity() {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) showSourceList()
             return true
         }
+
+        // Menu: the TV's own Picture / Sound / Lock / Settings panel, as inside a source
+        if (code == KeyEvent.KEYCODE_MENU) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                try {
+                    startActivity(
+                        Intent().setClassName("com.hikeen.tvsettings", "com.hikeen.tvsettings.menu.SettingsActivity")
+                            .putExtra("keyevent_keycode", KeyEvent.KEYCODE_MENU)
+                    )
+                } catch (_: Exception) {
+                    try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
+                }
+            }
+            return true
+        }
         return super.dispatchKeyEvent(event)
     }
 
