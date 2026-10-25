@@ -48,6 +48,27 @@ object TvCtl {
                 require(args[1] in pictureSettings)
                 "ok ${call(picture, "set${cap(args[1])}", args[2].toInt())}"
             }
+            // Remote key presses (KEYCODE_DPAD_DOWN ...), injected directly: "input keyevent" starts a new Java VM
+            // for every call (around a second on this TV), this answers in milliseconds
+            "key" -> {
+                val im = Class.forName("android.hardware.input.InputManager").getMethod("getInstance").invoke(null)
+                val inject = im.javaClass.getMethod(
+                    "injectInputEvent", android.view.InputEvent::class.java, Int::class.javaPrimitiveType
+                )
+                for (name in args.drop(1)) {
+                    val code = android.view.KeyEvent.keyCodeFromString(name)
+                    val t = android.os.SystemClock.uptimeMillis()
+                    for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+                        val ev = android.view.KeyEvent(
+                            t, t, action, code, 0, 0, android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
+                            android.view.InputDevice.SOURCE_KEYBOARD
+                        )
+                        inject.invoke(im, ev, 0)
+                    }
+                    Thread.sleep(60)
+                }
+                "ok"
+            }
             else -> "error unknown command"
         }
     }

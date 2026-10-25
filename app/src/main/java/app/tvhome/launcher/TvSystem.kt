@@ -268,6 +268,20 @@ internal object TvSystem {
         tvCtlDadb = null
     }
 
+    /**
+     * Remote key presses for the launcher's helper: through the running TvCtl session when it is up (milliseconds),
+     * otherwise "input keyevent" (about a second per call on this TV).
+     */
+    fun pressKeys(ctx: Context, codes: List<String>) {
+        if (tvCtlStream != null) {
+            tvCtl(ctx, "key", *codes.toTypedArray()) { answer ->
+                if (answer?.startsWith("ok") != true) shellAsync(ctx, "input keyevent " + codes.joinToString(" "))
+            }
+        } else {
+            shellAsync(ctx, "input keyevent " + codes.joinToString(" "))
+        }
+    }
+
     /** Run a TvCtl command (see TvCtl). Result: its one-line answer, or null; delivered on the TvCtl thread. */
     fun tvCtl(ctx: Context, vararg args: String, done: (String?) -> Unit = {}) {
         val app = ctx.applicationContext

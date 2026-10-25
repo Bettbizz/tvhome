@@ -48,6 +48,7 @@ internal object Tapper {
             return
         }
         job = Job(pkg, title, navFor[pkg] ?: emptyList(), SystemClock.uptimeMillis() + 35_000)
+        android.util.Log.i("TvTap", "play $pkg $title")
         // Already open (a channel picked from the Live card over YouCine): don't restart it
         // (YouCine is reopened from its home screen unless its channel list is showing: Down presses start from the top)
         val root = try { service?.rootInActiveWindow } catch (_: Exception) { null }
@@ -90,7 +91,8 @@ internal object Tapper {
     private fun key(ctx: Context, j: Job, code: String) {
         j.keys++
         j.lastAction = SystemClock.uptimeMillis()
-        TvSystem.shellAsync(ctx, "input keyevent $code")
+        android.util.Log.i("TvTap", "key $code")
+        TvSystem.pressKeys(ctx, listOf(code))
     }
 
     private fun texts(n: AccessibilityNodeInfo, d: Int = 0): List<String> {
@@ -106,8 +108,9 @@ internal object Tapper {
     private fun keys(ctx: Context, j: Job, code: String, count: Int) {
         j.keys += count
         // The list takes a moment to catch up with several presses: read it again only after that
-        j.lastAction = SystemClock.uptimeMillis() + 900
-        TvSystem.shellAsync(ctx, "input keyevent " + List(count) { code }.joinToString(" "))
+        j.lastAction = SystemClock.uptimeMillis() + 500
+        android.util.Log.i("TvTap", "keys $code x$count")
+        TvSystem.pressKeys(ctx, List(count) { code })
     }
 
     /**
@@ -215,11 +218,11 @@ internal object Tapper {
             if (j.title != null) Toast.makeText(s, "Couldn't find \"${j.title}\" in ${WatchListen.appLabel(s, j.pkg)}", Toast.LENGTH_LONG).show()
             return
         }
-        main.postDelayed(tickRunnable, 600)
+        main.postDelayed(tickRunnable, if (j.pkg == AppCatalog.YOUCINE) 250 else 600)
         val root = s.rootInActiveWindow ?: return
         if (root.packageName?.toString() != j.pkg) return
         // Let the screen settle after each step (YouCine's key presses need less)
-        if (now - j.lastAction < (if (j.pkg == AppCatalog.YOUCINE) 700 else 1200)) return
+        if (now - j.lastAction < (if (j.pkg == AppCatalog.YOUCINE) 450 else 1200)) return
         if (j.title == null) {
             // Refresh: just get to the list screen
             if (j.stepsTried < j.navSteps.size && !j.navSteps[j.stepsTried].startsWith("@row:") &&
@@ -230,7 +233,7 @@ internal object Tapper {
         if (j.pkg == AppCatalog.YOUCINE) {
             // Wait for the home page to finish loading (its rows appear a few seconds after the splash)
             if (j.firstSeen == 0L) j.firstSeen = now
-            if (now - j.firstSeen < (if (j.resumed) 600 else 2500)) return
+            if (now - j.firstSeen < (if (j.resumed) 300 else 2500)) return
             youCineStep(s, j, root)
             return
         }
