@@ -146,6 +146,34 @@ internal object TvSystem {
         )
     }
 
+    private var tvCtlInProcess: Boolean? = null
+
+    /**
+     * Run a TvCtl command (picture/sound settings). Tries the TV library inside this app first; if the firmware
+     * does not allow that, runs TvCtl as the system user through adb. Result (one line, or null) on the worker.
+     */
+    fun tvCtl(ctx: Context, vararg args: String, done: (String?) -> Unit = {}) {
+        val app = ctx.applicationContext
+        worker.execute {
+            if (tvCtlInProcess != false) {
+                try {
+                    val out = TvCtl.run(args.toList())
+                    tvCtlInProcess = true
+                    done(out)
+                    return@execute
+                } catch (_: Throwable) {
+                    tvCtlInProcess = false
+                }
+            }
+            val apk = app.applicationInfo.sourceDir
+            val out = shell(
+                app,
+                "su 1000 sh -c 'CLASSPATH=/system/framework/HitvShare.jar:$apk app_process /system/bin app.tvhome.launcher.TvCtl ${args.joinToString(" ")}'"
+            )
+            done(out?.lines()?.lastOrNull { it.isNotBlank() }?.trim())
+        }
+    }
+
     /** The TV's current source id (persist.sys.memorysource), or null. Result on the worker thread. */
     fun currentSource(ctx: Context, done: (Int?) -> Unit) {
         val app = ctx.applicationContext
