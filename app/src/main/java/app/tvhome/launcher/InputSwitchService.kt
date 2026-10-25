@@ -432,7 +432,7 @@ class InputSwitchService : AccessibilityService() {
             // Activities only (dialogs and views also send this event)
             event.className?.toString()?.takeIf { it.contains("Activity") }?.let { screen = it }
         }
-        if (pkg != AppCatalog.PLAYFY && pkg != AppCatalog.YOUCINE) return
+        if (pkg != AppCatalog.PLAYFY && pkg != AppCatalog.YOUCINE && pkg != AppCatalog.MBOX) return
         Tapper.tick()
         // At most one read every 2 s: these apps redraw constantly (match timers), so waiting for quiet never ends
         if (!scanPending) {
