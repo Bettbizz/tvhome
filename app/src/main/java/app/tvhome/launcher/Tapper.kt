@@ -22,6 +22,7 @@ internal object Tapper {
         var rowDone = false
         var firstSeen = 0L
         var resumed = false
+        var sawHeading = false
         var backs = 0
         var lastAction = 0L
     }
@@ -131,7 +132,24 @@ internal object Tapper {
         }
         // Home screen: is the focus on a Livestream card (a channel name we know)?
         val inRow = ft.any { it.lowercase() in known.toSet() }
-        key(s, j, if (inRow) "KEYCODE_DPAD_RIGHT" else "KEYCODE_DPAD_DOWN")
+        if (inRow) {
+            key(s, j, "KEYCODE_DPAD_RIGHT")
+            return
+        }
+        // Move toward the "Livestream" heading only once the page has loaded it (keys pressed while the page is
+        // still loading run past the row); Up if the focus already went below it
+        val heading = root.findAccessibilityNodeInfosByText("Livestream").firstOrNull { it.text?.toString()?.trim() == "Livestream" }
+        if (heading == null) {
+            when {
+                j.sawHeading -> key(s, j, "KEYCODE_DPAD_UP")
+                SystemClock.uptimeMillis() - j.firstSeen > 9000 -> key(s, j, "KEYCODE_DPAD_DOWN")
+            }
+            return
+        }
+        j.sawHeading = true
+        val hb = android.graphics.Rect().also { heading.getBoundsInScreen(it) }
+        val fb = android.graphics.Rect().also { focused?.getBoundsInScreen(it) }
+        key(s, j, if (focused != null && fb.top > hb.bottom + 40) "KEYCODE_DPAD_UP" else "KEYCODE_DPAD_DOWN")
     }
 
     /** Open the app so its list gets read, then return home once it was (or after 12 s). */
