@@ -1074,14 +1074,10 @@ class MainActivity : Activity() {
     }
 
     private fun launch(item: AppItem) {
-        try {
-            prefs().edit().putString("last", item.key).apply()
-            recordMedia(item.component.packageName)
-            val intent = Intent(Intent.ACTION_MAIN)
-                .setComponent(item.component)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            startActivity(intent)
-        } catch (_: Exception) {}
+        prefs().edit().putString("last", item.key).apply()
+        recordMedia(item.component.packageName)
+        // Resume the app where it was if it's still running (no splash); open fresh otherwise
+        TvSystem.resumeOrLaunch(this, item.component.packageName)
     }
 
     // Favorites keep the order you added them in
@@ -1173,18 +1169,16 @@ class MainActivity : Activity() {
 
     private fun openTarget(slot: String, name: String) {
         val pkg = targetPkg(slot)
-        val intent = if (pkg.isEmpty()) null else packageManager.getLaunchIntentForPackage(pkg)
-        if (intent == null) {
+        val installed = pkg.isNotEmpty() && (packageManager.getLeanbackLaunchIntentForPackage(pkg) != null ||
+            packageManager.getLaunchIntentForPackage(pkg) != null)
+        if (!installed) {
             Toast.makeText(this, "$name app not found. Please choose one.", Toast.LENGTH_SHORT).show()
             pickTarget(slot, "Choose the app for $name")
             return
         }
         recordMedia(pkg)
-        try {
-            startActivity(intent)
-        } catch (_: Exception) {
-            Toast.makeText(this, "Can't open $name", Toast.LENGTH_SHORT).show()
-        }
+        // Resume where it was if still running (no splash); open fresh otherwise
+        TvSystem.resumeOrLaunch(this, pkg)
     }
 
     private fun pickTarget(slot: String, title: String) {
@@ -1338,7 +1332,7 @@ class MainActivity : Activity() {
         }
         listenCard.playPause?.text = if (np.playing) "❚❚" else "▶"
         listenCard.controls?.visibility = View.VISIBLE
-        listenCard.main.setOnClickListener { TvSystem.launchApp(this, np.pkg) }
+        listenCard.main.setOnClickListener { TvSystem.resumeOrLaunch(this, np.pkg) }
         listenCard.box.visibility = View.VISIBLE
     }
 
@@ -1439,10 +1433,7 @@ class MainActivity : Activity() {
         }
         card.main.setOnClickListener {
             recordMedia(pkg)
-            try {
-                startActivity(intent)
-            } catch (_: Exception) {
-            }
+            TvSystem.resumeOrLaunch(this, pkg)   // resume where it was if still running (no splash)
         }
         card.box.visibility = View.VISIBLE
     }

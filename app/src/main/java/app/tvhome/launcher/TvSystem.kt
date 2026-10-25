@@ -205,6 +205,26 @@ internal object TvSystem {
         startActivity(ctx, cn.flattenToShortString())
     }
 
+    /**
+     * If the app is already running, bring its task to the front as it was (no splash); otherwise open it fresh.
+     * Lets apps like YouCine resume on the channel they were on instead of reloading.
+     */
+    fun resumeOrLaunch(ctx: Context, pkg: String) {
+        val app = ctx.applicationContext
+        shellAsync(app, "am stack list") { out ->
+            val id = out?.lines()?.firstOrNull { it.contains("taskId=") && it.contains("$pkg/") }
+                ?.let { Regex("""taskId=(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+            if (id != null) {
+                try {
+                    (app.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).moveTaskToFront(id, 0)
+                    return@shellAsync
+                } catch (_: Exception) {
+                }
+            }
+            launchApp(app, pkg)
+        }
+    }
+
     private const val A11Y = "app.tvhome.launcher/.InputSwitchService"
 
     /** Android drops the accessibility helper when the app is updated; add it back if it is missing. */
