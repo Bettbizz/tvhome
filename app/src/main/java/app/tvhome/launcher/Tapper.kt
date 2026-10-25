@@ -45,8 +45,12 @@ internal object Tapper {
         }
         job = Job(pkg, title, navFor[pkg] ?: emptyList(), SystemClock.uptimeMillis() + 35_000)
         // Already open (a channel picked from the Live card over YouCine): don't restart it
-        val front = try { service?.rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
-        if (front != pkg) TvSystem.launchApp(ctx, pkg)
+        // (YouCine is reopened from its home screen unless its channel list is showing: Down presses start from the top)
+        val root = try { service?.rootInActiveWindow } catch (_: Exception) { null }
+        val front = root?.packageName?.toString()
+        val onYouCineList = front == AppCatalog.YOUCINE &&
+            root.findAccessibilityNodeInfosByText("LiveStream").any { it.text?.toString() == "LiveStream" }
+        if (front != pkg || (pkg == AppCatalog.YOUCINE && !onYouCineList)) TvSystem.launchApp(ctx, pkg)
         tick()
     }
 
