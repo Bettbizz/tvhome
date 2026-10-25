@@ -163,6 +163,12 @@ class MusicCmdReceiver : BroadcastReceiver() {
         intent.getStringExtra("shufflePlay")?.let { SpotifyPlay.playShuffled(ctx, it, intent.getStringExtra("back")) }
         // Select an entry in PlayFy / YouCine as the home screen would: --es tap "<package>|<title>"
         intent.getStringExtra("tap")?.split("|", limit = 2)?.takeIf { it.size == 2 }?.let { Tapper.play(ctx, it[0], it[1]) }
+        // Tests: --es searchIn "<pkg>|<query>" ; --es remind "<pkg>|<title>|<text with time>"
+        intent.getStringExtra("searchIn")?.split("|", limit = 2)?.takeIf { it.size == 2 }?.let { Tapper.searchIn(ctx, it[0], it[1]) }
+        intent.getStringExtra("remind")?.split("|")?.takeIf { it.size >= 3 }?.let {
+            Log.i("TvMusic", "remind kickoff=${Reminders.set(ctx, it[0], it[1], it[2])}")
+        }
+        if (intent.hasExtra("remindNow")) Reminders.notifyNow(ctx, "com.playfy.tv", "Test Match vs Demo")
         intent.getStringExtra("playlist")?.let { id ->
             Playlists.load(ctx, id) { pl -> Log.i("TvMusic", "playlist ${pl?.name}: ${pl?.songs?.size} songs") }
         }
