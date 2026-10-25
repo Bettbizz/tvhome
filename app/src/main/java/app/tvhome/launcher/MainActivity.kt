@@ -708,6 +708,7 @@ class MainActivity : Activity() {
         AppCatalog.addListener(catalogListener)
         refreshMatches()
         TvSystem.warmUpTvCtl(this)
+        if (trendingMovies.isEmpty()) fetchTmdbTrending()
     }
 
     override fun onStop() {
@@ -1487,6 +1488,7 @@ class MainActivity : Activity() {
 
                     runOnUiThread {
                         trendingMovies = list
+                        trendingRetries = 0
                         updateHeroAndShelves()
                     }
                 } else {
@@ -1495,10 +1497,24 @@ class MainActivity : Activity() {
                 conn.disconnect()
             } catch (e: Exception) {
                 e.printStackTrace()
-                runOnUiThread { heroDesc.text = "Couldn't load trending titles. Check the TV's internet connection." }
+                // Common right after a reboot: the launcher is up before Wi-Fi connects. Retry a few times with a
+                // growing delay instead of giving up, and only show the message once the retries are used up.
+                runOnUiThread {
+                    if (trendingRetries < trendingRetryDelays.size) {
+                        heroDesc.text = "Loading trending titles…"
+                        val delay = trendingRetryDelays[trendingRetries++]
+                        heroBackdropImage.postDelayed({ if (trendingMovies.isEmpty()) fetchTmdbTrending() }, delay)
+                    } else {
+                        heroDesc.text = "Couldn't load trending titles. Check the TV's internet connection."
+                    }
+                }
             }
         }.start()
     }
+
+    // Boot retry schedule: 3s, 6s, 10s, 20s, 30s (then stop; onResume retries again on the next visit)
+    private var trendingRetries = 0
+    private val trendingRetryDelays = longArrayOf(3000, 6000, 10000, 20000, 30000)
 
     private fun updateHeroAndShelves() {
         if (trendingMovies.isNotEmpty()) {
