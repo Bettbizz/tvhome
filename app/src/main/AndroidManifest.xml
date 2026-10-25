@@ -26,6 +26,7 @@
     </queries>
 
     <application
+        android:name=".TvHomeApp"
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
         android:banner="@drawable/ic_launcher"
