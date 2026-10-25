@@ -20,6 +20,7 @@ internal object Tapper {
         var scrolls = 0
         var keys = 0
         var rowDone = false
+        var firstSeen = 0L
         var lastAction = 0L
     }
 
@@ -42,9 +43,48 @@ internal object Tapper {
             TvSystem.launchApp(ctx, pkg)
             return
         }
-        job = Job(pkg, title, navFor[pkg] ?: emptyList(), SystemClock.uptimeMillis() + 25_000)
-        TvSystem.launchApp(ctx, pkg)
+        job = Job(pkg, title, navFor[pkg] ?: emptyList(), SystemClock.uptimeMillis() + 35_000)
+        // Already open (a channel picked from the Live card over YouCine): don't restart it
+        val front = try { service?.rootInActiveWindow?.packageName?.toString() } catch (_: Exception) { null }
+        if (front != pkg) TvSystem.launchApp(ctx, pkg)
         tick()
+    }
+
+    private fun key(ctx: Context, j: Job, code: String) {
+        j.keys++
+        j.lastAction = SystemClock.uptimeMillis()
+        TvSystem.shellAsync(ctx, "input keyevent $code")
+    }
+
+    private fun texts(n: AccessibilityNodeInfo, d: Int = 0): List<String> {
+        if (d > 5) return emptyList()
+        val own = listOfNotNull((n.text ?: n.contentDescription)?.toString()?.trim()?.takeIf { it.isNotEmpty() })
+        return own + (0 until n.childCount).flatMap { i -> n.getChild(i)?.let { texts(it, d + 1) } ?: emptyList() }
+    }
+
+    /**
+     * YouCine only reacts to the remote, so it is driven with key presses, as you would: on its home screen Down
+     * until a Livestream card has the focus, Right until it is the channel, OK; on the channel list Down until the
+     * channel has the focus, OK.
+     */
+    private fun youCineStep(s: AccessibilityService, j: Job, root: AccessibilityNodeInfo) {
+        if (j.keys >= 40) return
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        val ft = focused?.let { texts(it) } ?: emptyList()
+        if (ft.any { it.equals(j.title, true) }) {
+            key(s, j, "KEYCODE_DPAD_CENTER")
+            job = null
+            return
+        }
+        val onList = root.findAccessibilityNodeInfosByText("LiveStream").any { it.text?.toString() == "LiveStream" }
+        if (onList) {
+            key(s, j, "KEYCODE_DPAD_DOWN")
+            return
+        }
+        // Home screen: is the focus on a Livestream card (a channel name we know)?
+        val known = AppCatalog.entries(s, j.pkg).map { it.title.lowercase() }.toSet()
+        val inRow = ft.any { it.lowercase() in known }
+        key(s, j, if (inRow) "KEYCODE_DPAD_RIGHT" else "KEYCODE_DPAD_DOWN")
     }
 
     /** Open the app so its list gets read, then return home once it was (or after 12 s). */
@@ -87,6 +127,13 @@ internal object Tapper {
             if (j.stepsTried < j.navSteps.size && !j.navSteps[j.stepsTried].startsWith("@row:") &&
                 step(root, j.navSteps[j.stepsTried])) j.lastAction = now
             j.stepsTried++
+            return
+        }
+        if (j.pkg == AppCatalog.YOUCINE) {
+            // Wait for the home page to finish loading (its rows appear a few seconds after the splash)
+            if (j.firstSeen == 0L) j.firstSeen = now
+            if (now - j.firstSeen < 3500) return
+            youCineStep(s, j, root)
             return
         }
         if (clickText(root, j.title)) {
