@@ -47,5 +47,19 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Clicks the input chosen on a launcher tile in the TV's source list (enabled with adb) -->
+        <service
+            android:name=".InputSwitchService"
+            android:exported="false"
+            android:label="Bizzfy TV input switch"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/input_switch_service" />
+        </service>
     </application>
 </manifest>

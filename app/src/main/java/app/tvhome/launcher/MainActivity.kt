@@ -350,12 +350,15 @@ class MainActivity : Activity() {
     private fun prefs() = getSharedPreferences("tvhome", MODE_PRIVATE)
     private fun pinnedSet(): Set<String> = prefs().getStringSet("pins", emptySet()) ?: emptySet()
 
+    // Thin side inset: rows run to the screen edges and scroll under them, only text and the first tile are inset
+    private fun sidePad(): Int = dpPx(28)
+
     private fun sectionLabel(text: String): TextView = TextView(this).apply {
         this.text = text
         setTextColor(Color.parseColor("#E6FFFFFF"))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
         typeface = Typeface.DEFAULT_BOLD
-        setPadding(0, dpPx(6), 0, 0)
+        setPadding(sidePad(), dpPx(6), sidePad(), 0)
     }
 
     private fun makeRow(a: TileAdapter): RecyclerView = RecyclerView(this).apply {
@@ -363,7 +366,7 @@ class MainActivity : Activity() {
         this.adapter = a
         clipToPadding = false
         clipChildren = false
-        setPadding(0, dpPx(8), 0, dpPx(6))
+        setPadding(sidePad(), dpPx(8), sidePad(), dpPx(6))
         overScrollMode = View.OVER_SCROLL_NEVER
         itemAnimator = null
     }
@@ -397,14 +400,14 @@ class MainActivity : Activity() {
         val contentContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
-            setPadding(dpPx(56), dpPx(24), dpPx(56), dpPx(40))
+            setPadding(0, dpPx(24), 0, dpPx(40))
         }
 
         // --- 1. TOP NAVIGATION BAR ---
         val navBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dpPx(16))
+            setPadding(sidePad(), 0, sidePad(), dpPx(16))
         }
 
         val profileAvatar = ImageView(this).apply {
@@ -627,6 +630,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
             clipChildren = false
+            setPadding(sidePad(), 0, sidePad(), 0)
             addView(heroTextLayout, LinearLayout.LayoutParams(dpPx(640), ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 0, 1f))
             addView(resumeBox)
@@ -644,7 +648,7 @@ class MainActivity : Activity() {
             text = "Hold OK on an app to add or remove it from Favorites  •  Hold OK on Live or Watch now to choose which app they open"
             setTextColor(Color.parseColor("#66FFFFFF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(0, dpPx(8), 0, 0)
+            setPadding(sidePad(), dpPx(8), sidePad(), 0)
         }
 
         contentContainer.addView(
@@ -934,10 +938,31 @@ class MainActivity : Activity() {
         }
         favoritesAdapter.notifyDataSetChanged()
 
-        // This TV reports no inputs to TvInputManager, and only its own system apps may switch inputs directly,
-        // so the tile opens the firmware's source list (same as the Source button)
-        inputsAdapter.tiles = listOf(Tile("Choose input", null, null, "HDMI", { showSourceList() }))
+        // This TV reports no inputs to TvInputManager, and only its own system apps may switch inputs directly.
+        // Each tile opens the firmware's source list and InputSwitchService clicks the matching entry in it.
+        inputsAdapter.tiles = tvInputs.map { (entry, label) ->
+            Tile(label, null, null, entry, { openInput(entry, label) })
+        }
         inputsAdapter.notifyDataSetChanged()
+    }
+
+    // Entries of the firmware's source list (text exactly as it shows them) and the names shown under the tiles
+    private val tvInputs = listOf(
+        "HDMI1" to "HDMI 1",
+        "HDMI2" to "HDMI 2",
+        "AV" to "AV",
+        "DVB-T" to "Antenna TV",
+        "DVB-C" to "Cable TV",
+        "ATV" to "Analog TV"
+    )
+
+    private fun openInput(entry: String, label: String) {
+        if (InputSwitchService.isRunning()) {
+            InputSwitchService.request(entry)
+        } else {
+            Toast.makeText(this, "Pick $label in the list", Toast.LENGTH_SHORT).show()
+        }
+        showSourceList()
     }
 
     private fun launch(item: AppItem) {
