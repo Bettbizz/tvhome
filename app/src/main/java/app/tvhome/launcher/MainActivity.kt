@@ -796,8 +796,16 @@ class MainActivity : Activity() {
             labels.add("Trending: ${m.title}")
             actions.add { openTarget("movies", "Movies") }
         }
-        labels.add("Open the Movies app to search there")
-        actions.add { openTarget("movies", "Movies") }
+        // Search the streaming apps directly (opens the app and runs its own search for the query)
+        val searchApps = listOf(
+            AppCatalog.MBOX to "MovieBox", "com.streamflixreborn.streamflix" to "Streamflix",
+            AppCatalog.YOUCINE to "YouCine", "io.gh.reisxd.tizentube.cobalt" to "TizenTube"
+        )
+        for ((pkg, name) in searchApps) {
+            if (packageManager.getLeanbackLaunchIntentForPackage(pkg) == null && packageManager.getLaunchIntentForPackage(pkg) == null) continue
+            labels.add("Search \"${raw.trim()}\" in $name")
+            actions.add { Toast.makeText(this, "Searching $name…", Toast.LENGTH_SHORT).show(); Tapper.searchIn(this, pkg, raw.trim()) }
+        }
         AlertDialog.Builder(this)
             .setTitle("Results for \"${raw.trim()}\"")
             .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
@@ -1277,11 +1285,23 @@ class MainActivity : Activity() {
         val items = AppCatalog.entries(this, AppCatalog.PLAYFY).map { m ->
             val live = m.detail?.startsWith("LIVE") == true
             OverlayPanel.Item(if (live) "●" else "◷", m.title,
-                (m.detail ?: "") + (if (Pins.isPinned(this, AppCatalog.PLAYFY, m.title)) " · pinned" else " · ◀▶ pin"),
-                onAdjust = { _ ->
-                    val now = Pins.toggle(this, AppCatalog.PLAYFY, m.title); refreshPins()
-                    Toast.makeText(this, if (now) "Pinned to home" else "Unpinned", Toast.LENGTH_SHORT).show()
-                    if (now) "Pinned · ◀▶ unpin" else "◀▶ pin"
+                (m.detail ?: "") + (if (Pins.isPinned(this, AppCatalog.PLAYFY, m.title)) " · pinned" else " · ◀ pin" ) + (if (!live) " · ▶ remind" else ""),
+                onAdjust = { delta ->
+                    if (delta < 0) {
+                        val now = Pins.toggle(this, AppCatalog.PLAYFY, m.title); refreshPins()
+                        Toast.makeText(this, if (now) "Pinned to home" else "Unpinned", Toast.LENGTH_SHORT).show()
+                        if (now) "Pinned · ◀ unpin" else "◀ pin · ▶ remind"
+                    } else {
+                        val at = Reminders.set(this, AppCatalog.PLAYFY, m.title, "${m.title} ${m.detail ?: ""}")
+                        if (at != null) {
+                            val t = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(at))
+                            Toast.makeText(this, "Reminder set for $t", Toast.LENGTH_SHORT).show()
+                            "⏰ Reminder set · $t"
+                        } else {
+                            Toast.makeText(this, "No kick-off time to remind from", Toast.LENGTH_SHORT).show()
+                            "No time found"
+                        }
+                    }
                 },
                 onClick = {
                     recordMedia(AppCatalog.PLAYFY)

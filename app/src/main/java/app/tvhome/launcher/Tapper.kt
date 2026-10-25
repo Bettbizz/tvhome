@@ -66,6 +66,37 @@ internal object Tapper {
         main.postDelayed({ step() }, 1200)
     }
 
+    /**
+     * Open an app and run a search in it: find its "Search" control, click it, type the query and press Enter.
+     * Best-effort and generic (apps differ), reusing the accessibility helper.
+     */
+    fun searchIn(ctx: Context, pkg: String, query: String) {
+        val s = service
+        TvSystem.launchApp(ctx, pkg)
+        if (s == null) return
+        val until = SystemClock.uptimeMillis() + 15_000
+        var clickedSearch = false
+        var typed = false
+        fun step() {
+            if (SystemClock.uptimeMillis() > until) return
+            val root = try { s.rootInActiveWindow } catch (_: Exception) { null }
+            if (root == null || root.packageName?.toString() != pkg) { main.postDelayed({ step() }, 500); return }
+            if (!clickedSearch) {
+                val btn = root.findAccessibilityNodeInfosByText("Search").firstOrNull()
+                    ?: root.findAccessibilityNodeInfosByText("search").firstOrNull()
+                if (btn != null && clickNode(btn)) { clickedSearch = true; main.postDelayed({ step() }, 1500); return }
+                main.postDelayed({ step() }, 600); return
+            }
+            if (!typed) {
+                typed = true
+                // Type into the focused search field, then submit
+                TvSystem.shellAsync(ctx, "input text ${query.trim().replace(" ", "%s")}")
+                main.postDelayed({ TvSystem.shellAsync(ctx, "input keyevent KEYCODE_ENTER") }, 900)
+            }
+        }
+        main.postDelayed({ step() }, 1200)
+    }
+
     private fun clickNode(node: AccessibilityNodeInfo): Boolean {
         var n: AccessibilityNodeInfo? = node
         while (n != null && !n.isClickable && !n.isFocusable) n = n.parent
