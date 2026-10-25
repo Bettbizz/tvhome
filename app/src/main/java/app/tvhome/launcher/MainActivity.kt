@@ -680,6 +680,7 @@ class MainActivity : Activity() {
         initHeroCycler()
         loadApps(true)
         fetchTmdbTrending()
+        TvSystem.startArcKeeper(this)
     }
 
     override fun onStart() {
@@ -783,7 +784,8 @@ class MainActivity : Activity() {
             "Clear Continue Watching",
             "Clear Favorites",
             "Accounts & sign-in",
-            "TV settings"
+            "TV settings",
+            if (TvSystem.arcAutoEnabled(this)) "Home theatre sound: Auto (ARC) - turn off" else "Home theatre sound: Off - turn on Auto (ARC)"
         )
         AlertDialog.Builder(this)
             .setTitle("Bizzfy TV")
@@ -805,6 +807,15 @@ class MainActivity : Activity() {
                         Toast.makeText(this, "Can't open Accounts on this TV", Toast.LENGTH_SHORT).show()
                     }
                     5 -> try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
+                    6 -> {
+                        val on = !TvSystem.arcAutoEnabled(this)
+                        TvSystem.setArcAuto(this, on)
+                        Toast.makeText(
+                            this,
+                            if (on) "Sound will switch back to the home theatre whenever it is on" else "Automatic home theatre sound is off",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             }
             .show()
@@ -938,31 +949,37 @@ class MainActivity : Activity() {
         }
         favoritesAdapter.notifyDataSetChanged()
 
-        // This TV reports no inputs to TvInputManager, and only its own system apps may switch inputs directly.
-        // Each tile opens the firmware's source list and InputSwitchService clicks the matching entry in it.
-        inputsAdapter.tiles = tvInputs.map { (entry, label) ->
-            Tile(label, null, null, entry, { openInput(entry, label) })
+        // This TV reports no inputs to TvInputManager, and only its own system user may switch inputs.
+        // A tile switches through TvSystem; if that isn't allowed yet, it opens the firmware's source list instead.
+        inputsAdapter.tiles = tvInputs.map { input ->
+            Tile(input.label, null, null, input.entry, { openInput(input) })
         }
         inputsAdapter.notifyDataSetChanged()
     }
 
-    // Entries of the firmware's source list (text exactly as it shows them) and the names shown under the tiles
+    // entry = text in the firmware's source list, sourceId = the TV's source number, label = name under the tile
+    private class TvInput(val entry: String, val sourceId: Int, val label: String)
+
     private val tvInputs = listOf(
-        "HDMI1" to "HDMI 1",
-        "HDMI2" to "HDMI 2",
-        "AV" to "AV",
-        "DVB-T" to "Antenna TV",
-        "DVB-C" to "Cable TV",
-        "ATV" to "Analog TV"
+        TvInput("HDMI1", 9, "HDMI 1"),
+        TvInput("HDMI2", 10, "HDMI 2"),
+        TvInput("AV", 3, "AV"),
+        TvInput("DVB-T", 18, "Antenna TV"),
+        TvInput("DVB-C", 1, "Cable TV"),
+        TvInput("ATV", 0, "Analog TV")
     )
 
-    private fun openInput(entry: String, label: String) {
-        if (InputSwitchService.isRunning()) {
-            InputSwitchService.request(entry)
-        } else {
-            Toast.makeText(this, "Pick $label in the list", Toast.LENGTH_SHORT).show()
+    private fun openInput(input: TvInput) {
+        TvSystem.switchInput(this, input.sourceId) { ok ->
+            if (!ok) runOnUiThread {
+                if (InputSwitchService.isRunning()) {
+                    InputSwitchService.request(input.entry)
+                } else {
+                    Toast.makeText(this, "Pick ${input.label} in the list", Toast.LENGTH_SHORT).show()
+                }
+                showSourceList()
+            }
         }
-        showSourceList()
     }
 
     private fun launch(item: AppItem) {

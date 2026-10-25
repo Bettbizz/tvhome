@@ -1,0 +1,104 @@
+package app.tvhome.launcher
+
+import android.content.Context
+import android.os.PowerManager
+import dadb.AdbKeyPair
+import dadb.Dadb
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Things this firmware only lets its own system user do (switching inputs, choosing the sound output).
+ * The launcher reaches them through the TV's network adb on 127.0.0.1:5555, the same access a PC gets with
+ * "adb shell"; on this userdebug firmware "su 1000" then runs a command as the system user.
+ * The first connection shows the TV's "Allow USB debugging?" prompt once ("Always allow" keeps it).
+ */
+internal object TvSystem {
+    private val worker = Executors.newSingleThreadScheduledExecutor()
+    private var dadb: Dadb? = null
+    private var keyPair: AdbKeyPair? = null
+    private var arcKeeperStarted = false
+
+    // Sound output codes used by the TV's audio service (VnAudioManager)
+    private const val OUT_SPEAKER = 2
+    private const val OUT_ARC = 262144
+
+    private fun keys(ctx: Context): AdbKeyPair {
+        keyPair?.let { return it }
+        val priv = File(ctx.filesDir, "adbkey")
+        val pub = File(ctx.filesDir, "adbkey.pub")
+        if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub)
+        return AdbKeyPair.read(priv, pub).also { keyPair = it }
+    }
+
+    /** Runs a shell command on the TV; null when adb is unreachable or not allowed yet. Worker thread only. */
+    private fun shell(ctx: Context, command: String): String? {
+        for (attempt in 0..1) {
+            try {
+                val d = dadb ?: Dadb.create("127.0.0.1", 5555, keys(ctx), connectTimeout = 3000, socketTimeout = 15000)
+                    .also { dadb = it }
+                return d.shell(command).allOutput
+            } catch (_: Throwable) {
+                try { dadb?.close() } catch (_: Throwable) {}
+                dadb = null
+            }
+        }
+        return null
+    }
+
+    /** Switches to a TV source id (9 = HDMI1, 10 = HDMI2, 3 = AV, 18 = DVB-T, 1 = DVB-C, 0 = ATV). */
+    fun switchInput(ctx: Context, sourceId: Int, done: (Boolean) -> Unit) {
+        val app = ctx.applicationContext
+        worker.execute {
+            val out = shell(app, "su 1000 am start -n com.hisilicon.tvui/.MainActivity -f 0x10030000 --ei SourceName $sourceId")
+            done(out != null && out.contains("Starting") && !out.contains("Error") && !out.contains("Exception"))
+        }
+    }
+
+    /**
+     * After a reboot with the home theatre off, the TV falls back to its speakers and stops asking for ARC, so the
+     * home theatre stays silent once switched on. Every 20 s while the screen is on: if the output is the speakers
+     * and the home theatre ("AudSys" on HDMI-CEC) answered recently, choose ARC again. Never switches while the
+     * home theatre is off, so the TV is not left silent.
+     */
+    fun startArcKeeper(ctx: Context) {
+        if (arcKeeperStarted) return
+        arcKeeperStarted = true
+        val app = ctx.applicationContext
+        worker.scheduleWithFixedDelay({ keepArc(app) }, 10, 20, TimeUnit.SECONDS)
+    }
+
+    fun arcAutoEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences("tvhome", Context.MODE_PRIVATE).getBoolean("arc_auto", true)
+
+    fun setArcAuto(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences("tvhome", Context.MODE_PRIVATE).edit().putBoolean("arc_auto", on).apply()
+    }
+
+    private fun keepArc(ctx: Context) {
+        try {
+            if (!arcAutoEnabled(ctx)) return
+            val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (pm != null && !pm.isInteractive) return
+            val out = shell(ctx, "su 1000 service call VnAudioManager 4") ?: return
+            // Result: Parcel(00000000 00000002   '........')  -> second word is the output device
+            val device = Regex("""Parcel\(\s*\w+\s+(\w+)""").find(out)?.groupValues?.get(1)?.toIntOrNull(16) ?: return
+            if (device != OUT_SPEAKER) return
+            if (!homeTheatreOn(ctx)) return
+            shell(ctx, "su 1000 service call VnAudioManager 3 i32 $OUT_ARC")
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** The TV pings CEC devices every few seconds and logs each answer; the home theatre is "AudSys". */
+    private fun homeTheatreOn(ctx: Context): Boolean {
+        val out = shell(ctx, "logcat -d -v epoch -s HiMW_rxcec_manager:I -t 400 | grep 'AudSys success' | tail -n 1; date +%s")
+            ?: return false
+        val lines = out.trim().lines()
+        if (lines.size < 2) return false
+        val lastPing = lines.first().trim().substringBefore(' ').toDoubleOrNull() ?: return false
+        val now = lines.last().trim().toDoubleOrNull() ?: return false
+        return now - lastPing in 0.0..30.0
+    }
+}

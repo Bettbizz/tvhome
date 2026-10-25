@@ -34,4 +34,6 @@ android {
 
 dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    // adb client: lets the launcher run system-user commands on this TV (see TvSystem)
+    implementation("dev.mobile:dadb:1.2.10")
 }
