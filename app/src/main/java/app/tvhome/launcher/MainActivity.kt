@@ -1292,6 +1292,8 @@ class MainActivity : Activity() {
             isFocusable = true
             isClickable = true
             visibility = View.GONE
+            // Draw above the trending row so its tiles scroll behind this fixed tile, not over it
+            elevation = dpPx(24).toFloat()
             addView(card, LinearLayout.LayoutParams(dpPx(252), dpPx(142)))
             addView(label, LinearLayout.LayoutParams(dpPx(252), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpPx(8) })
             setOnClickListener {
