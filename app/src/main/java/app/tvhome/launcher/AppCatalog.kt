@@ -128,14 +128,9 @@ internal object AppCatalog {
             "${teams[0]} vs ${teams[1]}" to listOfNotNull(if (live) "LIVE" else whenText, sport).joinToString(" · ").ifEmpty { null }
         }.distinctBy { it.first }
 
-    // YouCine's live channel screens (activity names checked after reading the real screen; text fallback)
-    private val youCineLiveScreens = listOf("live", "channel", "iptv", "tv")
-
-    private fun isYouCineLiveScreen(root: AccessibilityNodeInfo, screen: String?): Boolean {
-        val s = screen?.substringAfterLast('.')?.lowercase() ?: ""
-        if (youCineLiveScreens.any { s.contains(it) } && !s.contains("home") && !s.contains("welcome")) return true
-        return false
-    }
+    // YouCine's channel list: com.live.ui.activity.LiveStreamListActivity (a list of channel names)
+    private fun isYouCineLiveScreen(root: AccessibilityNodeInfo, screen: String?): Boolean =
+        screen?.substringAfterLast('.')?.lowercase()?.contains("livestreamlist") == true
 
     /** YouCine channels: short single-name items (a channel name, maybe with a programme line). */
     private fun readChannels(root: AccessibilityNodeInfo): List<Pair<String, String?>> =

@@ -299,7 +299,8 @@ class InputSwitchService : AccessibilityService() {
     private fun catalogEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            event.className?.toString()?.takeIf { it.contains('.') }?.let { screen = it }
+            // Activities only (dialogs and views also send this event)
+            event.className?.toString()?.takeIf { it.contains("Activity") }?.let { screen = it }
         }
         if (pkg != AppCatalog.PLAYFY && pkg != AppCatalog.YOUCINE) return
         Tapper.tick()

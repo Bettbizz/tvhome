@@ -27,10 +27,11 @@ internal object Tapper {
 
     fun attach(s: AccessibilityService?) { service = s }
 
-    // Tabs that lead to the lists, tried in order when the entry is not on the first screen
+    // How to reach the list when the entry is not on the first screen. "@row:X" = the first card of the row titled X.
+    // PlayFy's home already lists every match (just scroll); YouCine's channels open from its home "Livestream" row.
     private val navFor = mapOf(
-        AppCatalog.PLAYFY to listOf("Live", "LIVE", "Matches", "Today", "Football"),
-        AppCatalog.YOUCINE to listOf("TV", "Live TV", "LIVE", "Channels", "Canais", "Livestream")
+        AppCatalog.PLAYFY to emptyList(),
+        AppCatalog.YOUCINE to listOf("@row:Livestream")
     )
 
     fun play(ctx: Context, pkg: String, title: String) {
@@ -81,7 +82,7 @@ internal object Tapper {
         if (now - j.lastAction < 1200) return
         if (j.title == null) {
             // Refresh: just get to the list screen
-            if (j.stepsTried < j.navSteps.size && j.stepsTried < 2 && clickText(root, j.navSteps[j.stepsTried])) j.lastAction = now
+            if (j.stepsTried < j.navSteps.size && step(root, j.navSteps[j.stepsTried])) j.lastAction = now
             j.stepsTried++
             return
         }
@@ -93,13 +94,49 @@ internal object Tapper {
         // Not on this screen: try the tabs, then scroll the list
         while (j.stepsTried < j.navSteps.size) {
             val step = j.navSteps[j.stepsTried++]
-            if (clickText(root, step)) return
+            if (step(root, step)) return
         }
         if (j.scrolls < 15 && scrollForward(root)) j.scrolls++
     }
 
-    /** Click the item whose text is exactly t (or starts with it), through its clickable parent. */
+    private fun step(root: AccessibilityNodeInfo, s: String): Boolean =
+        if (s.startsWith("@row:")) clickFirstInRow(root, s.removePrefix("@row:")) else clickText(root, s)
+
+    /** The first card of the list that follows the heading with this text. */
+    private fun clickFirstInRow(root: AccessibilityNodeInfo, heading: String): Boolean {
+        val h = root.findAccessibilityNodeInfosByText(heading)
+            .firstOrNull { it.text?.toString()?.trim().equals(heading, true) } ?: return false
+        var container: AccessibilityNodeInfo? = h.parent
+        // The row is the heading's next sibling (or the parent's next sibling)
+        repeat(2) {
+            val p = container?.parent ?: return@repeat
+            var after = false
+            for (i in 0 until p.childCount) {
+                val c = p.getChild(i) ?: continue
+                if (after) {
+                    firstClickable(c)?.let { it.performAction(AccessibilityNodeInfo.ACTION_FOCUS); return it.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+                }
+                if (c == container || c == h) after = true
+            }
+            container = p
+        }
+        return false
+    }
+
+    private fun firstClickable(n: AccessibilityNodeInfo, d: Int = 0): AccessibilityNodeInfo? {
+        if (d > 6) return null
+        if (n.isClickable && n.childCount > 0 || n.isClickable && d > 0) return n
+        for (i in 0 until n.childCount) n.getChild(i)?.let { c -> firstClickable(c, d + 1)?.let { return it } }
+        return null
+    }
+
+    /**
+     * Click the item whose text is exactly t (or starts with it), through its clickable parent.
+     * "A vs B" (a match): the card that shows both team names.
+     */
     private fun clickText(root: AccessibilityNodeInfo, t: String): Boolean {
+        val teams = t.split(" vs ", limit = 2)
+        if (teams.size == 2) return clickCardWith(root, teams[0], teams[1])
         val nodes = root.findAccessibilityNodeInfosByText(t)
         val match = nodes.firstOrNull { (it.text ?: it.contentDescription)?.toString()?.trim() == t }
             ?: nodes.firstOrNull { (it.text ?: it.contentDescription)?.toString()?.trim()?.startsWith(t) == true }
@@ -109,6 +146,20 @@ internal object Tapper {
         val target = n ?: return false
         target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    private fun clickCardWith(root: AccessibilityNodeInfo, a: String, b: String): Boolean {
+        for (node in root.findAccessibilityNodeInfosByText(a)) {
+            if (node.text?.toString()?.trim() != a) continue
+            var n: AccessibilityNodeInfo? = node
+            while (n != null && !n.isClickable && !n.isFocusable) n = n.parent
+            val card = n ?: continue
+            if (card.findAccessibilityNodeInfosByText(b).any { it.text?.toString()?.trim() == b }) {
+                card.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                return card.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
+        }
+        return false
     }
 
     private fun scrollForward(root: AccessibilityNodeInfo): Boolean {
