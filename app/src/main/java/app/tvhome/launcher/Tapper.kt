@@ -122,9 +122,9 @@ internal object Tapper {
     private fun clickFirstInRow(root: AccessibilityNodeInfo, heading: String): Boolean {
         val h = root.findAccessibilityNodeInfosByText(heading)
             .firstOrNull { it.text?.toString()?.trim().equals(heading, true) } ?: return false
-        var container: AccessibilityNodeInfo? = h.parent
-        // The row is the heading's next sibling (or the parent's next sibling)
-        repeat(2) {
+        var container: AccessibilityNodeInfo? = h
+        // The row is the heading's next sibling (or its parent's / grandparent's next sibling)
+        repeat(3) {
             val p = container?.parent ?: return@repeat
             var after = false
             for (i in 0 until p.childCount) {
