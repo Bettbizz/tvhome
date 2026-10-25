@@ -313,6 +313,9 @@ class MainActivity : Activity() {
     private val topPicksAdapter by lazy { TileAdapter(this, STYLE_CARD) }
     private val appsAdapter by lazy { TileAdapter(this, STYLE_CIRCLE) }
     private val inputsAdapter by lazy { TileAdapter(this, STYLE_CIRCLE) }
+    private val matchesAdapter by lazy { TileAdapter(this, STYLE_CARD) }
+    private lateinit var matchesRow: RecyclerView
+    private lateinit var matchesLabel: TextView
     private var apps: List<AppItem> = emptyList()
     private var trendingMovies: List<TmdbItem> = emptyList()
 
@@ -444,7 +447,7 @@ class MainActivity : Activity() {
                     when (tab) {
                         "Search" -> showSearch()
                         "Home" -> { scroll.smoothScrollTo(0, 0); watchButton.requestFocus() }
-                        "Live" -> openTarget("live", "Live")
+                        "Live" -> showLiveChannels()
                         "Apps" -> scroll.smoothScrollTo(0, appsRow.top)
                         "Watch + Listen" -> showWatchListen()
                     }
@@ -604,6 +607,8 @@ class MainActivity : Activity() {
         appsRow = makeRow(appsAdapter)
         inputsLabel = sectionLabel("Inputs & Sources")
         inputsRow = makeRow(inputsAdapter)
+        matchesLabel = sectionLabel("Upcoming Matches")
+        matchesRow = makeRow(matchesAdapter)
 
         val hint = TextView(this).apply {
             text = "Hold OK on an app to add or remove it from Favorites  •  Hold OK on Live or Watch now to choose which app they open"
@@ -612,10 +617,15 @@ class MainActivity : Activity() {
             setPadding(sidePad(), dpPx(8), sidePad(), 0)
         }
 
+        // Matches read from PlayFy's screen (hidden until PlayFy's list has been seen once)
+        contentContainer.addView(matchesLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dpPx(32)
+        })
+        contentContainer.addView(matchesRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(184)))
         contentContainer.addView(
             sectionLabel("Trending Movies & TV"),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dpPx(32)
+                topMargin = dpPx(12)
             }
         )
         contentContainer.addView(topPicksRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(184)))
@@ -668,11 +678,14 @@ class MainActivity : Activity() {
         refreshResumeBox()
         MusicWatcher.addListener(musicListener)
         MusicWatcher.refreshSoon(300)
+        AppCatalog.addListener(catalogListener)
+        refreshMatches()
     }
 
     override fun onStop() {
         super.onStop()
         MusicWatcher.removeListener(musicListener)
+        AppCatalog.removeListener(catalogListener)
         heroHandler.removeCallbacks(heroRunnable)
         if (receiverRegistered) {
             try { unregisterReceiver(packageReceiver) } catch (_: Exception) {}
@@ -1039,6 +1052,53 @@ class MainActivity : Activity() {
             Toast.LENGTH_SHORT
         ).show()
         rebuildAppsRow()
+    }
+
+    // ---------- Upcoming Matches (PlayFy) and Live channels (YouCine), read from the apps' screens ----------
+
+    private val catalogListener: (String) -> Unit = { pkg -> if (pkg == AppCatalog.PLAYFY) refreshMatches() }
+
+    private fun refreshMatches() {
+        if (!::matchesRow.isInitialized) return
+        val matches = AppCatalog.entries(this, AppCatalog.PLAYFY)
+        val installed = packageManager.getLaunchIntentForPackage(AppCatalog.PLAYFY) != null ||
+            packageManager.getLeanbackLaunchIntentForPackage(AppCatalog.PLAYFY) != null
+        val show = installed && matches.isNotEmpty()
+        matchesLabel.visibility = if (show) View.VISIBLE else View.GONE
+        matchesRow.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) return
+        val tiles = matches.map { m ->
+            // Card text: the two teams on their own lines, kick-off / LIVE underneath
+            val teams = m.title.split(Regex("""\s(?:vs\.?|v|x|-)\s""", RegexOption.IGNORE_CASE), limit = 2)
+            val glyph = if (teams.size == 2) "${teams[0].trim()}\nvs\n${teams[1].trim()}" else m.title
+            Tile(m.detail ?: m.title, null, null, glyph, onClick = {
+                recordMedia(AppCatalog.PLAYFY)
+                Tapper.play(this, AppCatalog.PLAYFY, m.title)
+            })
+        } + Tile("Refresh from PlayFy", null, null, "↻", onClick = { Tapper.refresh(this, AppCatalog.PLAYFY) })
+        matchesAdapter.tiles = tiles
+        matchesAdapter.notifyDataSetChanged()
+    }
+
+    /** Live: YouCine's channels in a card (when Live opens YouCine); any other Live app just opens. */
+    private fun showLiveChannels() {
+        val pkg = targetPkg("live")
+        if (pkg != AppCatalog.YOUCINE) {
+            openTarget("live", "Live")
+            return
+        }
+        val channels = AppCatalog.entries(this, pkg)
+        val items = channels.mapIndexed { i, c ->
+            OverlayPanel.Item("${i + 1}", c.title, c.detail) {
+                recordMedia(pkg)
+                Tapper.play(this, pkg, c.title)
+            }
+        }.toMutableList()
+        if (items.isEmpty()) {
+            items.add(OverlayPanel.Item("i", "No channels yet", "Open YouCine's live channels once; they appear here"))
+        }
+        items.add(OverlayPanel.Item("▶", "Open YouCine", "The full app") { openTarget("live", "Live") })
+        panel.show("live", "Live channels", items, compact = true)
     }
 
     // ---------- Configurable shortcuts (Movies / Live) ----------

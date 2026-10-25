@@ -52,10 +52,12 @@ class InputSwitchService : AccessibilityService() {
         instance = this
         MusicWatcher.start(this)
         MusicWatcher.addListener(musicListener)
+        Tapper.attach(this)
     }
 
     override fun onDestroy() {
         MusicWatcher.removeListener(musicListener)
+        Tapper.attach(null)
         hideChip()
         removeOverlay()
         instance = null
@@ -283,7 +285,29 @@ class InputSwitchService : AccessibilityService() {
         }
     }
 
+    // ---------- Lists read from PlayFy and YouCine (AppCatalog), and selecting an entry for you (Tapper) ----------
+    private var screen: String? = null
+    private val catalogScan = Runnable {
+        val root = try { rootInActiveWindow } catch (_: Exception) { null }
+        val pkg = root?.packageName?.toString()
+        if (root != null && (pkg == AppCatalog.PLAYFY || pkg == AppCatalog.YOUCINE)) {
+            try { AppCatalog.scan(this, pkg, root, screen) } catch (_: Exception) {}
+        }
+    }
+
+    private fun catalogEvent(event: AccessibilityEvent) {
+        val pkg = event.packageName?.toString() ?: return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            event.className?.toString()?.takeIf { it.contains('.') }?.let { screen = it }
+        }
+        if (pkg != AppCatalog.PLAYFY && pkg != AppCatalog.YOUCINE) return
+        Tapper.tick()
+        mainHandler.removeCallbacks(catalogScan)
+        mainHandler.postDelayed(catalogScan, 800)
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        event?.let { catalogEvent(it) }
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             event.packageName?.toString()?.let { RecentApps.record(this, it) }
             // A different app in front: show or hide the now-playing tile (once the window has settled)
