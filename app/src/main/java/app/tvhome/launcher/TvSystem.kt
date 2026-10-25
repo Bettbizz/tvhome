@@ -165,11 +165,19 @@ internal object TvSystem {
         }
     }
 
-    /** play-pause, next or previous for the media button session. */
+    /**
+     * play-pause, next or previous for the media button session, sent as media keys (Android routes them to
+     * that session; "cmd media_session dispatch" fails on this firmware with "packageName may not be empty").
+     */
     fun mediaKey(ctx: Context, key: String, done: () -> Unit = {}) {
         val app = ctx.applicationContext
+        val code = when (key) {
+            "next" -> "KEYCODE_MEDIA_NEXT"
+            "previous" -> "KEYCODE_MEDIA_PREVIOUS"
+            else -> "KEYCODE_MEDIA_PLAY_PAUSE"
+        }
         worker.execute {
-            shell(app, "cmd media_session dispatch $key")
+            shell(app, "input keyevent $code")
             done()
         }
     }
