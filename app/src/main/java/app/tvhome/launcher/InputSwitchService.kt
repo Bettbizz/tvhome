@@ -125,6 +125,9 @@ class InputSwitchService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            event.packageName?.toString()?.let { RecentApps.record(this, it) }
+        }
         val entry = pendingEntry ?: return
         if (SystemClock.uptimeMillis() > pendingUntil) {
             pendingEntry = null

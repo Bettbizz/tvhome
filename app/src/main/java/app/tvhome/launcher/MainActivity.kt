@@ -1192,12 +1192,28 @@ class MainActivity : Activity() {
     private fun launchIntentFor(pkg: String): Intent? =
         packageManager.getLeanbackLaunchIntentForPackage(pkg) ?: packageManager.getLaunchIntentForPackage(pkg)
 
+    /** Times in the future come from the TV's 2030 clock right after boot; count them as oldest. */
+    private fun sane(t: Long): Long = if (t > System.currentTimeMillis() + 60L * 60L * 1000L) 0L else t
+
     private fun newest(saved: Pair<String?, Long>, usage: Pair<String, Long>?): String? =
-        if (usage != null && usage.second > saved.second) usage.first else saved.first
+        if (usage != null && sane(usage.second) > sane(saved.second)) usage.first else saved.first ?: usage?.first
+
+    /** Newest video app and newest music app from the accessibility helper's record of apps on screen. */
+    private fun recentMedia(media: Set<String>): Pair<Pair<String, Long>?, Pair<String, Long>?> {
+        val cleared = prefs().getLong("resume_cleared_at", 0L)
+        val recent = try { RecentApps.entries(this) } catch (_: Exception) { emptyList() }
+        val watchPkgs = media + favList().mapNotNull { k -> apps.firstOrNull { it.key == k }?.component?.packageName }
+        val listen = recent.firstOrNull { it.second > cleared && isMusicApp(it.first) }
+        val watch = recent.firstOrNull { it.second > cleared && it.first in watchPkgs && !isMusicApp(it.first) }
+        return Pair(watch, listen)
+    }
 
     private fun refreshResumeBox() {
         try {
-            val (watchUsage, listenUsage) = lastForegroundMedia(mediaPackages())
+            val (usageWatch, usageListen) = lastForegroundMedia(mediaPackages())
+            val (recentWatch, recentListen) = recentMedia(mediaPackages())
+            val watchUsage = listOfNotNull(usageWatch, recentWatch).maxByOrNull { sane(it.second) }
+            val listenUsage = listOfNotNull(usageListen, recentListen).maxByOrNull { sane(it.second) }
             // Older versions saved the last app under last_media_*; a music app there counts for listening
             val savedMedia = prefs().getString("last_media_pkg", null)
             val savedWatch = if (savedMedia != null && !isMusicApp(savedMedia)) savedMedia else null
