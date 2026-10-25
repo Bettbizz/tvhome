@@ -113,6 +113,12 @@ internal object TvMenus {
                         MusicWatcher.refreshSoon(0)
                     }
                 }))
+            // Shuffle toggle (works in the background, no Spotify window)
+            items.add(OverlayPanel.Item("🔀", "Shuffle", if (MusicSessions.isShuffling(ctx)) "On · OK to turn off" else "Off · OK to turn on") {
+                val on = !MusicSessions.isShuffling(ctx)
+                MusicSessions.setShuffle(ctx, on)
+                ui { Toast.makeText(ctx, if (on) "Shuffle on" else "Shuffle off", Toast.LENGTH_SHORT).show() }
+            })
             if (wl && topPkg != music) {
                 items.add(OverlayPanel.Item("♪", "Change music in $musicLabel", "Pick a playlist; come back with Menu > Watch, not Home") {
                     music?.let { TvSystem.launchApp(ctx, it) }
@@ -218,12 +224,27 @@ internal object TvMenus {
     ) {
         val self = { showPlaylists(ctx, panel, topPkg, ui, back) }
         val ids = Playlists.ids(ctx)
-        val items = ids.map { id ->
+        val items = ArrayList<OverlayPanel.Item>()
+        // Shuffle across all playlists: pick a random one and shuffle-play it (Spotify can't mix playlists itself)
+        if (ids.size > 1) {
+            items.add(OverlayPanel.Item("🔀", "Shuffle all playlists", "Random songs from all of them") {
+                val id = ids.random()
+                SpotifyPlay.playShuffled(ctx, "spotify:playlist:$id", topPkg)
+                Toast.makeText(ctx, "Shuffling ${Playlists.cached(ctx, id)?.name ?: "your music"}", Toast.LENGTH_SHORT).show()
+            })
+        }
+        val base = items.size
+        ids.forEach { id ->
             val pl = Playlists.cached(ctx, id)
-            OverlayPanel.Item("♫", pl?.name ?: "Playlist", pl?.let { "${it.songs.size} songs" } ?: "Loading…") {
-                showSongs(ctx, panel, id, topPkg, ui, self)
-            }
-        }.ifEmpty { listOf(OverlayPanel.Item("–", "No playlists yet")) }
+            items.add(OverlayPanel.Item("♫", pl?.name ?: "Playlist", pl?.let { "${it.songs.size} songs · ◀ ▶ shuffle" } ?: "Loading…",
+                onAdjust = { _ ->
+                    SpotifyPlay.playShuffled(ctx, "spotify:playlist:$id", topPkg)
+                    Toast.makeText(ctx, "Shuffling ${Playlists.cached(ctx, id)?.name ?: "playlist"}", Toast.LENGTH_SHORT).show()
+                    null
+                },
+                onClick = { showSongs(ctx, panel, id, topPkg, ui, self) }))
+        }
+        if (items.isEmpty()) items.add(OverlayPanel.Item("–", "No playlists yet"))
         panel.show("playlists", "Playlists", items, back = back)
         // Fill in names and song counts for playlists not fetched yet
         for ((i, id) in ids.withIndex()) {
@@ -231,7 +252,7 @@ internal object TvMenus {
             Playlists.load(ctx, id) { pl ->
                 ui {
                     if (panel.isShowingKind("playlists")) {
-                        panel.setDetail(i, pl?.let { "${it.name} · ${it.songs.size} songs" } ?: "Couldn't load. Check the internet")
+                        panel.setDetail(base + i, pl?.let { "${it.name} · ${it.songs.size} songs · ◀ ▶ shuffle" } ?: "Couldn't load. Check the internet")
                     }
                 }
             }
@@ -245,8 +266,12 @@ internal object TvMenus {
         fun render(pl: Playlists.Playlist) {
             val current = MusicWatcher.latest?.title
             val items = ArrayList<OverlayPanel.Item>()
-            items.add(OverlayPanel.Item("▶", "Play ${pl.name}", "${pl.songs.size} songs") {
+            items.add(OverlayPanel.Item("▶", "Play ${pl.name}", "${pl.songs.size} songs · in order") {
+                MusicSessions.setShuffle(ctx, false)
                 SpotifyPlay.play(ctx, "spotify:playlist:${pl.id}", topPkg)
+            })
+            items.add(OverlayPanel.Item("🔀", "Shuffle ${pl.name}", "Random order") {
+                SpotifyPlay.playShuffled(ctx, "spotify:playlist:${pl.id}", topPkg)
             })
             var playingIndex = 0
             pl.songs.forEachIndexed { i, s ->
@@ -269,12 +294,27 @@ internal object TvMenus {
         }
     }
 
-    /** Recent apps (from the accessibility helper's record): OK opens one, Clear all closes them. */
+    /**
+     * Recent apps (from the accessibility helper's record): OK opens an app, ◀/▶ closes just that one, Clear all
+     * closes them all. Opening uses the launcher's own start, which leaves the other apps running.
+     */
     fun showRecents(ctx: Context, panel: OverlayPanel, back: (() -> Unit)? = null) {
+        val self = { showRecents(ctx, panel, back) }
         val recent = try { RecentApps.entries(ctx).map { it.first } } catch (_: Exception) { emptyList() }
         val items = recent.take(7).map { pkg ->
             val label = WatchListen.appLabel(ctx, pkg)
-            OverlayPanel.Item(label.take(2).uppercase(), label) { TvSystem.launchApp(ctx, pkg) }
+            OverlayPanel.Item(
+                label.take(2).uppercase(), label, "OK open · ◀ ▶ close",
+                onAdjust = { _ ->
+                    TvSystem.closeApps(ctx, listOf(pkg))
+                    RecentApps.remove(ctx, pkg)
+                    Toast.makeText(ctx, "$label closed", Toast.LENGTH_SHORT).show()
+                    // Redraw without this app, after the current key press is handled
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { self() }
+                    null
+                },
+                onClick = { TvSystem.launchApp(ctx, pkg) }
+            )
         }.toMutableList()
         if (items.isEmpty()) {
             items.add(OverlayPanel.Item("–", "No recent apps"))

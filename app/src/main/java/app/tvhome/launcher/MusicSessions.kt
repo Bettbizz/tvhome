@@ -42,6 +42,26 @@ internal object MusicSessions {
         c.transportControls.playFromSearch(query, Bundle())
         return true
     }
+
+    /** Shuffle on/off on the music session. Works in the background (no Spotify window). Returns false if unreachable. */
+    fun setShuffle(ctx: Context, on: Boolean, pkg: String = "com.spotify.tv.android"): Boolean {
+        val c = controller(ctx, pkg) ?: return false
+        c.transportControls.setShuffleMode(
+            if (on) android.media.session.PlaybackState.SHUFFLE_MODE_ALL
+            else android.media.session.PlaybackState.SHUFFLE_MODE_NONE
+        )
+        return true
+    }
+
+    fun isShuffling(ctx: Context, pkg: String = "com.spotify.tv.android"): Boolean =
+        controller(ctx, pkg)?.shuffleMode == android.media.session.PlaybackState.SHUFFLE_MODE_ALL
+
+    /** Repeat: 0 none, 1 one track, 2 whole list. Background. */
+    fun setRepeat(ctx: Context, mode: Int, pkg: String = "com.spotify.tv.android"): Boolean {
+        val c = controller(ctx, pkg) ?: return false
+        c.transportControls.setRepeatMode(mode)
+        return true
+    }
 }
 
 /**
@@ -49,6 +69,18 @@ internal object MusicSessions {
  * front is brought back once the song has changed (task found with "am stack list", moved with moveTaskToFront).
  */
 internal object SpotifyPlay {
+    /**
+     * Play a playlist with shuffle on. Spotify keeps shuffle across tracks, so once it is playing the whole list
+     * shuffles and plays on its own; set it before and again after the playlist opens (Spotify resets it on load).
+     */
+    fun playShuffled(ctx: Context, uri: String, returnPkg: String?) {
+        val app = ctx.applicationContext
+        MusicSessions.setShuffle(app, true)
+        play(ctx, uri, returnPkg)
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        for (d in listOf(3000L, 6000L, 9000L)) main.postDelayed({ MusicSessions.setShuffle(app, true) }, d)
+    }
+
     fun play(ctx: Context, uri: String, returnPkg: String?) {
         val app = ctx.applicationContext
         val before = MusicWatcher.latest?.title
@@ -102,6 +134,8 @@ class MusicCmdReceiver : BroadcastReceiver() {
         if (intent.hasExtra("dumpScreen")) InputSwitchService.dumpScreen()
         if (intent.hasExtra("home")) InputSwitchService.goHome()
         if (intent.hasExtra("crowd")) InputSwitchService.checkCrowd()
+        if (intent.hasExtra("shuffleOn")) Log.i("TvMusic", "setShuffle(true) -> ${MusicSessions.setShuffle(ctx, true)} now=${MusicSessions.isShuffling(ctx)}")
+        intent.getStringExtra("shufflePlay")?.let { SpotifyPlay.playShuffled(ctx, it, intent.getStringExtra("back")) }
         // Select an entry in PlayFy / YouCine as the home screen would: --es tap "<package>|<title>"
         intent.getStringExtra("tap")?.split("|", limit = 2)?.takeIf { it.size == 2 }?.let { Tapper.play(ctx, it[0], it[1]) }
         intent.getStringExtra("playlist")?.let { id ->

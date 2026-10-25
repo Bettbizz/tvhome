@@ -36,6 +36,16 @@ internal object RecentApps {
         }
     }
 
+    /** Drop one app from the list (after closing it). */
+    fun remove(ctx: Context, pkg: String) {
+        try {
+            val list = entries(ctx).filter { it.first != pkg }
+            val text = list.joinToString("|") { "${it.first}:${it.second}" }
+            ctx.getSharedPreferences("tvhome", Context.MODE_PRIVATE).edit().putString(KEY, text).apply()
+        } catch (_: Exception) {
+        }
+    }
+
     fun clear(ctx: Context) {
         try {
             ctx.getSharedPreferences("tvhome", Context.MODE_PRIVATE).edit().remove(KEY).apply()
