@@ -47,6 +47,16 @@ internal object TvSystem {
         return null
     }
 
+    /**
+     * The TV player sets persist.sys.isTV=true while an input is on screen, and while it is true the framework's
+     * "Home" is the TV player on the last input (ActivityTaskManagerService.getHomeIntent) - also at boot.
+     * The stock Zeasn launcher cleared it; this launcher does the same whenever it is shown and at boot.
+     */
+    fun clearBootToTv(ctx: Context) {
+        val app = ctx.applicationContext
+        worker.execute { shell(app, "su 1000 setprop persist.sys.isTV false") }
+    }
+
     /** Switches to a TV source id (9 = HDMI1, 10 = HDMI2, 3 = AV, 18 = DVB-T, 1 = DVB-C, 0 = ATV). */
     fun switchInput(ctx: Context, sourceId: Int, done: (Boolean) -> Unit) {
         val app = ctx.applicationContext

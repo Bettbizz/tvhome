@@ -702,6 +702,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        TvSystem.clearBootToTv(this)
         refreshResumeBox()
     }
 
