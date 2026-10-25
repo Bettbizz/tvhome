@@ -29,6 +29,7 @@ class InputSwitchService : AccessibilityService() {
         fun isRunning(): Boolean = instance != null
         fun dumpScreen() { instance?.dumpScreen() }
         fun goHome() { instance?.goHome() }
+        fun checkCrowd() { instance?.checkCrowd(true) }
         /** The activity in front, as last reported to the helper (e.g. YouCine's LivePlayActivity). */
         val currentScreen: String? get() = instance?.screen
 
@@ -213,13 +214,14 @@ class InputSwitchService : AccessibilityService() {
         999
     }
 
-    private fun checkCrowd() {
-        if (SystemClock.uptimeMillis() - lastCrowdNotice < 10 * 60_000L) return
+    fun checkCrowd(force: Boolean = false) {
+        if (!force && SystemClock.uptimeMillis() - lastCrowdNotice < 10 * 60_000L) return
         val apps = userApps()
         TvSystem.shellAsync(this, "ps -A -o NAME") { out ->
-            val running = out?.lines()?.map { it.trim().substringBefore(':') }?.filter { it in apps }?.toSet() ?: return@shellAsync
+            val running = out?.lines()?.map { it.trim().substringBefore(':') }?.filter { it in apps }?.toSet() ?: emptySet()
             val mem = memAvailableMb()
-            if (running.size > 3 || (running.size >= 2 && mem < 120)) {
+            android.util.Log.i("TvCrowd", "running=${running.size} ${running.joinToString(",")} mem=${mem}MB")
+            if (running.size > 3 || (running.size >= 2 && mem < 150)) {
                 mainHandler.post {
                     lastCrowdNotice = SystemClock.uptimeMillis()
                     showNotice("${running.size} apps open · the TV may slow down", "Hold Home to see them and close some")
