@@ -37,6 +37,13 @@ internal class OverlayPanel(private val activity: Activity, private val host: Fr
 
     private fun dp(v: Int): Int = activity.dpPx(v)
 
+    /** Row background: transparent, or a soft light pill with a thin white edge when focused. */
+    private fun rowBg(focused: Boolean): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = dp(14).toFloat()
+        setColor(if (focused) Color.parseColor("#33FFFFFF") else Color.TRANSPARENT)
+        setStroke(if (focused) dp(2) else 0, Color.parseColor("#CCFFFFFF"))
+    }
+
     fun show(k: String, title: String, items: List<Item>, selected: Int = 0) {
         hide()
         kind = k
