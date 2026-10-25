@@ -92,21 +92,7 @@ class InputSwitchService : AccessibilityService() {
             it.onHidden = { removeOverlay() }
             panel = it
         }
-        val recent = try { RecentApps.entries(this).map { it.first } } catch (_: Exception) { emptyList() }
-        val items = recent.take(7).map { pkg ->
-            val label = WatchListen.appLabel(this, pkg)
-            OverlayPanel.Item(label.take(2).uppercase(), label) { TvSystem.launchApp(this, pkg) }
-        }.toMutableList()
-        if (items.isEmpty()) {
-            items.add(OverlayPanel.Item("–", "No recent apps"))
-        } else {
-            items.add(OverlayPanel.Item("✕", "Clear all", "Close all ${recent.size} apps") {
-                TvSystem.closeApps(this, recent)
-                RecentApps.clear(this)
-                android.widget.Toast.makeText(this, "Recent apps cleared", android.widget.Toast.LENGTH_SHORT).show()
-            })
-        }
-        p.show("recents", "Recent apps", items)
+        TvMenus.showRecents(this, p)
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {

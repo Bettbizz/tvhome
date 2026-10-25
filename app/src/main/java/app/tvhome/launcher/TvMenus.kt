@@ -84,9 +84,36 @@ internal object TvMenus {
         val items = ArrayList<OverlayPanel.Item>()
         var outputIndex = -1
         var muteIndex = -1
+        var musicIndex = -1
+        // Sub-cards come back here with Back
+        val back = { showMenu(ctx, panel, topPkg, ui) }
 
         if (WatchListen.isActive(ctx)) {
             val video = WatchListen.videoPkg(ctx)
+            val music = WatchListen.musicPkg(ctx)
+            val musicLabel = WatchListen.appLabel(ctx, music)
+            // Control the music without leaving the video: Left/Right = previous/next, OK = pause/play
+            musicIndex = items.size
+            items.add(OverlayPanel.Item("♫", "$musicLabel music", "Reading…",
+                onAdjust = { delta ->
+                    TvSystem.mediaKey(ctx, if (delta < 0) "previous" else "next") {
+                        // Show the new track once the music app has switched
+                        Thread.sleep(1500)
+                        refreshMusicRow(ctx, panel, musicIndex, ui)
+                    }
+                    if (delta < 0) "⏮  Previous song…" else "⏭  Next song…"
+                },
+                onClick = {
+                    TvSystem.mediaKey(ctx, "play-pause") {
+                        Thread.sleep(700)
+                        refreshMusicRow(ctx, panel, musicIndex, ui)
+                    }
+                }))
+            if (topPkg != music) {
+                items.add(OverlayPanel.Item("♪", "Change music in $musicLabel", "Pick a playlist; come back with Menu > Watch, not Home") {
+                    music?.let { TvSystem.launchApp(ctx, it) }
+                })
+            }
             if (topPkg != video) {
                 items.add(OverlayPanel.Item("▶", "Watch ${WatchListen.appLabel(ctx, video)}", "Video muted, your music keeps playing") {
                     WatchListen.watchNow(ctx)
@@ -97,8 +124,8 @@ internal object TvMenus {
                 Toast.makeText(ctx, "Watch + Listen stopped", Toast.LENGTH_SHORT).show()
             })
         }
-        items.add(OverlayPanel.Item("◐", "Picture", "Mode, brightness, contrast…") { showPictureCard(ctx, panel, ui) })
-        items.add(OverlayPanel.Item("♪", "Sound", "Mode and equalizer") { showSoundCard(ctx, panel, ui) })
+        items.add(OverlayPanel.Item("◐", "Picture", "Mode, brightness, contrast…") { showPictureCard(ctx, panel, ui, back) })
+        items.add(OverlayPanel.Item("♪", "Sound", "Mode and equalizer") { showSoundCard(ctx, panel, ui, back) })
         outputIndex = items.size
         items.add(OverlayPanel.Item("🔊", "Sound output", "…") { toggleSoundOutput(ctx, ui) })
         if (topPkg != null) {
@@ -113,10 +140,13 @@ internal object TvMenus {
                 }
             })
         }
-        items.add(OverlayPanel.Item("☾", "Sleep timer", SleepTimer.describe()) { showSleepCard(ctx, panel) })
+        items.add(OverlayPanel.Item("☾", "Sleep timer", SleepTimer.describe()) { showSleepCard(ctx, panel, back) })
+        // Also reachable from music apps, where holding Home makes the firmware close the app
+        items.add(OverlayPanel.Item("❐", "Recent apps", "Switch apps or clear them all") { showRecents(ctx, panel, back) })
         items.add(OverlayPanel.Item("⚙", "All settings", "Network, apps, system") { openAllSettings(ctx) })
 
         panel.show("menu", "Menu", items)
+        if (musicIndex >= 0) refreshMusicRow(ctx, panel, musicIndex, ui)
 
         TvSystem.soundOnHomeTheatre(ctx) { ht ->
             ui {
@@ -134,6 +164,40 @@ internal object TvMenus {
                 }
             }
         }
+    }
+
+    private fun refreshMusicRow(ctx: Context, panel: OverlayPanel, index: Int, ui: (() -> Unit) -> Unit) {
+        TvSystem.nowPlaying(ctx) { np ->
+            ui {
+                if (!panel.isShowingKind("menu")) return@ui
+                val song = listOfNotNull(np?.title, np?.artist).joinToString(" · ")
+                panel.setDetail(index, when {
+                    np == null -> "Nothing playing. Press OK to play"
+                    song.isEmpty() -> if (np.playing) "◀ ▶ previous / next · OK pause" else "Paused. Press OK to play"
+                    np.playing -> "▶ $song   ◀ ▶ skip"
+                    else -> "❚❚ $song   OK to play"
+                })
+            }
+        }
+    }
+
+    /** Recent apps (from the accessibility helper's record): OK opens one, Clear all closes them. */
+    fun showRecents(ctx: Context, panel: OverlayPanel, back: (() -> Unit)? = null) {
+        val recent = try { RecentApps.entries(ctx).map { it.first } } catch (_: Exception) { emptyList() }
+        val items = recent.take(7).map { pkg ->
+            val label = WatchListen.appLabel(ctx, pkg)
+            OverlayPanel.Item(label.take(2).uppercase(), label) { TvSystem.launchApp(ctx, pkg) }
+        }.toMutableList()
+        if (items.isEmpty()) {
+            items.add(OverlayPanel.Item("–", "No recent apps"))
+        } else {
+            items.add(OverlayPanel.Item("✕", "Clear all", "Close all ${recent.size} apps") {
+                TvSystem.closeApps(ctx, recent)
+                RecentApps.clear(ctx)
+                Toast.makeText(ctx, "Recent apps cleared", Toast.LENGTH_SHORT).show()
+            })
+        }
+        panel.show("recents", "Recent apps", items, back = back)
     }
 
     // ---------- Picture and sound cards (values read and set through TvCtl) ----------
@@ -164,7 +228,7 @@ internal object TvMenus {
     /** Pick-one rows: the current one is marked and highlighted once the TV answers. */
     private fun showModeCard(
         ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, kind: String, title: String,
-        modes: List<String>, stateKey: String, command: String, extra: List<OverlayPanel.Item>
+        modes: List<String>, stateKey: String, command: String, extra: List<OverlayPanel.Item>, back: () -> Unit
     ) {
         val items = modes.mapIndexed { i, name ->
             OverlayPanel.Item(name.take(2).uppercase(), name, if (i == 0) "Reading…" else null) {
@@ -176,7 +240,7 @@ internal object TvMenus {
                 }
             }
         } + extra
-        panel.show(kind, title, items)
+        panel.show(kind, title, items, back = back)
         withTvState(ctx, panel, kind, ui) { state ->
             panel.setDetail(0, null)
             val current = state[stateKey]?.toIntOrNull() ?: return@withTvState
@@ -187,25 +251,38 @@ internal object TvMenus {
         }
     }
 
-    fun showPictureCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit) {
+    fun showPictureCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, back: () -> Unit) {
+        val self = { showPictureCard(ctx, panel, ui, back) }
         showModeCard(
             ctx, panel, ui, "picture", "Picture mode", pictureModes, "picture", "picture",
-            listOf(OverlayPanel.Item("⚙", "Adjust picture", "Brightness, contrast, colour…") { showPictureSettingsCard(ctx, panel, ui) })
+            listOf(OverlayPanel.Item("⚙", "Adjust picture", "Brightness, contrast, colour…") { showPictureSettingsCard(ctx, panel, ui, self) }),
+            back
         )
     }
 
-    fun showSoundCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit) {
+    fun showSoundCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, back: () -> Unit) {
+        val self = { showSoundCard(ctx, panel, ui, back) }
+        val eqIndex = soundModes.size
         showModeCard(
             ctx, panel, ui, "sound", "Sound mode", soundModes, "sound", "sound",
-            listOf(OverlayPanel.Item("≋", "Equalizer", "Your own sound (User mode)") { showEqualizerCard(ctx, panel, ui) })
+            listOf(OverlayPanel.Item("≋", "Equalizer", "Your own sound (User mode)") { showEqualizerCard(ctx, panel, ui, self) }),
+            back
         )
+        // The TV's sound modes and equalizer shape the TV speakers only; ARC sends the sound out before them
+        TvSystem.soundOnHomeTheatre(ctx) { ht ->
+            ui {
+                if (ht == true && panel.isShowingKind("sound")) {
+                    panel.setDetail(eqIndex, "Sound is on the home theatre: these affect the TV speakers only")
+                }
+            }
+        }
     }
 
     /** Rows adjusted with Left / Right in steps of 5 (0-100); each change is sent at once. */
     private fun showSliderCard(
         ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, kind: String, title: String,
         labels: List<String>, read: (Map<String, String>) -> List<Int>?, send: (Int, Int) -> Unit,
-        extra: (IntArray) -> List<OverlayPanel.Item>
+        extra: (IntArray) -> List<OverlayPanel.Item>, back: () -> Unit
     ) {
         val values = IntArray(labels.size) { -1 }
         val items = labels.mapIndexed { i, label ->
@@ -219,7 +296,7 @@ internal object TvMenus {
                 }
             })
         } + extra(values)
-        panel.show(kind, title, items)
+        panel.show(kind, title, items, back = back)
         withTvState(ctx, panel, kind, ui) { state ->
             val v = read(state) ?: return@withTvState
             v.forEachIndexed { i, x ->
@@ -231,16 +308,17 @@ internal object TvMenus {
         }
     }
 
-    fun showPictureSettingsCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit) {
+    fun showPictureSettingsCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, back: () -> Unit) {
         showSliderCard(
             ctx, panel, ui, "picture_settings", "Adjust picture", pictureLabels,
             read = { s -> TvCtl.pictureSettings.map { s[it]?.toIntOrNull() ?: return@showSliderCard null } },
             send = { i, v -> TvSystem.tvCtl(ctx, "pic", TvCtl.pictureSettings[i], v.toString()) },
-            extra = { listOf(OverlayPanel.Item("☰", "More TV picture & sound options", "The TV's own menu") { openTvMenu(ctx) }) }
+            extra = { listOf(OverlayPanel.Item("☰", "More TV picture & sound options", "The TV's own menu") { openTvMenu(ctx) }) },
+            back = back
         )
     }
 
-    fun showEqualizerCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit) {
+    fun showEqualizerCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, back: () -> Unit) {
         // Every sound mode has its own curve and only the User mode's can be edited, so switch to User first
         // (queued before the "get" below), then show and edit the User curve
         TvSystem.tvCtl(ctx, "sound", USER_SOUND_MODE.toString())
@@ -254,13 +332,14 @@ internal object TvMenus {
                         values[b] = 50
                         TvSystem.tvCtl(ctx, "eq", b.toString(), "50")
                     }
-                    showEqualizerCard(ctx, panel, ui)
+                    showEqualizerCard(ctx, panel, ui, back)
                 })
-            }
+            },
+            back = back
         )
     }
 
-    fun showSleepCard(ctx: Context, panel: OverlayPanel) {
+    fun showSleepCard(ctx: Context, panel: OverlayPanel, back: () -> Unit) {
         val choices = listOf(0, 15, 30, 45, 60, 90, 120)
         val items = choices.map { m ->
             OverlayPanel.Item(if (m == 0) "✕" else m.toString(), if (m == 0) "Off" else "$m minutes") {
@@ -268,7 +347,7 @@ internal object TvMenus {
                 Toast.makeText(ctx, if (m == 0) "Sleep timer off" else "The TV will sleep in $m minutes", Toast.LENGTH_SHORT).show()
             }
         }
-        panel.show("sleep", "Sleep timer", items)
+        panel.show("sleep", "Sleep timer", items, back = back)
         SleepTimer.minutesLeft()?.let { left ->
             val i = choices.indexOfFirst { it >= left }.takeIf { it > 0 } ?: 0
             panel.setDetail(i, "● $left min left")

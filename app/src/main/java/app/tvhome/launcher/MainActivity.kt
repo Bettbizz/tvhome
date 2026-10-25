@@ -860,7 +860,7 @@ class MainActivity : Activity() {
             OverlayPanel.Item(app.label.take(2).uppercase(), app.label, "Muted until you stop Watch + Listen") {
                 WatchListen.start(this, music, app.component.packageName)
             }
-        })
+        }, back = { showWatchListen() })
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

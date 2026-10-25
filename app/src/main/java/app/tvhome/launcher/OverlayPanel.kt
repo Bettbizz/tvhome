@@ -14,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 /**
@@ -39,6 +40,7 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
     private class Row(val view: LinearLayout, val icon: TextView, val title: TextView, val detail: TextView, val item: Item)
 
     private var card: LinearLayout? = null
+    private var scroll: ScrollView? = null
     private var rows: List<Row> = emptyList()
     private var selected = 0
     private var kind: String? = null
@@ -70,10 +72,18 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
         }
     }
 
-    fun show(k: String, title: String, items: List<Item>, selectedIndex: Int = 0) {
+    private var back: (() -> Unit)? = null
+
+    /**
+     * back: for a sub-card, how to reopen its parent. It adds a "Back" row at the end, and the remote's Back key
+     * then goes up one card instead of closing everything.
+     */
+    fun show(k: String, title: String, items: List<Item>, selectedIndex: Int = 0, back: (() -> Unit)? = null) {
         // Replacing one card with another (Menu -> Sound -> Equalizer) keeps the overlay and the saved focus
         hide(false)
         kind = k
+        this.back = back
+        val allItems = if (back == null) items else items + Item("←", "Back") { back() }
         if (previousFocus == null) previousFocus = host.findFocus()
 
         val c = LinearLayout(ctx).apply {
@@ -98,8 +108,19 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
             setPadding(dp(14), 0, dp(14), dp(10))
         })
 
+        // Rows scroll inside the card when there are more than fit below the navigation bar
+        val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val sv = ScrollView(ctx).apply {
+            isVerticalScrollBarEnabled = false
+            isFocusable = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(list)
+        }
+        c.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        scroll = sv
+
         val newRows = ArrayList<Row>()
-        for (item in items) {
+        for (item in allItems) {
             val iconView = TextView(ctx).apply {
                 text = item.icon
                 setTextColor(Color.WHITE)
@@ -137,7 +158,7 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
                     leftMargin = dp(12)
                 })
             }
-            c.addView(rowView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            list.addView(rowView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(2)
             })
             newRows.add(Row(rowView, iconView, titleView, detailView, item))
@@ -147,6 +168,7 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
         host.addView(c, FrameLayout.LayoutParams(dp(340), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.TOP).apply {
             leftMargin = dp(32)
             topMargin = dp(96)
+            bottomMargin = dp(32)
         })
         card = c
         // The home screen keeps its own focus out of the way while the card is open
@@ -160,6 +182,13 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
         if (rows.isEmpty()) return
         selected = ((index % rows.size) + rows.size) % rows.size
         rows.forEachIndexed { i, r -> paint(r, i == selected) }
+        // Keep the highlighted row in view when the list scrolls
+        val sv = scroll ?: return
+        val row = rows[selected].view
+        sv.post {
+            if (row.top < sv.scrollY) sv.smoothScrollTo(0, row.top)
+            else if (row.bottom > sv.scrollY + sv.height) sv.smoothScrollTo(0, row.bottom - sv.height)
+        }
     }
 
     /** Update the small grey line under an item while the card is open (for values read in the background). */
@@ -179,11 +208,15 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
         kind = null
         rows = emptyList()
         host.removeView(c)
-        if (notify) {
-            previousFocus?.requestFocus()
-            previousFocus = null
-            onHidden?.invoke()
-        }
+        if (notify) notifyHidden()
+    }
+
+    /** The card is gone for good: give focus back to the screen and let the overlay window go. */
+    private fun notifyHidden() {
+        back = null
+        previousFocus?.requestFocus()
+        previousFocus = null
+        onHidden?.invoke()
     }
 
     private var repeatKey = 0
@@ -228,7 +261,16 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
         val down = event.action == KeyEvent.ACTION_DOWN
         when (event.keyCode) {
             KeyEvent.KEYCODE_BACK -> {
-                if (!down) hide()
+                if (!down) {
+                    val parent = back
+                    if (parent != null) {
+                        hide(false)
+                        parent()
+                        if (card == null) notifyHidden()
+                    } else {
+                        hide()
+                    }
+                }
             }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
@@ -255,11 +297,7 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
                         // The action may open another card in its place; only close the overlay if it did not
                         hide(false)
                         item?.onClick?.invoke()
-                        if (card == null) {
-                            previousFocus?.requestFocus()
-                            previousFocus = null
-                            onHidden?.invoke()
-                        }
+                        if (card == null) notifyHidden()
                     }
                 }
             }

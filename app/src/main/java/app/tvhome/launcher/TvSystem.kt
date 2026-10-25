@@ -133,6 +133,47 @@ internal object TvSystem {
         worker.execute { shell(app, list.joinToString("; ") { "am force-stop $it" }) }
     }
 
+    // ---------- Background music (Watch + Listen) ----------
+    // The music app is Android's "media button session" while it plays (video apps here don't register one), so
+    // media keys reach it while another app is on screen. Its track comes from dumpsys media_session.
+
+    class NowPlaying(val pkg: String, val title: String?, val artist: String?, val playing: Boolean)
+
+    /** What the media button session is playing; null when none. Result on the worker thread. */
+    fun nowPlaying(ctx: Context, done: (NowPlaying?) -> Unit) {
+        val app = ctx.applicationContext
+        worker.execute {
+            val out = shell(app, "dumpsys media_session") ?: return@execute done(null)
+            val lines = out.lines()
+            val pkg = Regex("""Media button session is ([\w.]+)/""").find(out)?.groupValues?.get(1) ?: return@execute done(null)
+            val start = lines.indexOfFirst { it.trim() == "package=$pkg" }
+            var state = 0
+            var title: String? = null
+            var artist: String? = null
+            if (start >= 0) {
+                for (l in lines.drop(start + 1).take(60)) {
+                    if (l.trim().startsWith("package=")) break
+                    Regex("""state=PlaybackState \{state=(\d+)""").find(l)?.let { state = it.groupValues[1].toInt() }
+                    Regex("""description=(.*)""").find(l)?.let {
+                        val parts = it.groupValues[1].split(", ")
+                        title = parts.getOrNull(0)?.takeIf { s -> s.isNotBlank() && s != "null" }
+                        artist = parts.getOrNull(1)?.takeIf { s -> s.isNotBlank() && s != "null" }
+                    }
+                }
+            }
+            done(NowPlaying(pkg, title, artist, state == 3))
+        }
+    }
+
+    /** play-pause, next or previous for the media button session. */
+    fun mediaKey(ctx: Context, key: String, done: () -> Unit = {}) {
+        val app = ctx.applicationContext
+        worker.execute {
+            shell(app, "cmd media_session dispatch $key")
+            done()
+        }
+    }
+
     /** Put the TV to sleep like the Power button (only if the screen is on, so it never wakes it instead). */
     fun goToSleep(ctx: Context) {
         val app = ctx.applicationContext
