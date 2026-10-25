@@ -72,6 +72,17 @@
             </intent-filter>
         </service>
 
+        <!-- Now-playing screensaver (set as the active dream via adb) -->
+        <service
+            android:name=".NowPlayingDream"
+            android:exported="true"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
+
         <!-- adb test hook for music commands; only the shell (DUMP) can send it -->
         <receiver
             android:name=".MusicCmdReceiver"

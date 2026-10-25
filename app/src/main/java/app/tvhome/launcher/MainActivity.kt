@@ -313,6 +313,9 @@ class MainActivity : Activity() {
     private val topPicksAdapter by lazy { TileAdapter(this, STYLE_CARD) }
     private val appsAdapter by lazy { TileAdapter(this, STYLE_CIRCLE) }
     private val inputsAdapter by lazy { TileAdapter(this, STYLE_CIRCLE) }
+    private val pinnedAdapter by lazy { TileAdapter(this, STYLE_CARD) }
+    private lateinit var pinnedRow: RecyclerView
+    private lateinit var pinnedLabel: TextView
     private lateinit var matchesPill: TextView
     private var apps: List<AppItem> = emptyList()
     private var trendingMovies: List<TmdbItem> = emptyList()
@@ -636,6 +639,8 @@ class MainActivity : Activity() {
         contentContainer.addView(heroRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // --- 3. CONTENT ROWS ---
+        pinnedLabel = sectionLabel("Pinned")
+        pinnedRow = makeRow(pinnedAdapter)
         topPicksRow = makeRow(topPicksAdapter)
         favoritesRow = makeRow(favoritesAdapter)
         appsRow = makeRow(appsAdapter)
@@ -649,6 +654,9 @@ class MainActivity : Activity() {
             setPadding(sidePad(), dpPx(8), sidePad(), 0)
         }
 
+        // Pinned channels/matches (hidden until you pin something)
+        contentContainer.addView(pinnedLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpPx(28) })
+        contentContainer.addView(pinnedRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(146)))
         contentContainer.addView(
             sectionLabel("Trending Movies & TV"),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -707,6 +715,7 @@ class MainActivity : Activity() {
         MusicWatcher.refreshSoon(300)
         AppCatalog.addListener(catalogListener)
         refreshMatches()
+        refreshPins()
         TvSystem.warmUpTvCtl(this)
         if (trendingMovies.isEmpty()) fetchTmdbTrending()
     }
@@ -840,7 +849,7 @@ class MainActivity : Activity() {
                     }
                     9 -> Backup.restore(this) { ok ->
                         runOnUiThread {
-                            if (ok) { Toast.makeText(this, "Settings restored", Toast.LENGTH_SHORT).show(); loadApps(false); refreshMatches() }
+                            if (ok) { Toast.makeText(this, "Settings restored", Toast.LENGTH_SHORT).show(); loadApps(false); refreshMatches(); refreshPins() }
                             else Toast.makeText(this, "No backup found (Download/bizzfy-settings.json)", Toast.LENGTH_LONG).show()
                         }
                     }
@@ -1136,14 +1145,41 @@ class MainActivity : Activity() {
         matchesPill.visibility = View.VISIBLE
     }
 
-    /** PlayFy's matches in a card: OK opens one in PlayFy; Refresh reads PlayFy's list again. */
+    /** Pinned channels/matches row (hidden until you pin something). OK opens; ◀/▶ unpins. */
+    private fun refreshPins() {
+        if (!::pinnedRow.isInitialized) return
+        val pins = Pins.list(this)
+        pinnedLabel.visibility = if (pins.isEmpty()) View.GONE else View.VISIBLE
+        pinnedRow.visibility = if (pins.isEmpty()) View.GONE else View.VISIBLE
+        pinnedAdapter.tiles = pins.map { pin ->
+            val teams = pin.title.split(Regex("""\s(?:vs\.?|v|x)\s""", RegexOption.IGNORE_CASE), limit = 2)
+            val glyph = if (teams.size == 2) "${teams[0].trim()}\nvs\n${teams[1].trim()}" else pin.title
+            Tile(pin.title, null, null, glyph, onClick = {
+                recordMedia(pin.pkg)
+                Tapper.play(this, pin.pkg, pin.title)
+            }, onLongClick = {
+                Pins.toggle(this, pin.pkg, pin.title); refreshPins()
+                Toast.makeText(this, "Unpinned", Toast.LENGTH_SHORT).show()
+            })
+        }
+        pinnedAdapter.notifyDataSetChanged()
+    }
+
+    /** PlayFy's matches in a card: OK opens one in PlayFy; ◀/▶ pins it to the home screen; Refresh re-reads PlayFy. */
     private fun showMatches() {
         val items = AppCatalog.entries(this, AppCatalog.PLAYFY).map { m ->
             val live = m.detail?.startsWith("LIVE") == true
-            OverlayPanel.Item(if (live) "●" else "◷", m.title, m.detail) {
-                recordMedia(AppCatalog.PLAYFY)
-                Tapper.play(this, AppCatalog.PLAYFY, m.title)
-            }
+            OverlayPanel.Item(if (live) "●" else "◷", m.title,
+                (m.detail ?: "") + (if (Pins.isPinned(this, AppCatalog.PLAYFY, m.title)) " · pinned" else " · ◀▶ pin"),
+                onAdjust = { _ ->
+                    val now = Pins.toggle(this, AppCatalog.PLAYFY, m.title); refreshPins()
+                    Toast.makeText(this, if (now) "Pinned to home" else "Unpinned", Toast.LENGTH_SHORT).show()
+                    if (now) "Pinned · ◀▶ unpin" else "◀▶ pin"
+                },
+                onClick = {
+                    recordMedia(AppCatalog.PLAYFY)
+                    Tapper.play(this, AppCatalog.PLAYFY, m.title)
+                })
         } + OverlayPanel.Item("↻", "Refresh from PlayFy", "Opens PlayFy for a few seconds") {
             Tapper.refresh(this, AppCatalog.PLAYFY)
         }
@@ -1166,10 +1202,17 @@ class MainActivity : Activity() {
         }
         val channels = AppCatalog.entries(this, pkg)
         val items = channels.mapIndexed { i, c ->
-            OverlayPanel.Item("${c.num ?: (i + 1)}", c.title, c.detail) {
-                recordMedia(pkg)
-                Tapper.play(this, pkg, c.title)
-            }
+            OverlayPanel.Item("${c.num ?: (i + 1)}", c.title,
+                c.detail ?: (if (Pins.isPinned(this, pkg, c.title)) "pinned" else "◀▶ pin"),
+                onAdjust = { _ ->
+                    val now = Pins.toggle(this, pkg, c.title); refreshPins()
+                    Toast.makeText(this, if (now) "Pinned to home" else "Unpinned", Toast.LENGTH_SHORT).show()
+                    if (now) "Pinned · ◀▶ unpin" else "◀▶ pin"
+                },
+                onClick = {
+                    recordMedia(pkg)
+                    Tapper.play(this, pkg, c.title)
+                })
         }.toMutableList()
         if (items.isEmpty()) {
             items.add(OverlayPanel.Item("i", "No channels yet", "Open YouCine's live channels once; they appear here"))
