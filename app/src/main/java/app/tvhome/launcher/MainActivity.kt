@@ -297,10 +297,9 @@ class MainActivity : Activity() {
     private lateinit var heroTitle: TextView
     private lateinit var heroDesc: TextView
     private lateinit var watchButton: TextView
-    private lateinit var resumeBox: LinearLayout
-    private lateinit var resumeIcon: ImageView
-    private lateinit var resumeTitle: TextView
-    private lateinit var resumeAppLabel: TextView
+    private class ResumeCard(val box: LinearLayout, val icon: ImageView, val title: TextView)
+    private lateinit var watchCard: ResumeCard
+    private lateinit var listenCard: ResumeCard
     private lateinit var appsRow: RecyclerView
     private lateinit var topPicksRow: RecyclerView
     private lateinit var inputsRow: RecyclerView
@@ -576,55 +575,13 @@ class MainActivity : Activity() {
             addView(watchButton, bp)
         }
 
-        // "Continue watching" card: app icon + app name, on the right of the hero text
-        resumeIcon = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        roundClip(resumeIcon, 0.22f)
-        resumeAppLabel = TextView(this).apply {
-            text = "CONTINUE WATCHING"
-            setTextColor(Color.parseColor("#7DD3FC"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        resumeTitle = TextView(this).apply {
-            text = ""
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.DEFAULT_BOLD
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        val resumeTexts = LinearLayout(this).apply {
+        // "Continue watching" and "Continue listening" cards: app icon + app name, on the right of the hero text
+        watchCard = makeResumeCard("CONTINUE WATCHING", "#3B82F6")
+        listenCard = makeResumeCard("CONTINUE LISTENING", "#22C55E")
+        val resumeColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(resumeAppLabel)
-            addView(resumeTitle)
-        }
-
-        resumeBox = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpPx(14), dpPx(10), dpPx(14), dpPx(10))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpPx(14).toFloat()
-                setColor(Color.parseColor("#CC1E2433"))
-                setStroke(dpPx(2), Color.parseColor("#3B82F6"))
-            }
-            visibility = View.GONE
-            addView(resumeIcon, LinearLayout.LayoutParams(dpPx(44), dpPx(44)))
-            val tp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            tp.leftMargin = dpPx(12)
-            addView(resumeTexts, tp)
-            layoutParams = LinearLayout.LayoutParams(dpPx(250), dpPx(72))
-
-            isFocusable = true
-            isClickable = true
-            setOnFocusChangeListener { v, hasFocus ->
-                val bg = v.background as? GradientDrawable
-                bg?.setStroke(
-                    dpPx(if (hasFocus) 3 else 2),
-                    Color.parseColor(if (hasFocus) "#FFFFFF" else "#3B82F6")
-                )
-            }
+            addView(watchCard.box, LinearLayout.LayoutParams(dpPx(250), dpPx(72)))
+            addView(listenCard.box, LinearLayout.LayoutParams(dpPx(250), dpPx(72)).apply { topMargin = dpPx(12) })
         }
 
         val heroRow = LinearLayout(this).apply {
@@ -634,7 +591,7 @@ class MainActivity : Activity() {
             setPadding(sidePad(), 0, sidePad(), 0)
             addView(heroTextLayout, LinearLayout.LayoutParams(dpPx(640), ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 0, 1f))
-            addView(resumeBox)
+            addView(resumeColumn)
         }
         contentContainer.addView(heroRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -784,7 +741,7 @@ class MainActivity : Activity() {
         val items = arrayOf(
             "Choose the Movies app",
             "Choose the Live app",
-            "Clear Continue Watching",
+            "Clear Continue Watching & Listening",
             "Clear Favorites",
             "Accounts & sign-in",
             "TV settings",
@@ -797,9 +754,13 @@ class MainActivity : Activity() {
                     0 -> pickTarget("movies", "Choose the app for Movies")
                     1 -> pickTarget("live", "Choose the app for Live")
                     2 -> {
-                        prefs().edit().remove("last_media_pkg").remove("last_media_time").apply()
+                        prefs().edit()
+                            .remove("last_media_pkg").remove("last_media_time")
+                            .remove("last_music_pkg").remove("last_music_time")
+                            .putLong("resume_cleared_at", System.currentTimeMillis())
+                            .apply()
                         refreshResumeBox()
-                        Toast.makeText(this, "Continue Watching cleared", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Continue Watching & Listening cleared", Toast.LENGTH_SHORT).show()
                     }
                     3 -> {
                         prefs().edit().remove("favs").apply()
@@ -921,7 +882,7 @@ class MainActivity : Activity() {
     }
 
     private fun heroPaused(): Boolean =
-        userInteracted && (watchButton.hasFocus() || resumeBox.hasFocus() || topPicksRow.hasFocus())
+        userInteracted && (watchButton.hasFocus() || watchCard.box.hasFocus() || listenCard.box.hasFocus() || topPicksRow.hasFocus())
 
     private fun initHeroCycler() {
         heroRunnable = object : Runnable {
@@ -1113,7 +1074,75 @@ class MainActivity : Activity() {
             .show()
     }
 
-    // ---------- Continue watching ----------
+    // ---------- Continue watching / listening ----------
+
+    private fun makeResumeCard(kicker: String, accent: String): ResumeCard {
+        val icon = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        roundClip(icon, 0.22f)
+        val kickerView = TextView(this).apply {
+            text = kicker
+            setTextColor(Color.parseColor(if (accent == "#3B82F6") "#7DD3FC" else "#86EFAC"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val title = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(kickerView)
+            addView(title)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpPx(14), dpPx(10), dpPx(14), dpPx(10))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpPx(14).toFloat()
+                setColor(Color.parseColor("#CC1E2433"))
+                setStroke(dpPx(2), Color.parseColor(accent))
+            }
+            visibility = View.GONE
+            addView(icon, LinearLayout.LayoutParams(dpPx(44), dpPx(44)))
+            addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = dpPx(12)
+            })
+            isFocusable = true
+            isClickable = true
+            setOnFocusChangeListener { v, hasFocus ->
+                (v.background as? GradientDrawable)?.setStroke(
+                    dpPx(if (hasFocus) 3 else 2),
+                    Color.parseColor(if (hasFocus) "#FFFFFF" else accent)
+                )
+            }
+        }
+        return ResumeCard(box, icon, title)
+    }
+
+    // Music apps for "Continue listening" (besides any app Android lists in its audio category)
+    private val knownMusicPackages = setOf(
+        "com.spotify.tv.android",
+        "com.spotify.music",
+        "com.google.android.youtube.tvmusic",
+        "tunein.player",
+        "com.soundcloud.android",
+        "deezer.android.tv",
+        "com.audiomack"
+    )
+
+    private fun isMusicApp(pkg: String): Boolean {
+        if (pkg in knownMusicPackages) return true
+        return try {
+            packageManager.getApplicationInfo(pkg, 0).category == android.content.pm.ApplicationInfo.CATEGORY_AUDIO
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     private fun mediaPackages(): Set<String> {
         val s = HashSet<String>(defaultMediaPackages)
@@ -1123,79 +1152,81 @@ class MainActivity : Activity() {
         return s
     }
 
-    /** Remember the last media app opened from this launcher. */
+    /** Remember the last video app and the last music app opened from this launcher. */
     private fun recordMedia(pkg: String) {
-        if (pkg in mediaPackages()) {
-            prefs().edit()
-                .putString("last_media_pkg", pkg)
-                .putLong("last_media_time", System.currentTimeMillis())
-                .apply()
-        }
+        val key = if (isMusicApp(pkg)) "last_music" else if (pkg in mediaPackages()) "last_media" else return
+        prefs().edit()
+            .putString("${key}_pkg", pkg)
+            .putLong("${key}_time", System.currentTimeMillis())
+            .apply()
     }
 
     /**
-     * Optional, more accurate source: Android's usage log (also sees apps opened some other way).
-     * It only works after you allow it once with adb (see the instructions); otherwise it returns nothing.
+     * Android's usage log (also sees apps opened some other way): the last video app and the last music app
+     * brought to the front in the past 12 hours. Needs the usage permission granted once with adb.
      */
     @Suppress("DEPRECATION")
-    private fun lastForegroundMedia(media: Set<String>): Pair<String, Long>? {
+    private fun lastForegroundMedia(media: Set<String>): Pair<Pair<String, Long>?, Pair<String, Long>?> {
+        var watch: Pair<String, Long>? = null
+        var listen: Pair<String, Long>? = null
         try {
-            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return Pair(null, null)
             val end = System.currentTimeMillis()
-            val events = usm.queryEvents(end - 12L * 60L * 60L * 1000L, end) ?: return null
+            // Nothing from before "Clear Continue Watching & Listening"
+            val start = maxOf(end - 12L * 60L * 60L * 1000L, prefs().getLong("resume_cleared_at", 0L))
+            val events = usm.queryEvents(start, end) ?: return Pair(null, null)
             val e = UsageEvents.Event()
-            var pkg: String? = null
-            var time = 0L
+            val musicCache = HashMap<String, Boolean>()
             while (events.hasNextEvent()) {
                 events.getNextEvent(e)
-                if (e.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND && e.packageName in media) {
-                    pkg = e.packageName
-                    time = e.timeStamp
-                }
+                if (e.eventType != UsageEvents.Event.MOVE_TO_FOREGROUND) continue
+                val p = e.packageName ?: continue
+                if (musicCache.getOrPut(p) { isMusicApp(p) }) listen = Pair(p, e.timeStamp)
+                else if (p in media) watch = Pair(p, e.timeStamp)
             }
-            return if (pkg != null) Pair(pkg, time) else null
         } catch (_: Exception) {
-            return null
         }
+        return Pair(watch, listen)
     }
+
+    private fun launchIntentFor(pkg: String): Intent? =
+        packageManager.getLeanbackLaunchIntentForPackage(pkg) ?: packageManager.getLaunchIntentForPackage(pkg)
+
+    private fun newest(saved: Pair<String?, Long>, usage: Pair<String, Long>?): String? =
+        if (usage != null && usage.second > saved.second) usage.first else saved.first
 
     private fun refreshResumeBox() {
         try {
-            val media = mediaPackages()
-            var bestPkg: String? = prefs().getString("last_media_pkg", null)
-            var bestTime = prefs().getLong("last_media_time", 0L)
-            val usage = lastForegroundMedia(media)
-            if (usage != null && usage.second > bestTime) {
-                bestPkg = usage.first
-                bestTime = usage.second
-            }
-            val pkg = bestPkg
-            if (pkg == null || packageManager.getLaunchIntentForPackage(pkg) == null) {
-                resumeBox.visibility = View.GONE
-                return
-            }
-            val label = try {
-                packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
-            } catch (_: Exception) {
-                pkg
-            }
-            try {
-                resumeIcon.setImageDrawable(packageManager.getApplicationIcon(pkg))
-            } catch (_: Exception) {
-            }
-            resumeAppLabel.text = "CONTINUE WATCHING"
-            resumeTitle.text = label
-            resumeBox.setOnClickListener {
-                recordMedia(pkg)
-                try {
-                    val intent = packageManager.getLaunchIntentForPackage(pkg)
-                    if (intent != null) startActivity(intent)
-                } catch (_: Exception) {
-                }
-            }
-            resumeBox.visibility = View.VISIBLE
+            val (watchUsage, listenUsage) = lastForegroundMedia(mediaPackages())
+            // Older versions saved the last app under last_media_*; a music app there counts for listening
+            val savedMedia = prefs().getString("last_media_pkg", null)
+            val savedWatch = if (savedMedia != null && !isMusicApp(savedMedia)) savedMedia else null
+            val savedListen = prefs().getString("last_music_pkg", null) ?: savedMedia?.takeIf { isMusicApp(it) }
+            showResume(watchCard, newest(Pair(savedWatch, prefs().getLong("last_media_time", 0L)), watchUsage))
+            showResume(listenCard, newest(Pair(savedListen, prefs().getLong("last_music_time", 0L)), listenUsage))
         } catch (_: Exception) {
         }
+    }
+
+    private fun showResume(card: ResumeCard, pkg: String?) {
+        val intent = pkg?.let { launchIntentFor(it) }
+        if (pkg == null || intent == null) {
+            card.box.visibility = View.GONE
+            return
+        }
+        card.title.text = WatchListen.appLabel(this, pkg)
+        try {
+            card.icon.setImageDrawable(packageManager.getApplicationIcon(pkg))
+        } catch (_: Exception) {
+        }
+        card.box.setOnClickListener {
+            recordMedia(pkg)
+            try {
+                startActivity(intent)
+            } catch (_: Exception) {
+            }
+        }
+        card.box.visibility = View.VISIBLE
     }
 
     // ---------- TMDB ----------
