@@ -28,6 +28,7 @@ class InputSwitchService : AccessibilityService() {
 
         fun isRunning(): Boolean = instance != null
         fun dumpScreen() { instance?.dumpScreen() }
+        fun goHome() { instance?.goHome() }
         /** The activity in front, as last reported to the helper (e.g. YouCine's LivePlayActivity). */
         val currentScreen: String? get() = instance?.screen
 
@@ -188,6 +189,95 @@ class InputSwitchService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    // ---------- Soft warning when many apps are open ----------
+    // On this 1 GB TV every open app slows the others down (and the TV closes apps on its own when memory runs out).
+    // More than three apps open, or little memory left: a small note at the top right for a few seconds, at most
+    // once every 10 minutes.
+    private var lastCrowdNotice = 0L
+    private val crowdCheck = Runnable { checkCrowd() }
+
+    private fun userApps(): Set<String> {
+        val pm = packageManager
+        val skip = setOf(packageName, "com.hisilicon.tvui", "com.hikeen.tvsettings", "com.android.tv.settings")
+        return listOf(android.content.Intent.CATEGORY_LEANBACK_LAUNCHER, android.content.Intent.CATEGORY_LAUNCHER)
+            .flatMap { c ->
+                pm.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(c), 0)
+                    .map { it.activityInfo.packageName }
+            }.filter { it !in skip }.toSet()
+    }
+
+    private fun memAvailableMb(): Int = try {
+        java.io.File("/proc/meminfo").readLines().first { it.startsWith("MemAvailable") }
+            .filter { it.isDigit() }.toInt() / 1024
+    } catch (_: Exception) {
+        999
+    }
+
+    private fun checkCrowd() {
+        if (SystemClock.uptimeMillis() - lastCrowdNotice < 10 * 60_000L) return
+        val apps = userApps()
+        TvSystem.shellAsync(this, "ps -A -o NAME") { out ->
+            val running = out?.lines()?.map { it.trim().substringBefore(':') }?.filter { it in apps }?.toSet() ?: return@shellAsync
+            val mem = memAvailableMb()
+            if (running.size > 3 || (running.size >= 2 && mem < 120)) {
+                mainHandler.post {
+                    lastCrowdNotice = SystemClock.uptimeMillis()
+                    showNotice("${running.size} apps open · the TV may slow down", "Hold Home to see them and close some")
+                }
+            }
+        }
+    }
+
+    private var notice: android.view.View? = null
+
+    private fun showNotice(title: String, detail: String) {
+        notice?.let { try { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it) } catch (_: Exception) {} }
+        fun dp(v: Int) = dpPx(v)
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(android.graphics.Color.parseColor("#E6161B27"))
+                setStroke(dp(1), android.graphics.Color.parseColor("#66F59E0B"))
+            }
+            addView(android.widget.TextView(this@InputSwitchService).apply {
+                text = "⚠  $title"
+                setTextColor(android.graphics.Color.WHITE)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            })
+            addView(android.widget.TextView(this@InputSwitchService).apply {
+                text = detail
+                setTextColor(android.graphics.Color.parseColor("#B3FFFFFF"))
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
+            })
+        }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = android.view.Gravity.TOP or android.view.Gravity.END
+            x = dp(32)
+            y = dp(28)
+        }
+        try {
+            (getSystemService(WINDOW_SERVICE) as WindowManager).addView(box, lp)
+        } catch (_: Exception) {
+            return
+        }
+        notice = box
+        mainHandler.postDelayed({
+            if (notice === box) {
+                notice = null
+                try { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(box) } catch (_: Exception) {}
+            }
+        }, 7000)
+    }
+
     // Home: a short press goes on as a normal Home; held for 600 ms it opens our Recent apps card instead of the
     // TV's own recents screen (the firmware opens that from its Home handling, which runs after this filter).
     private var homeHeld = false
@@ -207,11 +297,34 @@ class InputSwitchService : AccessibilityService() {
                 mainHandler.removeCallbacks(homeLongPress)
                 if (!homeHeld) {
                     panel?.hide()
-                    performGlobalAction(GLOBAL_ACTION_HOME)
+                    goHome()
                 }
             }
         }
         return true
+    }
+
+    /**
+     * Home as an ordinary switch to the launcher. Android's own Home action also tells the app in front "Home was
+     * pressed", and some apps close themselves on that (YouCine finishes and exits a second later); brought up like
+     * any other app, the launcher leaves them running in the background. Android's Home is the fallback.
+     */
+    fun goHome() {
+        val top = topPackage()
+        if (top == null || top == packageName) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            return
+        }
+        try {
+            startActivity(
+                android.content.Intent(this, MainActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            return
+        }
+        mainHandler.postDelayed({ if (topPackage() != packageName) performGlobalAction(GLOBAL_ACTION_HOME) }, 1500)
     }
 
     private fun showRecents() {
@@ -333,6 +446,9 @@ class InputSwitchService : AccessibilityService() {
         event?.let { catalogEvent(it) }
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             event.packageName?.toString()?.let { RecentApps.record(this, it) }
+            // A different app in front: check how many apps are open (soft warning when the TV gets crowded)
+            mainHandler.removeCallbacks(crowdCheck)
+            mainHandler.postDelayed(crowdCheck, 3000)
             // A different app in front: show or hide the now-playing tile (once the window has settled)
             mainHandler.removeCallbacks(chipCheck)
             mainHandler.postDelayed(chipCheck, 400)
