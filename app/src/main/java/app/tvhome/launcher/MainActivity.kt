@@ -869,8 +869,8 @@ class MainActivity : Activity() {
 
     private fun showMenuPanel() {
         val items = listOf(
-            OverlayPanel.Item("◐", "Picture mode") { showTvHotkey(2000) },
-            OverlayPanel.Item("♪", "Sound mode") { showTvHotkey(2003) },
+            OverlayPanel.Item("◐", "Picture mode", "Standard, vivid, soft…") { showTvHotkey(2000) },
+            OverlayPanel.Item("♪", "Sound mode", "Standard, music, movie…") { showTvHotkey(2003) },
             OverlayPanel.Item("🔊", "Sound output", "…") { toggleSoundOutput() },
             OverlayPanel.Item("☾", "Sleep timer") { showTvHotkey(223) },
             OverlayPanel.Item("☰", "Picture & sound settings", "Brightness, contrast, balance…") { openTvMenu() },

@@ -54,7 +54,7 @@ internal class OverlayPanel(private val activity: Activity, private val host: Fr
             setPadding(dp(10), dp(16), dp(10), dp(12))
             background = GradientDrawable().apply {
                 cornerRadius = dp(22).toFloat()
-                setColor(Color.parseColor("#F0141824"))
+                setColor(Color.parseColor("#FF161B27"))
                 setStroke(dp(1), Color.parseColor("#26FFFFFF"))
             }
             elevation = dp(24).toFloat()
@@ -77,7 +77,8 @@ internal class OverlayPanel(private val activity: Activity, private val host: Fr
             val iconView = TextView(activity).apply {
                 text = item.icon
                 setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                // Letter icons (H1, AV) small; single symbols (◐, ♪) a bit larger
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (item.icon.length == 1) 15f else 11f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 maxLines = 1
@@ -180,6 +181,11 @@ internal class OverlayPanel(private val activity: Activity, private val host: Fr
         if (card == null) return false
         restartTimer()
         val down = event.action == KeyEvent.ACTION_DOWN
+        // The home screen can grab focus back right after it starts; the first key then just moves focus into the card
+        if (rows.none { it.hasFocus() } && event.keyCode != KeyEvent.KEYCODE_BACK) {
+            if (down) rows.firstOrNull()?.requestFocus()
+            return true
+        }
         when (event.keyCode) {
             KeyEvent.KEYCODE_BACK -> {
                 if (!down) hide()
