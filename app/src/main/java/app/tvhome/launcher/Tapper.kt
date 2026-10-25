@@ -18,6 +18,8 @@ internal object Tapper {
     private class Job(val pkg: String, val title: String?, val navSteps: List<String>, val until: Long) {
         var stepsTried = 0
         var scrolls = 0
+        var keys = 0
+        var rowDone = false
         var lastAction = 0L
     }
 
@@ -82,7 +84,8 @@ internal object Tapper {
         if (now - j.lastAction < 1200) return
         if (j.title == null) {
             // Refresh: just get to the list screen
-            if (j.stepsTried < j.navSteps.size && step(root, j.navSteps[j.stepsTried])) j.lastAction = now
+            if (j.stepsTried < j.navSteps.size && !j.navSteps[j.stepsTried].startsWith("@row:") &&
+                step(root, j.navSteps[j.stepsTried])) j.lastAction = now
             j.stepsTried++
             return
         }
@@ -91,9 +94,22 @@ internal object Tapper {
             return
         }
         j.lastAction = now
-        // Not on this screen: try the tabs, then scroll the list
+        // Not on this screen. A row to open first ("@row:X", once): select its first card when it is on screen,
+        // otherwise press Down like the remote would (YouCine builds its home rows only as they come into view).
+        val row = j.navSteps.firstOrNull { it.startsWith("@row:") }
+        if (row != null && !j.rowDone) {
+            if (step(root, row)) { j.rowDone = true; return }
+            if (j.keys < 10) {
+                j.keys++
+                TvSystem.shellAsync(s, "input keyevent KEYCODE_DPAD_DOWN")
+                return
+            }
+            j.rowDone = true
+        }
+        // Then the app's tabs, then scroll the list
         while (j.stepsTried < j.navSteps.size) {
             val step = j.navSteps[j.stepsTried++]
+            if (step.startsWith("@row:")) continue
             if (step(root, step)) return
         }
         if (j.scrolls < 15 && scrollForward(root)) j.scrolls++
