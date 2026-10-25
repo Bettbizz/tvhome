@@ -78,7 +78,11 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
      * back: for a sub-card, how to reopen its parent. It adds a "Back" row at the end, and the remote's Back key
      * then goes up one card instead of closing everything.
      */
-    fun show(k: String, title: String, items: List<Item>, selectedIndex: Int = 0, back: (() -> Unit)? = null) {
+    /** compact: smaller rows for long lists (songs), still readable from the sofa. */
+    fun show(
+        k: String, title: String, items: List<Item>, selectedIndex: Int = 0, back: (() -> Unit)? = null,
+        compact: Boolean = false
+    ) {
         // Replacing one card with another (Menu -> Sound -> Equalizer) keeps the overlay and the saved focus
         hide(false)
         kind = k
@@ -125,21 +129,21 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
                 text = item.icon
                 setTextColor(Color.WHITE)
                 // Letter icons (H1, AV) small; single symbols (◐, ♪) a bit larger
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (item.icon.length == 1) 15f else 11f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (item.icon.length == 1) 15f else if (compact) 10f else 11f)
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 maxLines = 1
             }
             val titleView = TextView(ctx).apply {
                 text = item.title
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 13f else 16f)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             }
             val detailView = TextView(ctx).apply {
                 text = item.detail ?: ""
                 setTextColor(Color.parseColor("#99FFFFFF"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (compact) 11f else 12f)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 visibility = if (item.detail.isNullOrEmpty()) View.GONE else View.VISIBLE
@@ -152,14 +156,15 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
             val rowView = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                addView(iconView, LinearLayout.LayoutParams(dp(34), dp(34)))
+                if (compact) setPadding(dp(10), dp(4), dp(10), dp(4)) else setPadding(dp(12), dp(8), dp(12), dp(8))
+                val iconSize = if (compact) dp(26) else dp(34)
+                addView(iconView, LinearLayout.LayoutParams(iconSize, iconSize))
                 addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     leftMargin = dp(12)
                 })
             }
             list.addView(rowView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(2)
+                topMargin = if (compact) dp(1) else dp(2)
             })
             newRows.add(Row(rowView, iconView, titleView, detailView, item))
         }

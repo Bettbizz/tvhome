@@ -1174,6 +1174,12 @@ class MainActivity : Activity() {
             visibility = View.GONE
             addView(main, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (controls != null) addView(controls)
+            // Playlists: always on the Listen tile, playing or not
+            if (withControls) {
+                addView(controlButton("☰", { card }) {
+                    TvMenus.showPlaylists(this@MainActivity, panel, null, { f -> runOnUiThread(f) })
+                }, LinearLayout.LayoutParams(dpPx(32), dpPx(32)).apply { leftMargin = dpPx(6) })
+            }
         }
         card = ResumeCard(box, main, icon, kickerView, title, controls, playPause, accent, kicker)
         return card

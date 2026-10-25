@@ -119,6 +119,11 @@ internal object TvMenus {
                 })
             }
         }
+        if (Playlists.ids(ctx).isNotEmpty()) {
+            items.add(OverlayPanel.Item("☰", "Playlists", "Your Spotify playlists and their songs") {
+                showPlaylists(ctx, panel, topPkg, ui, back)
+            })
+        }
         if (wl) {
             val video = WatchListen.videoPkg(ctx)
             if (topPkg != video) {
@@ -184,6 +189,63 @@ internal object TvMenus {
                     np.playing -> "▶ $song   ◀ ▶ skip"
                     else -> "❚❚ $song   OK to play"
                 })
+            }
+        }
+    }
+
+    /** Favourite playlists; OK opens one's song list. topPkg: the app to come back to after Spotify starts a song. */
+    fun showPlaylists(
+        ctx: Context, panel: OverlayPanel, topPkg: String?, ui: (() -> Unit) -> Unit, back: (() -> Unit)? = null
+    ) {
+        val self = { showPlaylists(ctx, panel, topPkg, ui, back) }
+        val ids = Playlists.ids(ctx)
+        val items = ids.map { id ->
+            val pl = Playlists.cached(ctx, id)
+            OverlayPanel.Item("♫", pl?.name ?: "Playlist", pl?.let { "${it.songs.size} songs" } ?: "Loading…") {
+                showSongs(ctx, panel, id, topPkg, ui, self)
+            }
+        }.ifEmpty { listOf(OverlayPanel.Item("–", "No playlists yet")) }
+        panel.show("playlists", "Playlists", items, back = back)
+        // Fill in names and song counts for playlists not fetched yet
+        for ((i, id) in ids.withIndex()) {
+            if (Playlists.cached(ctx, id) != null) continue
+            Playlists.load(ctx, id) { pl ->
+                ui {
+                    if (panel.isShowingKind("playlists")) {
+                        panel.setDetail(i, pl?.let { "${it.name} · ${it.songs.size} songs" } ?: "Couldn't load. Check the internet")
+                    }
+                }
+            }
+        }
+    }
+
+    /** A playlist's songs in small rows: Play all first, then each song (OK plays it in Spotify). */
+    fun showSongs(
+        ctx: Context, panel: OverlayPanel, id: String, topPkg: String?, ui: (() -> Unit) -> Unit, back: () -> Unit
+    ) {
+        fun render(pl: Playlists.Playlist) {
+            val current = MusicWatcher.latest?.title
+            val items = ArrayList<OverlayPanel.Item>()
+            items.add(OverlayPanel.Item("▶", "Play ${pl.name}", "${pl.songs.size} songs") {
+                SpotifyPlay.play(ctx, "spotify:playlist:${pl.id}", topPkg)
+            })
+            var playingIndex = 0
+            pl.songs.forEachIndexed { i, s ->
+                val now = current != null && s.title == current
+                if (now) playingIndex = items.size
+                items.add(OverlayPanel.Item(if (now) "♪" else "${i + 1}", s.title, s.artist) {
+                    SpotifyPlay.play(ctx, s.uri, topPkg)
+                })
+            }
+            panel.show("songs", pl.name, items, selectedIndex = playingIndex, back = back, compact = true)
+        }
+        val cached = Playlists.cached(ctx, id)
+        if (cached != null) render(cached) else panel.show("songs", "Playlist", listOf(OverlayPanel.Item("…", "Loading songs…")), back = back)
+        // Refresh from Spotify (songs get added); redraw only if the list changed
+        Playlists.load(ctx, id) { pl ->
+            ui {
+                if (pl != null && panel.isShowingKind("songs") &&
+                    (cached == null || cached.songs.map { it.uri } != pl.songs.map { it.uri })) render(pl)
             }
         }
     }

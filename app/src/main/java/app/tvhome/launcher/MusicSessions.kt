@@ -87,6 +87,12 @@ class MusicCmdReceiver : BroadcastReceiver() {
         intent.getStringExtra("uri")?.let { Log.i("TvMusic", "playUri $it -> ${MusicSessions.playUri(ctx, it)}") }
         intent.getStringExtra("search")?.let { Log.i("TvMusic", "playSearch $it -> ${MusicSessions.playSearch(ctx, it)}") }
         intent.getStringExtra("play")?.let { SpotifyPlay.play(ctx, it, intent.getStringExtra("back")) }
+        // Preload favourites: --es addPlaylist "<link or id>" (several separated by spaces), --es removePlaylist <id>
+        intent.getStringExtra("addPlaylist")?.split(" ")?.mapNotNull { Playlists.idFrom(it) }?.forEach { id ->
+            Playlists.add(ctx, id)
+            Playlists.load(ctx, id) { pl -> Log.i("TvMusic", "added ${pl?.name}: ${pl?.songs?.size} songs") }
+        }
+        intent.getStringExtra("removePlaylist")?.let { Playlists.idFrom(it)?.let { id -> Playlists.remove(ctx, id) } }
         intent.getStringExtra("playlist")?.let { id ->
             Playlists.load(ctx, id) { pl -> Log.i("TvMusic", "playlist ${pl?.name}: ${pl?.songs?.size} songs") }
         }
