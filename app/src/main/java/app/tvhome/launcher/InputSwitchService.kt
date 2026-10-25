@@ -316,8 +316,7 @@ class InputSwitchService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         fun walk(n: android.view.accessibility.AccessibilityNodeInfo, d: Int) {
             if (d > 30) return
-            val t = (n.text ?: n.contentDescription)?.toString()?.replace("
-", " ")
+            val t = (n.text ?: n.contentDescription)?.toString()?.replace('\n', ' ')
             val flags = (if (n.isClickable) "C" else "") + (if (n.isFocusable) "F" else "") + (if (n.isScrollable) "S" else "") + (if (n.isFocused) "*" else "")
             android.util.Log.i("TvScreen", "${" ".repeat(d)}${n.className?.toString()?.substringAfterLast('.')} [$flags] ${n.viewIdResourceName ?: ""} ${t ?: ""}")
             for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, d + 1) }
