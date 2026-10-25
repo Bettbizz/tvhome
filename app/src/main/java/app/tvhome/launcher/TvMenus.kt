@@ -209,7 +209,9 @@ internal object TvMenus {
     ) {
         val values = IntArray(labels.size) { -1 }
         val items = labels.mapIndexed { i, label ->
-            OverlayPanel.Item(label.take(2).uppercase(), label, "Reading…", onAdjust = { delta ->
+            // Equalizer bands are numbered 1-5; picture settings use their first letters
+            val icon = if (label.first().isDigit()) (i + 1).toString() else label.take(2).uppercase()
+            OverlayPanel.Item(icon, label, "Reading…", onAdjust = { delta ->
                 if (values[i] < 0) null else {
                     values[i] = (values[i] + delta * 5).coerceIn(0, 100)
                     send(i, values[i])
@@ -239,21 +241,13 @@ internal object TvMenus {
     }
 
     fun showEqualizerCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit) {
-        // The equalizer only applies in the User sound mode; switch to it on the first change
-        var userModeSet = false
+        // Every sound mode has its own curve and only the User mode's can be edited, so switch to User first
+        // (queued before the "get" below), then show and edit the User curve
+        TvSystem.tvCtl(ctx, "sound", USER_SOUND_MODE.toString())
         showSliderCard(
-            ctx, panel, ui, "equalizer", "Equalizer  ◀ ▶ to adjust", eqBands,
-            read = { s ->
-                if (s["sound"]?.toIntOrNull() == USER_SOUND_MODE) userModeSet = true
-                s["eq"]?.split(",")?.mapNotNull { it.toIntOrNull() }
-            },
-            send = { band, v ->
-                if (!userModeSet) {
-                    userModeSet = true
-                    TvSystem.tvCtl(ctx, "sound", USER_SOUND_MODE.toString())
-                }
-                TvSystem.tvCtl(ctx, "eq", band.toString(), v.toString())
-            },
+            ctx, panel, ui, "equalizer", "Equalizer (User sound)", eqBands,
+            read = { s -> s["eq"]?.split(",")?.mapNotNull { it.toIntOrNull() } },
+            send = { band, v -> TvSystem.tvCtl(ctx, "eq", band.toString(), v.toString()) },
             extra = { values ->
                 listOf(OverlayPanel.Item("↺", "Reset to flat", "All bands to 50") {
                     for (b in eqBands.indices) {

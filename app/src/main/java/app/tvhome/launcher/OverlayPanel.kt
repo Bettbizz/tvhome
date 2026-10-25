@@ -187,7 +187,8 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
 
     private fun restartTimer() {
         handler.removeCallbacks(autoHide)
-        handler.postDelayed(autoHide, 8000)
+        // Cards with Left/Right value rows stay longer: adjusting and listening takes time
+        handler.postDelayed(autoHide, if (rows.any { it.item.onAdjust != null }) 20000L else 8000L)
     }
 
     /** Remote keys while the card is open; true = consumed. Volume, Home etc. are left to the TV. */
