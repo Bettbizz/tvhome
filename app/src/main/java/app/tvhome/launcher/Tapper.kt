@@ -128,7 +128,7 @@ internal object Tapper {
             return
         }
         val catalog = AppCatalog.entries(s, j.pkg)
-        if (InputSwitchService.currentScreen?.contains("LivePlay") == true) {
+        if (AppCatalog.isYouCinePlayer(root)) {
             val list = AppCatalog.numberedChannels(root)
             if (list.isEmpty()) {
                 // OK opens the channel list over the picture

@@ -53,7 +53,7 @@ internal object AppCatalog {
         val seen = when (pkg) {
             PLAYFY -> readMatches(root).map { Entry(it.first, it.second, now) }
             YOUCINE -> when {
-                screen?.contains("LivePlay") == true -> numberedChannels(root).map { Entry(it.second, null, now, it.first) }
+                isYouCinePlayer(root) -> numberedChannels(root).map { Entry(it.second, null, now, it.first) }
                 isYouCineLiveScreen(root, screen) -> readChannels(root).map { Entry(it.first, it.second, now) }
                 else -> emptyList()
             }
@@ -149,6 +149,26 @@ internal object AppCatalog {
     // YouCine's channel list: com.live.ui.activity.LiveStreamListActivity (a list of channel names)
     private fun isYouCineLiveScreen(root: AccessibilityNodeInfo, screen: String?): Boolean =
         screen?.substringAfterLast('.')?.lowercase()?.contains("livestreamlist") == true
+
+    /**
+     * YouCine's player (a channel playing): its overlay shows the download speed ("366KB/S") and there is no HOME
+     * tab. Read from the screen itself: the activity name the helper last saw is not always up to date.
+     */
+    fun isYouCinePlayer(root: AccessibilityNodeInfo): Boolean {
+        var speed = false
+        var home = false
+        fun walk(n: AccessibilityNodeInfo, d: Int) {
+            if (d > 12 || (speed && home)) return
+            val t = n.text?.toString()?.trim()
+            if (t != null) {
+                if (Regex("""^\d+(\.\d+)?\s?[KM]B/S$""", RegexOption.IGNORE_CASE).matches(t)) speed = true
+                if (t == "HOME") home = true
+            }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, d + 1) }
+        }
+        walk(root, 0)
+        return speed && !home
+    }
 
     /** YouCine's player channel list (OK while a channel plays): items "35  NAT GEO WILD" -> (35, "NAT GEO WILD"). */
     fun numberedChannels(root: AccessibilityNodeInfo): List<Pair<Int, String>> =
