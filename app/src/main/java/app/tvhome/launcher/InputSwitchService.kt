@@ -28,6 +28,8 @@ class InputSwitchService : AccessibilityService() {
 
         fun isRunning(): Boolean = instance != null
         fun dumpScreen() { instance?.dumpScreen() }
+        /** The activity in front, as last reported to the helper (e.g. YouCine's LivePlayActivity). */
+        val currentScreen: String? get() = instance?.screen
 
         /** Remember which entry to click; the request expires after 5 s so a later Source press is left alone. */
         fun request(entry: String) {

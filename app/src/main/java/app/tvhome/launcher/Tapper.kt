@@ -21,6 +21,8 @@ internal object Tapper {
         var keys = 0
         var rowDone = false
         var firstSeen = 0L
+        var resumed = false
+        var backs = 0
         var lastAction = 0L
     }
 
@@ -50,8 +52,37 @@ internal object Tapper {
         val front = root?.packageName?.toString()
         val onYouCineList = front == AppCatalog.YOUCINE &&
             root.findAccessibilityNodeInfosByText("LiveStream").any { it.text?.toString() == "LiveStream" }
-        if (front != pkg || (pkg == AppCatalog.YOUCINE && !onYouCineList)) TvSystem.launchApp(ctx, pkg)
+        when {
+            pkg == AppCatalog.YOUCINE && !onYouCineList -> resumeYouCine(ctx, job!!)
+            front != pkg -> TvSystem.launchApp(ctx, pkg)
+        }
         tick()
+    }
+
+    /**
+     * YouCine left on a live channel (or its channel list) is still on that screen in the background: bring that
+     * task back as it is instead of reopening the app, which always starts again at the splash and home screens.
+     * Falls back to opening the app when YouCine was closed or left elsewhere.
+     */
+    private fun resumeYouCine(ctx: Context, j: Job) {
+        val app = ctx.applicationContext
+        TvSystem.shellAsync(app, "am stack list") { out ->
+            val line = out?.lines()?.firstOrNull { it.contains("taskId=") && it.contains("${AppCatalog.YOUCINE}/") }
+            val onLive = line?.substringAfter("topActivity=", "")?.contains("com.live.ui") == true
+            val id = line?.let { Regex("""taskId=(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+            main.post {
+                if (onLive && id != null) {
+                    j.resumed = true
+                    try {
+                        (app.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).moveTaskToFront(id, 0)
+                        return@post
+                    } catch (_: Exception) {
+                        j.resumed = false
+                    }
+                }
+                TvSystem.launchApp(app, AppCatalog.YOUCINE)
+            }
+        }
     }
 
     private fun key(ctx: Context, j: Job, code: String) {
@@ -83,14 +114,23 @@ internal object Tapper {
             job = null
             return
         }
+        val known = AppCatalog.entries(s, j.pkg).map { it.title.lowercase() }
         val onList = root.findAccessibilityNodeInfosByText("LiveStream").any { it.text?.toString() == "LiveStream" }
         if (onList) {
-            key(s, j, "KEYCODE_DPAD_DOWN")
+            // Up or Down toward the channel (the list is in the saved order)
+            val at = ft.firstNotNullOfOrNull { t -> known.indexOf(t.lowercase()).takeIf { it >= 0 } }
+            val target = known.indexOf(j.title!!.lowercase())
+            key(s, j, if (at != null && target in 0 until at) "KEYCODE_DPAD_UP" else "KEYCODE_DPAD_DOWN")
+            return
+        }
+        // On a playing channel: Back shows the channel list
+        if (InputSwitchService.currentScreen?.contains("LivePlay") == true && j.backs < 2) {
+            j.backs++
+            key(s, j, "KEYCODE_BACK")
             return
         }
         // Home screen: is the focus on a Livestream card (a channel name we know)?
-        val known = AppCatalog.entries(s, j.pkg).map { it.title.lowercase() }.toSet()
-        val inRow = ft.any { it.lowercase() in known }
+        val inRow = ft.any { it.lowercase() in known.toSet() }
         key(s, j, if (inRow) "KEYCODE_DPAD_RIGHT" else "KEYCODE_DPAD_DOWN")
     }
 
@@ -127,8 +167,8 @@ internal object Tapper {
         main.postDelayed(tickRunnable, 600)
         val root = s.rootInActiveWindow ?: return
         if (root.packageName?.toString() != j.pkg) return
-        // Let the screen settle after each step
-        if (now - j.lastAction < 1200) return
+        // Let the screen settle after each step (YouCine's key presses need less)
+        if (now - j.lastAction < (if (j.pkg == AppCatalog.YOUCINE) 700 else 1200)) return
         if (j.title == null) {
             // Refresh: just get to the list screen
             if (j.stepsTried < j.navSteps.size && !j.navSteps[j.stepsTried].startsWith("@row:") &&
@@ -139,7 +179,7 @@ internal object Tapper {
         if (j.pkg == AppCatalog.YOUCINE) {
             // Wait for the home page to finish loading (its rows appear a few seconds after the splash)
             if (j.firstSeen == 0L) j.firstSeen = now
-            if (now - j.firstSeen < 3500) return
+            if (now - j.firstSeen < (if (j.resumed) 600 else 2500)) return
             youCineStep(s, j, root)
             return
         }
