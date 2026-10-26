@@ -201,6 +201,7 @@ class InputSwitchService : AccessibilityService() {
     // After the chosen idle delay with no remote input, and only on the home screen or a music app (never over a
     // video), a full-screen now-playing view appears. Any key dismisses it.
     private var lastInteraction = 0L
+    private var screensaverShownAt = 0L
     private var screensaver: android.view.View? = null
     private var screensaverTitle: android.widget.TextView? = null
     private var screensaverArtist: android.widget.TextView? = null
@@ -271,6 +272,7 @@ class InputSwitchService : AccessibilityService() {
             return
         }
         screensaver = root
+        screensaverShownAt = SystemClock.uptimeMillis()
         renderScreensaver(MusicWatcher.latest)
         MusicWatcher.addListener(screensaverListener)
         mainHandler.post(clockTick)
@@ -569,10 +571,12 @@ class InputSwitchService : AccessibilityService() {
         event?.let { catalogEvent(it) }
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             // Another app's window appearing counts as activity: reset the idle timer and drop the screensaver.
-            // Our own overlay's events are ignored so the screensaver doesn't instantly dismiss itself.
-            if (event.packageName?.toString() != packageName) {
+            // Guard against our own overlay: it has no package name (or ours) and, when added, fires a window
+            // event itself — a short grace period after showing stops that from dismissing it instantly.
+            val wpkg = event.packageName?.toString()
+            if (wpkg != null && wpkg != packageName) {
                 lastInteraction = SystemClock.uptimeMillis()
-                if (screensaver != null) hideScreensaver()
+                if (screensaver != null && SystemClock.uptimeMillis() - screensaverShownAt > 1500L) hideScreensaver()
             }
             event.packageName?.toString()?.let { RecentApps.record(this, it) }
             // A different app came to the front: apply its saved picture/sound profile (once per app change)
