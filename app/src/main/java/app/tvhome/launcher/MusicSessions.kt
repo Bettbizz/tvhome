@@ -147,6 +147,7 @@ class MusicCmdReceiver : BroadcastReceiver() {
         }
         intent.getStringExtra("removePlaylist")?.let { Playlists.idFrom(it)?.let { id -> Playlists.remove(ctx, id) } }
         if (intent.hasExtra("dumpScreen")) InputSwitchService.dumpScreen()
+        if (intent.hasExtra("ssNow")) InputSwitchService.forceScreensaver()
         if (intent.hasExtra("home")) InputSwitchService.goHome()
         if (intent.hasExtra("crowd")) InputSwitchService.checkCrowd()
         if (intent.hasExtra("shuffleMethods")) {

@@ -28,6 +28,7 @@ class InputSwitchService : AccessibilityService() {
 
         fun isRunning(): Boolean = instance != null
         fun dumpScreen() { instance?.dumpScreen() }
+        fun forceScreensaver() { instance?.showScreensaver() }
         fun goHome() { instance?.goHome() }
         fun checkCrowd() { instance?.checkCrowd(true) }
         /** The activity in front, as last reported to the helper (e.g. YouCine's LivePlayActivity). */
