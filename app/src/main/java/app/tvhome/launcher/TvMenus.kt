@@ -90,6 +90,13 @@ internal object TvMenus {
 
         val wl = WatchListen.isActive(ctx)
         val playingPkg = MusicWatcher.latest?.pkg
+        // On a music app (e.g. Spotify opened first): a safe way back to Home. The real Home button makes the firmware
+        // stop Spotify; this brings the launcher to the front instead (moveTaskToFront), so the music keeps playing.
+        if (topPkg != null && MusicApps.isMusic(ctx, topPkg)) {
+            items.add(OverlayPanel.Item("⌂", "Go to Home", "Keep ${WatchListen.appLabel(ctx, topPkg)} playing — the Home button would stop it") {
+                InputSwitchService.goHome()
+            })
+        }
         // The music row: during Watch + Listen, or whenever a music app plays in the background of another app
         if (wl || (playingPkg != null && playingPkg != topPkg)) {
             val music = if (wl) WatchListen.musicPkg(ctx) else playingPkg

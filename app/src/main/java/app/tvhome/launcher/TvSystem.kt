@@ -180,8 +180,20 @@ internal object TvSystem {
                     }
                 }
             }
-            done(NowPlaying(pkg, title, artist, state == 3))
+            done(NowPlaying(pkg, fixUtf8(title), fixUtf8(artist), state == 3))
         }
+    }
+
+    /**
+     * dumpsys output comes back decoded as Windows-1252, so a UTF-8 track title like "That's" arrives as "Thatâ€™s".
+     * Re-encode to 1252 bytes and read them back as UTF-8 to recover the original. Guarded so plain ASCII is untouched.
+     */
+    private fun fixUtf8(s: String?): String? {
+        if (s == null || (!s.contains('Ã') && !s.contains('â') && !s.contains('Â'))) return s
+        return try {
+            val decoded = String(s.toByteArray(charset("windows-1252")), Charsets.UTF_8)
+            if (decoded.contains('�')) s else decoded
+        } catch (_: Exception) { s }
     }
 
     /**

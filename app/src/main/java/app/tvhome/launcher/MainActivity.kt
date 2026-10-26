@@ -340,6 +340,7 @@ class MainActivity : Activity() {
 
     // Backdrop changes every 12 seconds, and holds still while you are on the Watch button, the resume box or the trending row
     private val heroIntervalMs = 12000L
+    private val HERO_ROTATE_MAX = 10   // how many trending items the hero auto-cycles (keeps banner decoding bounded)
 
     // Apps the "Movies" and "Live" shortcuts open by default. Hold OK on Live or on the Watch button to change them.
     private val defaultTargets = mapOf(
@@ -1024,7 +1025,10 @@ class MainActivity : Activity() {
         heroRunnable = object : Runnable {
             override fun run() {
                 if (heroItems.isNotEmpty() && !heroPaused()) {
-                    currentHeroIndex = (currentHeroIndex + 1) % heroItems.size
+                    // Only auto-rotate through the first few items so we don't continuously decode large banners
+                    // (that churns the bitmap cache and can stutter Spotify on this 1 GB TV). Focusing a tile still
+                    // previews any item on demand.
+                    currentHeroIndex = (currentHeroIndex + 1) % minOf(heroItems.size, HERO_ROTATE_MAX)
                     updateHeroBanner(heroItems[currentHeroIndex])
                 }
                 heroHandler.postDelayed(this, heroIntervalMs)
@@ -1048,7 +1052,7 @@ class MainActivity : Activity() {
         heroTitle.text = item.title
         heroDesc.text = item.desc
         heroKicker.text = item.kicker
-        if (item.backdropUrl.isNotEmpty()) heroBackdropImage.loadUrl(item.backdropUrl, 1280, true)
+        if (item.backdropUrl.isNotEmpty()) heroBackdropImage.loadUrl(item.backdropUrl, 960, true)
         if (item.resume) {
             watchButton.text = "▶  Resume"
             heroProgress.visibility = View.VISIBLE
