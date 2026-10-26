@@ -220,7 +220,14 @@ class InputSwitchService : AccessibilityService() {
         private val tick = p("#3A4150")
         private val hourHand = p("#5B6472").apply { strokeWidth = dpPx(10).toFloat() }
         private val minHand = p("#5B6472").apply { strokeWidth = dpPx(6).toFloat() }
+        private val secHand = p("#3E8E7E").apply { strokeWidth = dpPx(2).toFloat() }   // thin dim accent, sweeps smoothly
         private val dot = p("#6B7280")
+        // Redraw ~30x/s so the seconds hand sweeps continuously (not ticking) while the screensaver is up.
+        private val sweep = object : Runnable {
+            override fun run() { if (isAttachedToWindow) { invalidate(); postOnAnimationDelayed(this, 33) } }
+        }
+        override fun onAttachedToWindow() { super.onAttachedToWindow(); post(sweep) }
+        override fun onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(sweep) }
         override fun onDraw(cv: android.graphics.Canvas) {
             val cx = width / 2f; val cy = height / 2f
             val r = minOf(width, height) / 2f - dpPx(8)
@@ -236,11 +243,17 @@ class InputSwitchService : AccessibilityService() {
                 )
             }
             val c = java.util.Calendar.getInstance()
-            val h = c.get(java.util.Calendar.HOUR); val m = c.get(java.util.Calendar.MINUTE)
-            val ha = Math.toRadians((h + m / 60.0) * 30.0)
+            val sec = c.get(java.util.Calendar.SECOND) + (c.get(java.util.Calendar.MILLISECOND) / 1000.0)   // fractional → smooth sweep
+            val m = c.get(java.util.Calendar.MINUTE) + sec / 60.0
+            val h = c.get(java.util.Calendar.HOUR) + m / 60.0
+            val ha = Math.toRadians(h * 30.0)
             val ma = Math.toRadians(m * 6.0)
+            val sa = Math.toRadians(sec * 6.0)
             cv.drawLine(cx, cy, cx + Math.sin(ha).toFloat() * r * 0.5f, cy - Math.cos(ha).toFloat() * r * 0.5f, hourHand)
             cv.drawLine(cx, cy, cx + Math.sin(ma).toFloat() * r * 0.8f, cy - Math.cos(ma).toFloat() * r * 0.8f, minHand)
+            // seconds hand with a short counterweight tail
+            cv.drawLine(cx - Math.sin(sa).toFloat() * r * 0.12f, cy + Math.cos(sa).toFloat() * r * 0.12f,
+                cx + Math.sin(sa).toFloat() * r * 0.88f, cy - Math.cos(sa).toFloat() * r * 0.88f, secHand)
             cv.drawCircle(cx, cy, dpPx(7).toFloat(), dot)
         }
     }
