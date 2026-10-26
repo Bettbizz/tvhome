@@ -31,8 +31,11 @@ internal object MovieBoxApi {
     private val HOSTS = listOf("api6.aoneroom.com", "api4.aoneroom.com", "tv.aoneroom.com")
     // The "host" query param MovieBox sends is the full base-URL string (CacheIpPool.g()); the BFF uses it for routing.
     private const val HOST_PARAM = "https://api6.aoneroom.com"
+    // MovieBox keeps its login state (including the JWT) in this MMKV file, key "login_user" -> {"token":"eyJ..."}.
+    private const val LOGIN_MMKV = "/data/data/com.community.mbox.tv/files/mmkv/kv_login"
     @Volatile private var timeOffset = 0L
     @Volatile private var cachedSecret: String? = null
+    @Volatile private var cachedToken: String? = null
 
     /**
      * The signing secret is NOT shipped with the launcher. It is read at runtime from MovieBox's own installed app
@@ -51,6 +54,19 @@ internal object MovieBoxApi {
         return s
     }
 
+    /**
+     * MovieBox's own login JWT, read from its MMKV store with root (the user authorised using their MovieBox session;
+     * the launcher only replays the token MovieBox already holds, it never logs in or stores credentials). MMKV appends,
+     * so the last "token" written is the live one. Cached; refreshed on a 401.
+     */
+    private fun token(ctx: Context, force: Boolean = false): String? {
+        if (!force) cachedToken?.let { return it }
+        val out = TvSystem.rootShell(ctx, "su 0 cat $LOGIN_MMKV") ?: return null
+        val t = Regex("\"token\":\"(eyJ[A-Za-z0-9_.\\-]+)\"").findAll(out).lastOrNull()?.groupValues?.get(1)
+        if (t != null) cachedToken = t
+        return t
+    }
+
     data class Hit(val subjectId: String, val title: String, val subjectType: Int, val cover: String?)
 
     private fun sign(secret: String, method: String, path: String, sortedDecodedQuery: String, bodyMd5Hex: String = ""): String {
@@ -63,8 +79,8 @@ internal object MovieBoxApi {
         return "$ts|2|$sig"
     }
 
-    /** One signed GET. Returns body on 200, or "GW.4410:<encTime>" so the caller can fix the clock and retry. */
-    private fun get(secret: String, host: String, path: String, query: Map<String, String>): String? {
+    /** One signed GET. Returns body on 200, "GW.4410:<encTime>" on a time rejection, or "401" when the token is stale. */
+    private fun get(secret: String, token: String?, host: String, path: String, query: Map<String, String>): String? {
         val sorted = query.toSortedMap()
         val signQuery = sorted.entries.joinToString("&") { "${it.key}=${it.value}" }         // decoded, for the signature
         val urlQuery = sorted.entries.joinToString("&") { "${it.key}=${enc(it.value)}" }      // encoded, for the URL
@@ -74,45 +90,53 @@ internal object MovieBoxApi {
                 requestMethod = "GET"
                 connectTimeout = 8000; readTimeout = 8000
                 setRequestProperty("x-tr-signature", sigHeader)
+                if (!token.isNullOrEmpty()) setRequestProperty("Authorization", "Bearer $token")
             }
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() } ?: ""
             conn.disconnect()
             Log.i(TAG, "GET $host$path code=$code len=${body.length}")
-            if (code in 200..299) body
-            else {
-                // time rejection → hand the encrypted server time back for a retry
-                val enc = runCatching { JSONObject(body) }.getOrNull()?.optString("errorMsg").takeIf {
-                    runCatching { JSONObject(body).optString("errorCode") }.getOrNull() == "GW.4410"
+            when {
+                code in 200..299 -> body
+                code == 401 -> "401"
+                else -> {
+                    // time rejection → hand the encrypted server time back for a retry
+                    val enc = runCatching { JSONObject(body) }.getOrNull()?.optString("errorMsg").takeIf {
+                        runCatching { JSONObject(body).optString("errorCode") }.getOrNull() == "GW.4410"
+                    }
+                    if (!enc.isNullOrEmpty()) "GW.4410:$enc" else { Log.w(TAG, "body=${body.take(300)}"); null }
                 }
-                if (!enc.isNullOrEmpty()) "GW.4410:$enc" else { Log.w(TAG, "body=${body.take(300)}"); null }
             }
         } catch (e: Exception) {
             Log.w(TAG, "GET $host$path failed: $e"); null
         }
     }
 
-    private fun getWithTimeFix(secret: String, host: String, path: String, query: Map<String, String>): String? {
-        val r = get(secret, host, path, query) ?: return null
+    private fun getWithTimeFix(ctx: Context, secret: String, host: String, path: String, query: Map<String, String>): String? {
+        var r = get(secret, token(ctx), host, path, query) ?: return null
+        if (r == "401") {                                   // stale token → re-read MovieBox's current one and retry once
+            Log.i(TAG, "401, refreshing token")
+            r = get(secret, token(ctx, force = true), host, path, query) ?: return null
+        }
         if (r.startsWith("GW.4410:")) {
             val serverTime = GatewayTime.decode(r.removePrefix("GW.4410:"), secret)
             if (serverTime > 0) {
                 timeOffset = serverTime - System.currentTimeMillis()
                 Log.i(TAG, "clock off by ${timeOffset}ms, retrying")
-                val r2 = get(secret, host, path, query)
-                return if (r2 != null && !r2.startsWith("GW.4410:")) r2 else null
+                val r2 = get(secret, token(ctx), host, path, query)
+                return if (r2 != null && !r2.startsWith("GW.4410:") && r2 != "401") r2 else null
             }
             return null
         }
-        return r
+        return if (r == "401") null else r
     }
 
     /** Try each host until one answers. */
     private fun fetch(ctx: Context, path: String, query: Map<String, String>): String? {
         val secret = secret(ctx)
         if (secret.isEmpty()) { Log.w(TAG, "no MovieBox secret (app not installed?)"); return null }
-        for (h in HOSTS) { val r = getWithTimeFix(secret, h, path, query); if (r != null) return r }
+        for (h in HOSTS) { val r = getWithTimeFix(ctx, secret, h, path, query); if (r != null) return r }
         return null
     }
 

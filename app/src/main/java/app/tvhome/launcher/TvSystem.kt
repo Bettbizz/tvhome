@@ -47,6 +47,9 @@ internal object TvSystem {
         return null
     }
 
+    /** Synchronous root shell (dadb to self + su). Call off the main thread only. */
+    fun rootShell(ctx: Context, command: String): String? = shell(ctx.applicationContext, command)
+
     /**
      * The TV player sets persist.sys.isTV=true while an input is on screen, and while it is true the framework's
      * "Home" is the TV player on the last input (ActivityTaskManagerService.getHomeIntent) - also at boot.
