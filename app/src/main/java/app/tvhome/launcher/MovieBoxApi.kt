@@ -90,6 +90,8 @@ internal object MovieBoxApi {
                 requestMethod = "GET"
                 connectTimeout = 8000; readTimeout = 8000
                 setRequestProperty("x-tr-signature", sigHeader)
+                setRequestProperty("x-tr-devtype", "tv")
+                setRequestProperty("x-tr-region", "KE")
                 if (!token.isNullOrEmpty()) setRequestProperty("Authorization", "Bearer $token")
             }
             val code = conn.responseCode
