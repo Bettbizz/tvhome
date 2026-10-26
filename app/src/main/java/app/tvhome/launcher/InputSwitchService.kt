@@ -301,9 +301,11 @@ class InputSwitchService : AccessibilityService() {
         val np = style == "nowplaying"
         // Top line: a small label. For the now-playing face it's "NOW PLAYING · …"; otherwise the date.
         val kicker = android.widget.TextView(this).apply {
-            setTextColor(android.graphics.Color.parseColor(if (np) "#7DD3FC" else "#5B6472"))
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (np) 16f else 18f)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD; letterSpacing = 0.15f; gravity = center
+            setTextColor(android.graphics.Color.parseColor(if (np) "#7DD3FC" else "#6E7684"))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (np) 16f else 21f)
+            // Clock faces get a light, wide-tracked face for a more premium look; the now-playing face keeps its bold label.
+            typeface = if (np) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL)
+            letterSpacing = if (np) 0.15f else 0.32f; gravity = center
         }
         // Digital clock / now-playing title (not used by the analog face).
         val title = android.widget.TextView(this).apply {
@@ -373,7 +375,7 @@ class InputSwitchService : AccessibilityService() {
             return
         }
         // Clock faces (analog / digital): date on top, now-playing as a small line below, both always showing the clock.
-        screensaverKicker?.text = android.text.format.DateFormat.getLongDateFormat(this).format(now)
+        screensaverKicker?.text = android.text.format.DateFormat.getLongDateFormat(this).format(now).uppercase()
         if (screensaverStyle == "analog") screensaverClock?.invalidate()
         else screensaverTitle?.text = android.text.format.DateFormat.getTimeFormat(this).format(now)
         if (playing) {
