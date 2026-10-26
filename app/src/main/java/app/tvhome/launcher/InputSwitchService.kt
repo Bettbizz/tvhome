@@ -58,11 +58,15 @@ class InputSwitchService : AccessibilityService() {
         MusicWatcher.start(this)
         MusicWatcher.addListener(musicListener)
         Tapper.attach(this)
+        lastInteraction = SystemClock.uptimeMillis()
+        mainHandler.postDelayed(screensaverCheck, 30_000)
     }
 
     override fun onDestroy() {
         MusicWatcher.removeListener(musicListener)
         Tapper.attach(null)
+        mainHandler.removeCallbacks(screensaverCheck)
+        hideScreensaver()
         hideChip()
         removeOverlay()
         instance = null
@@ -191,6 +195,105 @@ class InputSwitchService : AccessibilityService() {
     private var lastProfileApp: String? = null
 
     override fun onInterrupt() {}
+
+    // ---------- Now-playing screensaver (shown by us; this TV's firmware never starts Android dreams) ----------
+    // After the chosen idle delay with no remote input, and only on the home screen or a music app (never over a
+    // video), a full-screen now-playing view appears. Any key dismisses it.
+    private var lastInteraction = 0L
+    private var screensaver: android.view.View? = null
+    private var screensaverTitle: android.widget.TextView? = null
+    private var screensaverArtist: android.widget.TextView? = null
+    private var screensaverKicker: android.widget.TextView? = null
+    private val screensaverListener: (TvSystem.NowPlaying?) -> Unit = { if (screensaver != null) renderScreensaver(it) }
+
+    private val screensaverCheck = object : Runnable {
+        override fun run() {
+            maybeShowScreensaver()
+            mainHandler.postDelayed(this, 20_000)
+        }
+    }
+
+    private fun screensaverDelayMs(): Long =
+        getSharedPreferences("tvhome", MODE_PRIVATE).getLong("ss_delay_ms", 600000L)
+
+    private fun maybeShowScreensaver() {
+        if (screensaver != null) return
+        val delay = screensaverDelayMs()
+        if (delay <= 0L) return
+        if (SystemClock.uptimeMillis() - lastInteraction < delay) return
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        if (!pm.isInteractive) return
+        // Only over the home screen or a music app, never over a video
+        val top = topPackage()
+        val safe = top == null || top == packageName || MusicApps.isMusic(this, top)
+        if (!safe) return
+        showScreensaver()
+    }
+
+    private val clockTick = object : Runnable {
+        override fun run() {
+            if (screensaver == null) return
+            if (MusicWatcher.latest?.playing != true) renderScreensaver(null)
+            mainHandler.postDelayed(this, 30_000)
+        }
+    }
+
+    private fun showScreensaver() {
+        fun dp(v: Int) = dpPx(v)
+        val kicker = android.widget.TextView(this).apply {
+            setTextColor(android.graphics.Color.parseColor("#7DD3FC")); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD; letterSpacing = 0.2f
+        }
+        val title = android.widget.TextView(this).apply {
+            setTextColor(android.graphics.Color.WHITE); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 44f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD; maxLines = 2
+        }
+        val artist = android.widget.TextView(this).apply {
+            setTextColor(android.graphics.Color.parseColor("#B3FFFFFF")); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 24f); maxLines = 1
+        }
+        screensaverKicker = kicker; screensaverTitle = title; screensaverArtist = artist
+        val col = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(64), dp(64), dp(64), dp(64)); addView(kicker); addView(title); addView(artist)
+        }
+        val root = android.widget.FrameLayout(this).apply { setBackgroundColor(android.graphics.Color.parseColor("#0A0D14")); addView(col) }
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.OPAQUE
+        )
+        try {
+            (getSystemService(WINDOW_SERVICE) as WindowManager).addView(root, lp)
+        } catch (_: Exception) {
+            return
+        }
+        screensaver = root
+        renderScreensaver(MusicWatcher.latest)
+        MusicWatcher.addListener(screensaverListener)
+        mainHandler.post(clockTick)
+    }
+
+    private fun renderScreensaver(np: TvSystem.NowPlaying?) {
+        if (np != null && np.playing) {
+            screensaverKicker?.text = "NOW PLAYING · ${WatchListen.appLabel(this, np.pkg).uppercase()}"
+            screensaverTitle?.text = np.title ?: WatchListen.appLabel(this, np.pkg)
+            screensaverArtist?.text = np.artist ?: ""
+        } else {
+            screensaverKicker?.text = "BIZZFY TV"
+            screensaverTitle?.text = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date())
+            screensaverArtist?.text = android.text.format.DateFormat.getLongDateFormat(this).format(java.util.Date())
+        }
+    }
+
+    private fun hideScreensaver() {
+        val s = screensaver ?: return
+        screensaver = null
+        MusicWatcher.removeListener(screensaverListener)
+        mainHandler.removeCallbacks(clockTick)
+        try { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(s) } catch (_: Exception) {}
+    }
 
     // ---------- Soft warning when many apps are open ----------
     // On this 1 GB TV every open app slows the others down (and the TV closes apps on its own when memory runs out).
@@ -350,7 +453,12 @@ class InputSwitchService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        android.util.Log.i("TvHome", "key code=${event.keyCode} action=${event.action}")
+        lastInteraction = SystemClock.uptimeMillis()
+        // Any key dismisses the screensaver and is swallowed so it doesn't also act on the app underneath
+        if (screensaver != null) {
+            if (event.action == KeyEvent.ACTION_UP) hideScreensaver()
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_HOME) return handleHome(event)
         val p = panel
         if (p != null && p.isShowing) {
@@ -459,6 +567,9 @@ class InputSwitchService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event?.let { catalogEvent(it) }
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // The user navigated: reset the idle timer and drop the screensaver if it was showing
+            lastInteraction = SystemClock.uptimeMillis()
+            if (screensaver != null) hideScreensaver()
             event.packageName?.toString()?.let { RecentApps.record(this, it) }
             // A different app came to the front: apply its saved picture/sound profile (once per app change)
             event.packageName?.toString()?.let { pkg ->

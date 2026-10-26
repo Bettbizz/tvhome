@@ -842,83 +842,63 @@ class MainActivity : Activity() {
             .show()
     }
 
+    /** Settings menu (the logo button), in the same floating-card style as the other menus. */
     private fun showProfileMenu() {
-        val items = arrayOf(
-            "Choose the Movies app",
-            "Choose the Live app",
-            "Clear Continue Watching & Listening",
-            "Clear Favorites",
-            "Accounts & sign-in",
-            "TV settings",
-            if (TvSystem.arcAutoEnabled(this)) "Home theatre sound: Auto (ARC) - turn off" else "Home theatre sound: Off - turn on Auto (ARC)",
-            "Reconnect Wi-Fi",
-            "Back up settings",
-            "Restore settings",
-            "Screensaver delay"
+        val ui: (() -> Unit) -> Unit = { f -> runOnUiThread(f) }
+        val self = { showProfileMenu() }
+        val arcOn = TvSystem.arcAutoEnabled(this)
+        val items = listOf(
+            OverlayPanel.Item("▶", "Movies app", "Which app the hero's Watch now opens") { pickTarget("movies", "Choose the app for Movies") },
+            OverlayPanel.Item("📺", "Live app", "Which app the Live button opens") { pickTarget("live", "Choose the app for Live") },
+            OverlayPanel.Item("🔊", "Home theatre (ARC)", if (arcOn) "Auto · OK to turn off" else "Off · OK to turn on") {
+                val on = !arcOn; TvSystem.setArcAuto(this, on)
+                ui { Toast.makeText(this, if (on) "Home theatre sound will switch on automatically" else "Automatic home theatre sound off", Toast.LENGTH_SHORT).show() }
+                ui { self() }
+            },
+            OverlayPanel.Item("☾", "Screensaver delay", screensaverDelayLabel()) { showScreensaverDelay(self) },
+            OverlayPanel.Item("↻", "Reconnect Wi-Fi", "If the connection drops") {
+                TvSystem.reconnectWifi(this); ui { Toast.makeText(this, "Reconnecting Wi-Fi…", Toast.LENGTH_SHORT).show() }
+            },
+            OverlayPanel.Item("⤓", "Back up settings", "To Download/bizzfy-settings.json") {
+                Backup.backup(this) { ok -> ui { Toast.makeText(this, if (ok) "Settings backed up" else "Backup failed", Toast.LENGTH_LONG).show() } }
+            },
+            OverlayPanel.Item("⤒", "Restore settings", "From the backup file") {
+                Backup.restore(this) { ok -> ui {
+                    if (ok) { Toast.makeText(this, "Settings restored", Toast.LENGTH_SHORT).show(); loadApps(false); refreshMatches(); refreshPins() }
+                    else Toast.makeText(this, "No backup found", Toast.LENGTH_LONG).show()
+                } }
+            },
+            OverlayPanel.Item("✕", "Clear Continue Watching", "Remove the resume cards") {
+                prefs().edit().remove("last_media_pkg").remove("last_media_time").remove("last_music_pkg").remove("last_music_time")
+                    .putLong("resume_cleared_at", System.currentTimeMillis()).apply()
+                refreshResumeBox(); ui { Toast.makeText(this, "Continue Watching cleared", Toast.LENGTH_SHORT).show() }
+            },
+            OverlayPanel.Item("☆", "Clear Favorites", "Empty the Favorite Apps row") {
+                prefs().edit().remove("favs").apply(); rebuildAppsRow(); ui { Toast.makeText(this, "Favorites cleared", Toast.LENGTH_SHORT).show() }
+            },
+            OverlayPanel.Item("👤", "Accounts & sign-in", "The TV's accounts") {
+                try { startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) } catch (_: Exception) { ui { Toast.makeText(this, "Can't open Accounts on this TV", Toast.LENGTH_SHORT).show() } }
+            },
+            OverlayPanel.Item("⚙", "TV settings", "The TV's own settings") { try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {} }
         )
-        AlertDialog.Builder(this)
-            .setTitle("Bizzfy TV")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> pickTarget("movies", "Choose the app for Movies")
-                    1 -> pickTarget("live", "Choose the app for Live")
-                    2 -> {
-                        prefs().edit()
-                            .remove("last_media_pkg").remove("last_media_time")
-                            .remove("last_music_pkg").remove("last_music_time")
-                            .putLong("resume_cleared_at", System.currentTimeMillis())
-                            .apply()
-                        refreshResumeBox()
-                        Toast.makeText(this, "Continue Watching & Listening cleared", Toast.LENGTH_SHORT).show()
-                    }
-                    3 -> {
-                        prefs().edit().remove("favs").apply()
-                        rebuildAppsRow()
-                        Toast.makeText(this, "Favorites cleared", Toast.LENGTH_SHORT).show()
-                    }
-                    4 -> try { startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) } catch (_: Exception) {
-                        Toast.makeText(this, "Can't open Accounts on this TV", Toast.LENGTH_SHORT).show()
-                    }
-                    5 -> try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
-                    6 -> {
-                        val on = !TvSystem.arcAutoEnabled(this)
-                        TvSystem.setArcAuto(this, on)
-                        Toast.makeText(
-                            this,
-                            if (on) "Sound will switch back to the home theatre whenever it is on" else "Automatic home theatre sound is off",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                    7 -> {
-                        TvSystem.reconnectWifi(this)
-                        Toast.makeText(this, "Reconnecting Wi-Fi…", Toast.LENGTH_SHORT).show()
-                    }
-                    8 -> Backup.backup(this) { ok ->
-                        runOnUiThread { Toast.makeText(this, if (ok) "Settings backed up to Download/bizzfy-settings.json" else "Backup failed", Toast.LENGTH_LONG).show() }
-                    }
-                    9 -> Backup.restore(this) { ok ->
-                        runOnUiThread {
-                            if (ok) { Toast.makeText(this, "Settings restored", Toast.LENGTH_SHORT).show(); loadApps(false); refreshMatches(); refreshPins() }
-                            else Toast.makeText(this, "No backup found (Download/bizzfy-settings.json)", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                    10 -> showScreensaverDelay()
-                }
-            }
-            .show()
+        panel.show("profile", "Bizzfy TV", items)
     }
 
-    /** How long the TV waits idle before the now-playing screensaver appears (sleep_timeout). */
-    private fun showScreensaverDelay() {
-        val labels = arrayOf("2 minutes", "5 minutes", "10 minutes", "30 minutes", "Never")
-        val values = arrayOf(120000L, 300000L, 600000L, 1800000L, 86400000L)
-        AlertDialog.Builder(this)
-            .setTitle("Screensaver after")
-            .setItems(labels) { _, which ->
-                TvSystem.shellAsync(this, "settings put secure sleep_timeout ${values[which]}")
-                Toast.makeText(this, "Screensaver after ${labels[which].lowercase()}", Toast.LENGTH_SHORT).show()
+    private fun screensaverDelayLabel(): String = when (prefs().getLong("ss_delay_ms", 600000L)) {
+        0L -> "Off"; 120000L -> "After 2 min"; 300000L -> "After 5 min"; 600000L -> "After 10 min"; 1800000L -> "After 30 min"; else -> "Custom"
+    }
+
+    /** How long the TV waits idle before the now-playing screensaver appears. */
+    private fun showScreensaverDelay(back: () -> Unit) {
+        val labels = listOf("2 minutes", "5 minutes", "10 minutes", "30 minutes", "Never")
+        val values = listOf(120000L, 300000L, 600000L, 1800000L, 0L)
+        val items = labels.mapIndexed { i, label ->
+            OverlayPanel.Item(if (values[i] == 0L) "✕" else "☾", label) {
+                prefs().edit().putLong("ss_delay_ms", values[i]).apply()
+                runOnUiThread { Toast.makeText(this, if (values[i] == 0L) "Screensaver off" else "Screensaver after ${label.lowercase()}", Toast.LENGTH_SHORT).show() }
             }
-            .show()
+        }
+        panel.show("ssdelay", "Screensaver after", items, back = back)
     }
 
     // ---------- Hero backdrop slideshow ----------
