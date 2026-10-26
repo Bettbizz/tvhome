@@ -233,6 +233,45 @@ internal object MovieBoxApi {
 
     /** oneroom deep link onto the exact detail/player page (same route the Resume tile uses). */
     fun deepLink(subjectId: String) = "oneroom://com.community.mbox.tv/tv/detail_player?subjectId=$subjectId"
+
+    /** A trending/home item straight from MovieBox's catalog: already has the subjectId, so it deep-links with no lookup. */
+    data class Trend(val subjectId: String, val title: String, val subjectType: Int, val poster: String?, val banner: String?)
+
+    /**
+     * MovieBox's own home feed (/wefeed-tv-bff/home/operating) flattened into a trending list: every entry is a real
+     * catalog subject with its subjectId, poster (cover) and landscape bannerImage. Far better than TMDB for this TV
+     * because each tile then opens the exact title with no title-matching. "Continue watching" sections are skipped
+     * (the launcher already has its own Resume tile). Refresh it hourly for an up-to-date list.
+     */
+    fun trending(ctx: Context): List<Trend> {
+        val json = fetch(ctx, "/wefeed-tv-bff/home/operating",
+            mapOf("page" to "1", "perPage" to "30", "host" to HOST_PARAM)) ?: return emptyList()
+        val out = LinkedHashMap<String, Trend>()
+        runCatching {
+            val items = JSONObject(json).optJSONObject("data")?.optJSONArray("items") ?: return@runCatching
+            for (i in 0 until items.length()) {
+                val section = items.optJSONObject(i) ?: continue
+                if (section.optString("title").lowercase().contains("continue")) continue
+                val subs = section.optJSONArray("subjects") ?: continue
+                for (j in 0 until subs.length()) {
+                    val s = subs.optJSONObject(j) ?: continue
+                    val sid = s.optString("subjectId"); val title = s.optString("title")
+                    if (sid.isEmpty() || title.isEmpty() || out.containsKey(sid)) continue
+                    out[sid] = Trend(
+                        sid, title, s.optInt("subjectType"),
+                        s.optJSONObject("cover")?.optString("url")?.ifEmpty { null },
+                        s.optJSONObject("bannerImage")?.optString("url")?.ifEmpty { null }
+                    )
+                }
+            }
+        }
+        Log.i(TAG, "trending: ${out.size} items")
+        return out.values.toList()
+    }
+
+    /** Raw home feed (bring-up). */
+    fun rawHome(ctx: Context): String? =
+        fetch(ctx, "/wefeed-tv-bff/home/operating", mapOf("page" to "1", "perPage" to "30", "host" to HOST_PARAM))
 }
 
 /** AES/GCM decode of the gateway's time-correction payload (key = secret[0..16) as UTF-8). */

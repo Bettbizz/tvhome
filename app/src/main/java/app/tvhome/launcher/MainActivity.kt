@@ -60,7 +60,9 @@ internal data class TmdbItem(
     val overview: String,
     val backdropUrl: String,
     val tileUrl: String,
-    val mediaType: String
+    val mediaType: String,
+    // When the item came from MovieBox's own feed we already know its subjectId, so tiles deep-link with no lookup.
+    val subjectId: String? = null
 )
 
 internal class Tile(
@@ -579,7 +581,7 @@ class MainActivity : Activity() {
                     recordMedia(AppCatalog.MBOX)
                     TvSystem.startActivityView(this@MainActivity, MovieBoxHistory.deepLink(resumeId))
                 } else {
-                    openMovieByTitle(currentHeroTitle() ?: "")
+                    openMovie(currentHeroSubjectId(), currentHeroTitle() ?: "")
                 }
             }
             setOnLongClickListener {
@@ -757,7 +759,7 @@ class MainActivity : Activity() {
         refreshPins()
         refreshContinueMovie()
         TvSystem.warmUpTvCtl(this)
-        if (trendingMovies.isEmpty()) fetchTmdbTrending()
+        if (trendingMovies.isEmpty()) fetchTrending()
     }
 
     override fun onStop() {
@@ -824,7 +826,7 @@ class MainActivity : Activity() {
         }
         for (m in trendingMovies.filter { it.title.lowercase().contains(query) }) {
             labels.add("Trending: ${m.title}")
-            actions.add { openMovieByTitle(m.title) }
+            actions.add { openMovie(m.subjectId, m.title) }
         }
         // Search the streaming apps directly (opens the app and runs its own search for the query)
         val searchApps = listOf(
@@ -1019,7 +1021,7 @@ class MainActivity : Activity() {
                 it.coverUrl ?: "", resume = true, subjectId = it.subjectId, percent = it.percent)
         }
         heroItems = listOfNotNull(resume) + trendingMovies.map {
-            HeroItem(it.title, it.overview, "TRENDING ${it.mediaType.uppercase()}", it.backdropUrl)
+            HeroItem(it.title, it.overview, "TRENDING ${it.mediaType.uppercase()}", it.backdropUrl, subjectId = it.subjectId)
         }
         if (currentHeroIndex >= heroItems.size) currentHeroIndex = 0
     }
@@ -1454,6 +1456,23 @@ class MainActivity : Activity() {
     /** The title currently shown in the hero banner, when it's a trending title (not the resume item). */
     private fun currentHeroTitle(): String? = heroItems.getOrNull(currentHeroIndex)?.takeIf { !it.resume }?.title
 
+    /** The MovieBox subjectId of the current trending hero item, when it came from MovieBox's own feed. */
+    private fun currentHeroSubjectId(): String? = heroItems.getOrNull(currentHeroIndex)?.takeIf { !it.resume }?.subjectId
+
+    /**
+     * Open a trending movie: if we already know its MovieBox subjectId (items from MovieBox's own feed), deep-link
+     * straight onto it; otherwise resolve it by title. Respects the user's chosen Movies app.
+     */
+    private fun openMovie(subjectId: String?, title: String) {
+        if (targetPkg("movies") != AppCatalog.MBOX) { openTarget("movies", "Movies"); return }
+        if (!subjectId.isNullOrEmpty()) {
+            recordMedia(AppCatalog.MBOX)
+            TvSystem.startActivityView(this, MovieBoxApi.deepLink(subjectId))
+            return
+        }
+        openMovieByTitle(title)
+    }
+
     /**
      * Open the exact movie for a trending tile / Watch now: when the Movies app is MovieBox, resolve the title to its
      * MovieBox subjectId and deep-link straight onto it (like Resume); otherwise just open the chosen Movies app.
@@ -1731,6 +1750,38 @@ class MainActivity : Activity() {
 
     // ---------- TMDB ----------
 
+    private var trendingRefreshScheduled = false
+    // Re-pull MovieBox's trending feed every hour so the row stays current.
+    private val hourlyTrending = object : Runnable {
+        override fun run() { trendingRefreshScheduled = false; fetchTrending() }
+    }
+
+    /**
+     * Trending row from MovieBox's own home feed (catalog-backed, each tile carries its subjectId for an exact
+     * deep-link). Falls back to TMDB only if MovieBox returns nothing (e.g. not installed / signed out). Refreshes hourly.
+     */
+    private fun fetchTrending() {
+        Thread {
+            val mb = runCatching { MovieBoxApi.trending(this) }.getOrDefault(emptyList())
+            runOnUiThread {
+                if (mb.isNotEmpty()) {
+                    trendingMovies = mb.map {
+                        val img = it.banner ?: it.poster ?: ""
+                        TmdbItem(it.title, "", img, img, if (it.subjectType == 1) "movie" else "tv", it.subjectId)
+                    }
+                    trendingRetries = 0
+                    updateHeroAndShelves()
+                } else if (trendingMovies.isEmpty()) {
+                    fetchTmdbTrending()                 // fallback source
+                }
+                if (!trendingRefreshScheduled) {
+                    trendingRefreshScheduled = true
+                    heroBackdropImage.postDelayed(hourlyTrending, 3_600_000L)
+                }
+            }
+        }.start()
+    }
+
     private fun fetchTmdbTrending() {
         Thread {
             try {
@@ -1810,7 +1861,7 @@ class MainActivity : Activity() {
                     iconDrawable = null,
                     imageUrl = movie.tileUrl.ifEmpty { null },
                     glyph = if (movie.tileUrl.isEmpty()) movie.title.take(2).uppercase() else null,
-                    onClick = { openMovieByTitle(movie.title) },
+                    onClick = { openMovie(movie.subjectId, movie.title) },
                     onFocused = { previewHero(index) }
                 )
             }

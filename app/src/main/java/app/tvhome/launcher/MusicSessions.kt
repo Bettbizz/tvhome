@@ -155,6 +155,13 @@ class MusicCmdReceiver : BroadcastReceiver() {
                 android.util.Log.i("TvMbox", "resolve('$kw') = $hit -> ${hit?.let { MovieBoxApi.deepLink(it.subjectId) }}")
             }.start()
         }
+        if (intent.hasExtra("mbHome")) {
+            val app = ctx.applicationContext
+            Thread {
+                android.util.Log.i("TvMbox", "trending = ${MovieBoxApi.trending(app).take(8).map { it.title }}")
+                android.util.Log.i("TvMbox", "rawHome = ${MovieBoxApi.rawHome(app)?.take(1200)}")
+            }.start()
+        }
         if (intent.hasExtra("dumpScreen")) InputSwitchService.dumpScreen()
         if (intent.hasExtra("ssNow")) InputSwitchService.forceScreensaver()
         if (intent.hasExtra("home")) InputSwitchService.goHome()
