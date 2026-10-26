@@ -579,7 +579,7 @@ class MainActivity : Activity() {
                     recordMedia(AppCatalog.MBOX)
                     TvSystem.startActivityView(this@MainActivity, MovieBoxHistory.deepLink(resumeId))
                 } else {
-                    openTarget("movies", "Movies")
+                    openMovieByTitle(currentHeroTitle() ?: "")
                 }
             }
             setOnLongClickListener {
@@ -824,7 +824,7 @@ class MainActivity : Activity() {
         }
         for (m in trendingMovies.filter { it.title.lowercase().contains(query) }) {
             labels.add("Trending: ${m.title}")
-            actions.add { openTarget("movies", "Movies") }
+            actions.add { openMovieByTitle(m.title) }
         }
         // Search the streaming apps directly (opens the app and runs its own search for the query)
         val searchApps = listOf(
@@ -1451,6 +1451,27 @@ class MainActivity : Activity() {
         TvSystem.resumeOrLaunch(this, pkg)
     }
 
+    /** The title currently shown in the hero banner, when it's a trending title (not the resume item). */
+    private fun currentHeroTitle(): String? = heroItems.getOrNull(currentHeroIndex)?.takeIf { !it.resume }?.title
+
+    /**
+     * Open the exact movie for a trending tile / Watch now: when the Movies app is MovieBox, resolve the title to its
+     * MovieBox subjectId and deep-link straight onto it (like Resume); otherwise just open the chosen Movies app.
+     * The resolve does network + a token read, so it runs off the UI thread; falls back to opening MovieBox if it fails.
+     */
+    private fun openMovieByTitle(title: String) {
+        if (title.isBlank() || targetPkg("movies") != AppCatalog.MBOX) { openTarget("movies", "Movies"); return }
+        Toast.makeText(this, "Opening “$title”…", Toast.LENGTH_SHORT).show()
+        recordMedia(AppCatalog.MBOX)
+        Thread {
+            val hit = MovieBoxApi.resolve(this, title)
+            runOnUiThread {
+                if (hit != null) TvSystem.startActivityView(this, MovieBoxApi.deepLink(hit.subjectId))
+                else openTarget("movies", "Movies")
+            }
+        }.start()
+    }
+
     private fun pickTarget(slot: String, title: String) {
         val list = apps
         if (list.isEmpty()) {
@@ -1789,7 +1810,7 @@ class MainActivity : Activity() {
                     iconDrawable = null,
                     imageUrl = movie.tileUrl.ifEmpty { null },
                     glyph = if (movie.tileUrl.isEmpty()) movie.title.take(2).uppercase() else null,
-                    onClick = { openTarget("movies", "Movies") },
+                    onClick = { openMovieByTitle(movie.title) },
                     onFocused = { previewHero(index) }
                 )
             }
