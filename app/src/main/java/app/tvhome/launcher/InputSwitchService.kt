@@ -568,9 +568,9 @@ class InputSwitchService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event?.let { catalogEvent(it) }
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            // The user navigated: reset the idle timer and drop the screensaver if it was showing
-            lastInteraction = SystemClock.uptimeMillis()
-            if (screensaver != null) hideScreensaver()
+            // Reset the idle timer when another app's window appears (not our own overlay, which would self-dismiss).
+            // The screensaver itself is dismissed by a key press (onKeyEvent), not by window events.
+            if (event.packageName?.toString() != packageName) lastInteraction = SystemClock.uptimeMillis()
             event.packageName?.toString()?.let { RecentApps.record(this, it) }
             // A different app came to the front: apply its saved picture/sound profile (once per app change)
             event.packageName?.toString()?.let { pkg ->
