@@ -1751,6 +1751,8 @@ class MainActivity : Activity() {
     // ---------- TMDB ----------
 
     private var trendingRefreshScheduled = false
+    // Once MovieBox's catalog-backed trending has loaded, a slow TMDB fallback must not overwrite it.
+    @Volatile private var trendingIsMovieBox = false
     // Re-pull MovieBox's trending feed every hour so the row stays current.
     private val hourlyTrending = object : Runnable {
         override fun run() { trendingRefreshScheduled = false; fetchTrending() }
@@ -1765,9 +1767,10 @@ class MainActivity : Activity() {
             val mb = runCatching { MovieBoxApi.trending(this) }.getOrDefault(emptyList())
             runOnUiThread {
                 if (mb.isNotEmpty()) {
+                    trendingIsMovieBox = true
                     trendingMovies = mb.map {
                         val img = it.banner ?: it.poster ?: ""
-                        TmdbItem(it.title, "", img, img, if (it.subjectType == 1) "movie" else "tv", it.subjectId)
+                        TmdbItem(it.title, it.desc, img, img, if (it.subjectType == 1) "movie" else "tv", it.subjectId)
                     }
                     trendingRetries = 0
                     updateHeroAndShelves()
@@ -1820,12 +1823,14 @@ class MainActivity : Activity() {
                     }
 
                     runOnUiThread {
-                        trendingMovies = list
-                        trendingRetries = 0
-                        updateHeroAndShelves()
+                        if (!trendingIsMovieBox) {          // don't clobber MovieBox's catalog-backed list
+                            trendingMovies = list
+                            trendingRetries = 0
+                            updateHeroAndShelves()
+                        }
                     }
                 } else {
-                    runOnUiThread { heroDesc.text = "Couldn't load trending titles (error $code)." }
+                    runOnUiThread { if (trendingMovies.isEmpty()) heroDesc.text = "Couldn't load trending titles (error $code)." }
                 }
                 conn.disconnect()
             } catch (e: Exception) {

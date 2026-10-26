@@ -235,7 +235,7 @@ internal object MovieBoxApi {
     fun deepLink(subjectId: String) = "oneroom://com.community.mbox.tv/tv/detail_player?subjectId=$subjectId"
 
     /** A trending/home item straight from MovieBox's catalog: already has the subjectId, so it deep-links with no lookup. */
-    data class Trend(val subjectId: String, val title: String, val subjectType: Int, val poster: String?, val banner: String?)
+    data class Trend(val subjectId: String, val title: String, val subjectType: Int, val poster: String?, val banner: String?, val desc: String)
 
     /**
      * MovieBox's own home feed (/wefeed-tv-bff/home/operating) flattened into a trending list: every entry is a real
@@ -257,10 +257,16 @@ internal object MovieBoxApi {
                     val s = subs.optJSONObject(j) ?: continue
                     val sid = s.optString("subjectId"); val title = s.optString("title")
                     if (sid.isEmpty() || title.isEmpty() || out.containsKey(sid)) continue
+                    val bits = listOfNotNull(
+                        s.optString("genre").replace(",", " · ").ifEmpty { null },
+                        s.optString("releaseDate").take(4).ifEmpty { null },
+                        s.optString("imdbRatingValue").ifEmpty { null }?.let { "IMDb $it" }
+                    )
                     out[sid] = Trend(
                         sid, title, s.optInt("subjectType"),
                         s.optJSONObject("cover")?.optString("url")?.ifEmpty { null },
-                        s.optJSONObject("bannerImage")?.optString("url")?.ifEmpty { null }
+                        s.optJSONObject("bannerImage")?.optString("url")?.ifEmpty { null },
+                        bits.joinToString("   ·   ")
                     )
                 }
             }

@@ -235,30 +235,43 @@ class InputSwitchService : AccessibilityService() {
     private val clockTick = object : Runnable {
         override fun run() {
             if (screensaver == null) return
-            if (MusicWatcher.latest?.playing != true) renderScreensaver(null)
+            renderScreensaver(MusicWatcher.latest)   // keep the clock current, whether or not music is playing
             mainHandler.postDelayed(this, 30_000)
         }
     }
 
     private fun showScreensaver() {
         fun dp(v: Int) = dpPx(v)
+        val center = android.view.Gravity.CENTER
+        // Date line above the clock (dim).
         val kicker = android.widget.TextView(this).apply {
-            setTextColor(android.graphics.Color.parseColor("#7DD3FC")); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD; letterSpacing = 0.2f
+            setTextColor(android.graphics.Color.parseColor("#5B6472")); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD; letterSpacing = 0.15f; gravity = center
         }
+        // The big clock - dim grey so it's easy on the panel in a dark room (dark-saving), still legible.
         val title = android.widget.TextView(this).apply {
-            setTextColor(android.graphics.Color.WHITE); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 44f)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD; maxLines = 2
+            setTextColor(android.graphics.Color.parseColor("#4B5563")); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 150f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD; maxLines = 1; gravity = center; includeFontPadding = false
         }
+        // Now-playing line below the clock (shown only while something is playing, e.g. Spotify).
         val artist = android.widget.TextView(this).apply {
-            setTextColor(android.graphics.Color.parseColor("#B3FFFFFF")); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 24f); maxLines = 1
+            setTextColor(android.graphics.Color.parseColor("#6B7280")); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 22f)
+            maxLines = 1; gravity = center
         }
         screensaverKicker = kicker; screensaverTitle = title; screensaverArtist = artist
         val col = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(64), dp(64), dp(64), dp(64)); addView(kicker); addView(title); addView(artist)
+            orientation = android.widget.LinearLayout.VERTICAL; gravity = center
+            setPadding(dp(48), dp(48), dp(48), dp(48))
+            addView(kicker); addView(title)
+            addView(artist, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) })
         }
-        val root = android.widget.FrameLayout(this).apply { setBackgroundColor(android.graphics.Color.parseColor("#0A0D14")); addView(col) }
+        val root = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(android.graphics.Color.BLACK); addView(col, android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            ).apply { gravity = center })
+        }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -279,14 +292,17 @@ class InputSwitchService : AccessibilityService() {
     }
 
     private fun renderScreensaver(np: TvSystem.NowPlaying?) {
+        val now = java.util.Date()
+        // The big clock and the date are always shown - including while Spotify is playing.
+        screensaverTitle?.text = android.text.format.DateFormat.getTimeFormat(this).format(now)
+        screensaverKicker?.text = android.text.format.DateFormat.getLongDateFormat(this).format(now)
         if (np != null && np.playing) {
-            screensaverKicker?.text = "NOW PLAYING · ${WatchListen.appLabel(this, np.pkg).uppercase()}"
-            screensaverTitle?.text = np.title ?: WatchListen.appLabel(this, np.pkg)
-            screensaverArtist?.text = np.artist ?: ""
+            val line = listOfNotNull(np.title, np.artist).joinToString("  —  ").ifEmpty { WatchListen.appLabel(this, np.pkg) }
+            screensaverArtist?.text = "♪  $line"
+            screensaverArtist?.visibility = android.view.View.VISIBLE
         } else {
-            screensaverKicker?.text = "BIZZFY TV"
-            screensaverTitle?.text = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date())
-            screensaverArtist?.text = android.text.format.DateFormat.getLongDateFormat(this).format(java.util.Date())
+            screensaverArtist?.text = ""
+            screensaverArtist?.visibility = android.view.View.GONE
         }
     }
 
