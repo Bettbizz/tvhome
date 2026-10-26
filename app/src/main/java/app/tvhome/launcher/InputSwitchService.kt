@@ -212,7 +212,7 @@ class InputSwitchService : AccessibilityService() {
     private val screensaverListener: (TvSystem.NowPlaying?) -> Unit = { if (screensaver != null) renderScreensaver(it) }
 
     /** A big, dim analog clock drawn with Canvas (dim greys on black, easy on the panel in a dark room). */
-    private inner class AnalogClockView(ctx: Context) : android.view.View(ctx) {
+    private inner class AnalogClockView(ctx: android.content.Context) : android.view.View(ctx) {
         private fun p(color: String) = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             this.color = android.graphics.Color.parseColor(color); strokeCap = android.graphics.Paint.Cap.ROUND
         }
