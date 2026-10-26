@@ -149,8 +149,8 @@ class MusicCmdReceiver : BroadcastReceiver() {
         intent.getStringExtra("mbSearch")?.let { kw ->
             val app = ctx.applicationContext
             Thread {
-                val raw = MovieBoxApi.rawSuggest(app, kw)
-                android.util.Log.i("TvMbox", "rawSuggest('$kw') = ${raw?.take(1500)}")
+                android.util.Log.i("TvMbox", "rawSuggest('$kw') = ${MovieBoxApi.rawSuggest(app, kw)?.take(1500)}")
+                android.util.Log.i("TvMbox", "rawResult('$kw') = ${MovieBoxApi.rawResult(app, kw)?.take(1500)}")
                 val hit = MovieBoxApi.resolve(app, kw)
                 android.util.Log.i("TvMbox", "resolve('$kw') = $hit -> ${hit?.let { MovieBoxApi.deepLink(it.subjectId) }}")
             }.start()

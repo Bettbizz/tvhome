@@ -27,10 +27,10 @@ import java.net.URL
  */
 internal object MovieBoxApi {
     private const val TAG = "TvMbox"
-    // api6.aoneroom.com is MovieBox's own default base host (CacheIpPool.mHost); the others are fallbacks.
-    private val HOSTS = listOf("api6.aoneroom.com", "api4.aoneroom.com", "tv.aoneroom.com")
-    // The "host" query param MovieBox sends is the full base-URL string (CacheIpPool.g()); the BFF uses it for routing.
-    private const val HOST_PARAM = "https://api6.aoneroom.com"
+    // tv.aoneroom.com is the TV BFF host (verified); api6 kept only as a fallback.
+    private val HOSTS = listOf("tv.aoneroom.com", "api6.aoneroom.com")
+    // The "host" query param MovieBox sends is the full base-URL string (CacheIpPool.g()); the BFF uses it to pick the catalog.
+    private const val HOST_PARAM = "https://tv.aoneroom.com"
     // MovieBox keeps its login state (including the JWT) in this MMKV file, key "login_user" -> {"token":"eyJ..."}.
     private const val LOGIN_MMKV = "/data/data/com.community.mbox.tv/files/mmkv/kv_login"
     @Volatile private var timeOffset = 0L
@@ -144,6 +144,11 @@ internal object MovieBoxApi {
     fun rawSuggest(ctx: Context, keyword: String): String? =
         fetch(ctx, "/wefeed-tv-bff/search/suggest",
             mapOf("keyword" to keyword, "perPage" to "10", "host" to HOST_PARAM))
+
+    /** Raw result JSON (bring-up). */
+    fun rawResult(ctx: Context, keyword: String): String? =
+        fetch(ctx, "/wefeed-tv-bff/search/result",
+            mapOf("keyword" to keyword, "page" to "1", "perPage" to "20", "subjectType" to "0", "host" to HOST_PARAM))
 
     /**
      * Resolve a title to the best-matching MovieBox hit. Tries suggest, then the full result list.
