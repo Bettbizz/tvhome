@@ -146,6 +146,15 @@ class MusicCmdReceiver : BroadcastReceiver() {
             Playlists.load(ctx, id) { pl -> Log.i("TvMusic", "added ${pl?.name}: ${pl?.songs?.size} songs") }
         }
         intent.getStringExtra("removePlaylist")?.let { Playlists.idFrom(it)?.let { id -> Playlists.remove(ctx, id) } }
+        intent.getStringExtra("mbSearch")?.let { kw ->
+            val app = ctx.applicationContext
+            Thread {
+                val raw = MovieBoxApi.rawSuggest(app, kw)
+                android.util.Log.i("TvMbox", "rawSuggest('$kw') = ${raw?.take(1500)}")
+                val hit = MovieBoxApi.resolve(app, kw)
+                android.util.Log.i("TvMbox", "resolve('$kw') = $hit -> ${hit?.let { MovieBoxApi.deepLink(it.subjectId) }}")
+            }.start()
+        }
         if (intent.hasExtra("dumpScreen")) InputSwitchService.dumpScreen()
         if (intent.hasExtra("ssNow")) InputSwitchService.forceScreensaver()
         if (intent.hasExtra("home")) InputSwitchService.goHome()
