@@ -271,14 +271,15 @@ class InputSwitchService : AccessibilityService() {
     private fun maybeShowScreensaver() {
         if (screensaver != null) return
         val delay = screensaverDelayMs()
-        if (delay <= 0L) return
-        if (SystemClock.uptimeMillis() - lastInteraction < delay) return
+        val idle = SystemClock.uptimeMillis() - lastInteraction
         val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
-        if (!pm.isInteractive) return
-        // Only over the home screen or a music app, never over a video
         val top = topPackage()
         val safe = top == null || top == packageName || MusicApps.isMusic(this, top)
-        if (!safe) return
+        android.util.Log.i("TvScreen", "maybeSS delay=$delay idle=$idle interactive=${pm.isInteractive} top=$top safe=$safe")
+        if (delay <= 0L) return
+        if (idle < delay) return
+        if (!pm.isInteractive) return
+        if (!safe) return                        // only over the home screen or a music app, never over a video
         showScreensaver()
     }
 
