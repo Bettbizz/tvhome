@@ -669,12 +669,12 @@ class InputSwitchService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event?.let { catalogEvent(it) }
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            // Another app's window appearing counts as activity: reset the idle timer and drop the screensaver.
-            // Guard against our own overlay: it has no package name (or ours) and, when added, fires a window
-            // event itself — a short grace period after showing stops that from dismissing it instantly.
+            // When another app's window appears, drop the screensaver (but DON'T treat it as user activity: background
+            // apps fire window events on their own, which would keep resetting the idle timer so the screensaver never
+            // appears. Real activity is a remote key press, handled in onKeyEvent). A short grace after showing stops
+            // our own overlay's window event from dismissing it instantly.
             val wpkg = event.packageName?.toString()
             if (wpkg != null && wpkg != packageName) {
-                lastInteraction = SystemClock.uptimeMillis()
                 if (screensaver != null && SystemClock.uptimeMillis() - screensaverShownAt > 1500L) hideScreensaver()
             }
             event.packageName?.toString()?.let { RecentApps.record(this, it) }
