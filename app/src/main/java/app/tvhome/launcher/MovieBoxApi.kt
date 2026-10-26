@@ -1,10 +1,14 @@
 package app.tvhome.launcher
 
 import android.content.Context
+import android.os.Build
+import android.provider.Settings
 import android.util.Base64
 import android.util.Log
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.Locale
+import java.util.TimeZone
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import javax.net.ssl.HttpsURLConnection
@@ -36,6 +40,7 @@ internal object MovieBoxApi {
     @Volatile private var timeOffset = 0L
     @Volatile private var cachedSecret: String? = null
     @Volatile private var cachedToken: String? = null
+    @Volatile private var cachedClientInfo: String? = null
 
     /**
      * The signing secret is NOT shipped with the launcher. It is read at runtime from MovieBox's own installed app
@@ -67,6 +72,39 @@ internal object MovieBoxApi {
         return t
     }
 
+    /**
+     * The X-Client-Info header MovieBox's header interceptor (mg.b.c()) sends: a compact JSON of app + device + region
+     * info. The BFF needs it to pick a catalog (without it, searches return code:0 ok but empty items). Built from the
+     * installed MovieBox's package info + this device's build/locale.
+     */
+    private fun clientInfo(ctx: Context): String {
+        cachedClientInfo?.let { return it }
+        val pi = runCatching { ctx.packageManager.getPackageInfo(AppCatalog.MBOX, 0) }.getOrNull()
+        val vCode = pi?.let {
+            if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else @Suppress("DEPRECATION") it.versionCode.toLong()
+        } ?: 0L
+        val aid = runCatching {
+            Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID)
+        }.getOrNull() ?: ""
+        val json = JSONObject()
+            .put("package_name", AppCatalog.MBOX)
+            .put("version_name", pi?.versionName ?: "")
+            .put("version_code", vCode)
+            .put("os", "android")
+            .put("os_version", Build.VERSION.RELEASE)
+            .put("device_id", aid)
+            .put("brand", Build.BRAND)
+            .put("model", Build.MODEL)
+            .put("system_language", Locale.getDefault().language)
+            .put("net", "WIFI")
+            .put("region", Locale.getDefault().country)
+            .put("timezone", TimeZone.getDefault().id)
+            .put("sp_code", "")
+            .toString()
+        cachedClientInfo = json
+        return json
+    }
+
     data class Hit(val subjectId: String, val title: String, val subjectType: Int, val cover: String?)
 
     private fun sign(secret: String, method: String, path: String, sortedDecodedQuery: String, bodyMd5Hex: String = ""): String {
@@ -80,7 +118,7 @@ internal object MovieBoxApi {
     }
 
     /** One signed GET. Returns body on 200, "GW.4410:<encTime>" on a time rejection, or "401" when the token is stale. */
-    private fun get(secret: String, token: String?, host: String, path: String, query: Map<String, String>): String? {
+    private fun get(secret: String, token: String?, clientInfo: String, host: String, path: String, query: Map<String, String>): String? {
         val sorted = query.toSortedMap()
         val signQuery = sorted.entries.joinToString("&") { "${it.key}=${it.value}" }         // decoded, for the signature
         val urlQuery = sorted.entries.joinToString("&") { "${it.key}=${enc(it.value)}" }      // encoded, for the URL
@@ -90,8 +128,8 @@ internal object MovieBoxApi {
                 requestMethod = "GET"
                 connectTimeout = 8000; readTimeout = 8000
                 setRequestProperty("x-tr-signature", sigHeader)
-                setRequestProperty("x-tr-devtype", "tv")
-                setRequestProperty("x-tr-region", "KE")
+                setRequestProperty("X-Client-Info", clientInfo)
+                setRequestProperty("X-Client-Status", "1")
                 if (!token.isNullOrEmpty()) setRequestProperty("Authorization", "Bearer $token")
             }
             val code = conn.responseCode
@@ -115,18 +153,18 @@ internal object MovieBoxApi {
         }
     }
 
-    private fun getWithTimeFix(ctx: Context, secret: String, host: String, path: String, query: Map<String, String>): String? {
-        var r = get(secret, token(ctx), host, path, query) ?: return null
+    private fun getWithTimeFix(ctx: Context, secret: String, ci: String, host: String, path: String, query: Map<String, String>): String? {
+        var r = get(secret, token(ctx), ci, host, path, query) ?: return null
         if (r == "401") {                                   // stale token → re-read MovieBox's current one and retry once
             Log.i(TAG, "401, refreshing token")
-            r = get(secret, token(ctx, force = true), host, path, query) ?: return null
+            r = get(secret, token(ctx, force = true), ci, host, path, query) ?: return null
         }
         if (r.startsWith("GW.4410:")) {
             val serverTime = GatewayTime.decode(r.removePrefix("GW.4410:"), secret)
             if (serverTime > 0) {
                 timeOffset = serverTime - System.currentTimeMillis()
                 Log.i(TAG, "clock off by ${timeOffset}ms, retrying")
-                val r2 = get(secret, token(ctx), host, path, query)
+                val r2 = get(secret, token(ctx), ci, host, path, query)
                 return if (r2 != null && !r2.startsWith("GW.4410:") && r2 != "401") r2 else null
             }
             return null
@@ -138,7 +176,8 @@ internal object MovieBoxApi {
     private fun fetch(ctx: Context, path: String, query: Map<String, String>): String? {
         val secret = secret(ctx)
         if (secret.isEmpty()) { Log.w(TAG, "no MovieBox secret (app not installed?)"); return null }
-        for (h in HOSTS) { val r = getWithTimeFix(ctx, secret, h, path, query); if (r != null) return r }
+        val ci = clientInfo(ctx)
+        for (h in HOSTS) { val r = getWithTimeFix(ctx, secret, ci, h, path, query); if (r != null) return r }
         return null
     }
 
