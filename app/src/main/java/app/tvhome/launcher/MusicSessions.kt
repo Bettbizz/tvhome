@@ -43,6 +43,13 @@ internal object MusicSessions {
         return true
     }
 
+    /** Resume playback on the music app in the background (no window). false if there's no reachable session. */
+    fun resume(ctx: Context, pkg: String = "com.spotify.tv.android"): Boolean {
+        val c = controller(ctx, pkg) ?: return false
+        c.transportControls.play()
+        return true
+    }
+
     // SHUFFLE_MODE_NONE = 0, SHUFFLE_MODE_ALL = 1; REPEAT_MODE_NONE/ONE/ALL = 0/1/2. These TransportControls methods
     // are on the platform class only from API 29; called by reflection so the build doesn't depend on them.
     private fun tc(ctx: Context, pkg: String): Any? = controller(ctx, pkg)?.transportControls

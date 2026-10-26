@@ -858,6 +858,7 @@ class MainActivity : Activity() {
                 ui { self() }
             },
             OverlayPanel.Item("☾", "Screensaver delay", screensaverDelayLabel()) { showScreensaverDelay(self) },
+            OverlayPanel.Item("◷", "Screensaver style", screensaverStyleLabel()) { showScreensaverStyle(self) },
             OverlayPanel.Item("↻", "Reconnect Wi-Fi", "If the connection drops") {
                 TvSystem.reconnectWifi(this); ui { Toast.makeText(this, "Reconnecting Wi-Fi…", Toast.LENGTH_SHORT).show() }
             },
@@ -888,6 +889,23 @@ class MainActivity : Activity() {
 
     private fun screensaverDelayLabel(): String = when (prefs().getLong("ss_delay_ms", 600000L)) {
         0L -> "Off"; 120000L -> "After 2 min"; 300000L -> "After 5 min"; 600000L -> "After 10 min"; 1800000L -> "After 30 min"; else -> "Custom"
+    }
+
+    private fun screensaverStyleLabel(): String = when (prefs().getString("ss_style", "analog")) {
+        "digital" -> "Digital clock"; "nowplaying" -> "Now playing"; else -> "Analog clock"
+    }
+
+    /** Which screensaver face shows: a big analog clock, a big digital clock, or the original now-playing card. */
+    private fun showScreensaverStyle(back: () -> Unit) {
+        val opts = listOf("◷" to ("analog" to "Analog clock"), "◴" to ("digital" to "Digital clock"), "♪" to ("nowplaying" to "Now playing"))
+        val items = opts.map { (icon, pair) ->
+            val (value, label) = pair
+            OverlayPanel.Item(icon, label) {
+                prefs().edit().putString("ss_style", value).apply()
+                runOnUiThread { Toast.makeText(this, "Screensaver: $label", Toast.LENGTH_SHORT).show() }
+            }
+        }
+        panel.show("ssstyle", "Screensaver style", items, back = back)
     }
 
     /** How long the TV waits idle before the now-playing screensaver appears. */
@@ -1642,7 +1660,9 @@ class MainActivity : Activity() {
         }
         listenCard.playPause?.text = if (np.playing) "❚❚" else "▶"
         listenCard.controls?.visibility = View.VISIBLE
-        listenCard.main.setOnClickListener { TvSystem.resumeOrLaunch(this, np.pkg) }
+        listenCard.main.setOnClickListener {
+            if (isMusicApp(np.pkg)) playMusicAppFromHome(np.pkg) else TvSystem.resumeOrLaunch(this, np.pkg)
+        }
         listenCard.box.visibility = View.VISIBLE
     }
 
@@ -1742,10 +1762,23 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
         }
         card.main.setOnClickListener {
-            recordMedia(pkg)
-            TvSystem.resumeOrLaunch(this, pkg)   // resume where it was if still running (no splash)
+            if (isMusicApp(pkg)) playMusicAppFromHome(pkg)        // music: just play, stay on the home screen
+            else { recordMedia(pkg); TvSystem.resumeOrLaunch(this, pkg) }   // video: open it (resume if running)
         }
         card.box.visibility = View.VISIBLE
+    }
+
+    /**
+     * Play a music app (e.g. Spotify) straight from the home screen without going through Watch + Listen: resume it in
+     * the background via its media session if it has one, otherwise open the app so it can start.
+     */
+    private fun playMusicAppFromHome(pkg: String) {
+        recordMedia(pkg)
+        if (MusicSessions.resume(this, pkg)) {
+            Toast.makeText(this, "Playing on ${WatchListen.appLabel(this, pkg)}", Toast.LENGTH_SHORT).show()
+        } else {
+            TvSystem.resumeOrLaunch(this, pkg)
+        }
     }
 
     // ---------- TMDB ----------

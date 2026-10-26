@@ -206,7 +206,44 @@ class InputSwitchService : AccessibilityService() {
     private var screensaverTitle: android.widget.TextView? = null
     private var screensaverArtist: android.widget.TextView? = null
     private var screensaverKicker: android.widget.TextView? = null
+    private var screensaverClock: AnalogClockView? = null
+    // Which screensaver face: "analog" (default), "digital", or "nowplaying" (the original now-playing card).
+    private var screensaverStyle: String = "analog"
     private val screensaverListener: (TvSystem.NowPlaying?) -> Unit = { if (screensaver != null) renderScreensaver(it) }
+
+    /** A big, dim analog clock drawn with Canvas (dim greys on black, easy on the panel in a dark room). */
+    private inner class AnalogClockView(ctx: Context) : android.view.View(ctx) {
+        private fun p(color: String) = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = android.graphics.Color.parseColor(color); strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+        private val dial = p("#30363F").apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = dpPx(3).toFloat() }
+        private val tick = p("#3A4150")
+        private val hourHand = p("#5B6472").apply { strokeWidth = dpPx(10).toFloat() }
+        private val minHand = p("#5B6472").apply { strokeWidth = dpPx(6).toFloat() }
+        private val dot = p("#6B7280")
+        override fun onDraw(cv: android.graphics.Canvas) {
+            val cx = width / 2f; val cy = height / 2f
+            val r = minOf(width, height) / 2f - dpPx(8)
+            cv.drawCircle(cx, cy, r, dial)
+            for (i in 0 until 12) {
+                val a = Math.toRadians(i * 30.0)
+                val hour = i % 3 == 0
+                val inner = if (hour) r * 0.84f else r * 0.90f
+                tick.strokeWidth = dpPx(if (hour) 4 else 2).toFloat()
+                cv.drawLine(
+                    cx + Math.sin(a).toFloat() * inner, cy - Math.cos(a).toFloat() * inner,
+                    cx + Math.sin(a).toFloat() * r * 0.97f, cy - Math.cos(a).toFloat() * r * 0.97f, tick
+                )
+            }
+            val c = java.util.Calendar.getInstance()
+            val h = c.get(java.util.Calendar.HOUR); val m = c.get(java.util.Calendar.MINUTE)
+            val ha = Math.toRadians((h + m / 60.0) * 30.0)
+            val ma = Math.toRadians(m * 6.0)
+            cv.drawLine(cx, cy, cx + Math.sin(ha).toFloat() * r * 0.5f, cy - Math.cos(ha).toFloat() * r * 0.5f, hourHand)
+            cv.drawLine(cx, cy, cx + Math.sin(ma).toFloat() * r * 0.8f, cy - Math.cos(ma).toFloat() * r * 0.8f, minHand)
+            cv.drawCircle(cx, cy, dpPx(7).toFloat(), dot)
+        }
+    }
 
     private val screensaverCheck = object : Runnable {
         override fun run() {
@@ -240,29 +277,43 @@ class InputSwitchService : AccessibilityService() {
         }
     }
 
+    private fun screensaverStylePref(): String =
+        getSharedPreferences("tvhome", MODE_PRIVATE).getString("ss_style", "analog") ?: "analog"
+
     private fun showScreensaver() {
         fun dp(v: Int) = dpPx(v)
         val center = android.view.Gravity.CENTER
-        // Date line above the clock (dim).
+        val style = screensaverStylePref()
+        screensaverStyle = style
+        val np = style == "nowplaying"
+        // Top line: a small label. For the now-playing face it's "NOW PLAYING · …"; otherwise the date.
         val kicker = android.widget.TextView(this).apply {
-            setTextColor(android.graphics.Color.parseColor("#5B6472")); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextColor(android.graphics.Color.parseColor(if (np) "#7DD3FC" else "#5B6472"))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (np) 16f else 18f)
             typeface = android.graphics.Typeface.DEFAULT_BOLD; letterSpacing = 0.15f; gravity = center
         }
-        // The big clock - dim grey so it's easy on the panel in a dark room (dark-saving), still legible.
+        // Digital clock / now-playing title (not used by the analog face).
         val title = android.widget.TextView(this).apply {
-            setTextColor(android.graphics.Color.parseColor("#4B5563")); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 150f)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD; maxLines = 1; gravity = center; includeFontPadding = false
+            setTextColor(android.graphics.Color.parseColor(if (np) "#FFFFFF" else "#4B5563"))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (np) 44f else 150f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD; maxLines = if (np) 2 else 1; gravity = center; includeFontPadding = false
         }
-        // Now-playing line below the clock (shown only while something is playing, e.g. Spotify).
+        // Bottom line: now-playing (clock faces) or the artist (now-playing face).
         val artist = android.widget.TextView(this).apply {
-            setTextColor(android.graphics.Color.parseColor("#6B7280")); setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 22f)
-            maxLines = 1; gravity = center
+            setTextColor(android.graphics.Color.parseColor(if (np) "#B3FFFFFF" else "#6B7280"))
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (np) 24f else 22f); maxLines = 1; gravity = center
         }
-        screensaverKicker = kicker; screensaverTitle = title; screensaverArtist = artist
+        val clock = if (style == "analog") AnalogClockView(this) else null
+        screensaverKicker = kicker; screensaverTitle = title; screensaverArtist = artist; screensaverClock = clock
         val col = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL; gravity = center
             setPadding(dp(48), dp(48), dp(48), dp(48))
-            addView(kicker); addView(title)
+            addView(kicker)
+            if (clock != null) {
+                addView(clock, android.widget.LinearLayout.LayoutParams(dp(440), dp(440)).apply { topMargin = dp(12); bottomMargin = dp(4) })
+            } else {
+                addView(title)
+            }
             addView(artist, android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(8) })
@@ -293,11 +344,27 @@ class InputSwitchService : AccessibilityService() {
 
     private fun renderScreensaver(np: TvSystem.NowPlaying?) {
         val now = java.util.Date()
-        // The big clock and the date are always shown - including while Spotify is playing.
-        screensaverTitle?.text = android.text.format.DateFormat.getTimeFormat(this).format(now)
+        val playing = np != null && np.playing
+        if (screensaverStyle == "nowplaying") {
+            // Original face: now-playing when something plays, otherwise a clock.
+            if (playing) {
+                screensaverKicker?.text = "NOW PLAYING · ${WatchListen.appLabel(this, np!!.pkg).uppercase()}"
+                screensaverTitle?.text = np!!.title ?: WatchListen.appLabel(this, np.pkg)
+                screensaverArtist?.text = np.artist ?: ""
+            } else {
+                screensaverKicker?.text = "BIZZFY TV"
+                screensaverTitle?.text = android.text.format.DateFormat.getTimeFormat(this).format(now)
+                screensaverArtist?.text = android.text.format.DateFormat.getLongDateFormat(this).format(now)
+            }
+            screensaverArtist?.visibility = android.view.View.VISIBLE
+            return
+        }
+        // Clock faces (analog / digital): date on top, now-playing as a small line below, both always showing the clock.
         screensaverKicker?.text = android.text.format.DateFormat.getLongDateFormat(this).format(now)
-        if (np != null && np.playing) {
-            val line = listOfNotNull(np.title, np.artist).joinToString("  —  ").ifEmpty { WatchListen.appLabel(this, np.pkg) }
+        if (screensaverStyle == "analog") screensaverClock?.invalidate()
+        else screensaverTitle?.text = android.text.format.DateFormat.getTimeFormat(this).format(now)
+        if (playing) {
+            val line = listOfNotNull(np!!.title, np.artist).joinToString("  —  ").ifEmpty { WatchListen.appLabel(this, np.pkg) }
             screensaverArtist?.text = "♪  $line"
             screensaverArtist?.visibility = android.view.View.VISIBLE
         } else {
@@ -309,6 +376,7 @@ class InputSwitchService : AccessibilityService() {
     private fun hideScreensaver() {
         val s = screensaver ?: return
         screensaver = null
+        screensaverClock = null
         MusicWatcher.removeListener(screensaverListener)
         mainHandler.removeCallbacks(clockTick)
         try { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(s) } catch (_: Exception) {}
