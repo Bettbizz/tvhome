@@ -122,7 +122,7 @@ class DjScreenView(ctx: Context) : View(ctx) {
         // song, artist, BPM and time left under the dial
         titleP.alpha = a; artistP.alpha = a; infoP.alpha = a
         var y = cy + r + dp(52f)
-        val title = s.title ?: if (i == 1) "—" else "Nothing playing"
+        val title = s.title?.takeIf { it.isNotBlank() } ?: if (s.playing || s.dur > 0) "Unknown song" else if (i == 1) "—" else "Nothing playing"
         cv.drawText(TextUtils.ellipsize(title, titleP, textW, TextUtils.TruncateAt.END).toString(), cx, y, titleP)
         y += dp(30f)
         s.artist?.let { cv.drawText(TextUtils.ellipsize(it, artistP, textW, TextUtils.TruncateAt.END).toString(), cx, y, artistP) }

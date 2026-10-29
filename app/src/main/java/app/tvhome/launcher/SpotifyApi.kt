@@ -188,12 +188,20 @@ internal object SpotifyApi {
         return if (code == 200) JSONObject(text).optString("product") else null
     }
 
-    /** Playback state of the deck's account: (is playing, track uri, progress ms, duration ms) or null. */
-    fun state(ctx: Context, deck: String): Triple<Boolean, String?, Pair<Long, Long>>? {
+    /**
+     * What a deck's account is playing. Spotify may play a song under another id than the one asked for (relinking,
+     * e.g. a regional copy); linkedFrom is then the id that was asked for.
+     */
+    class PlayState(val playing: Boolean, val uri: String?, val linkedFrom: String?, val title: String, val artist: String,
+                    val progressMs: Long, val durationMs: Long)
+
+    fun state(ctx: Context, deck: String): PlayState? {
         val (code, text) = call(ctx, deck, "GET", "/me/player")
         if (code != 200 || text.isBlank()) return null
         val o = JSONObject(text)
         val item = o.optJSONObject("item")
-        return Triple(o.optBoolean("is_playing"), item?.optString("uri"), o.optLong("progress_ms") to (item?.optLong("duration_ms") ?: 0L))
+        val s = item?.let { song(it) }
+        return PlayState(o.optBoolean("is_playing"), s?.uri, item?.optJSONObject("linked_from")?.optString("uri"),
+            s?.title ?: "", s?.artist ?: "", o.optLong("progress_ms"), item?.optLong("duration_ms") ?: 0L)
     }
 }

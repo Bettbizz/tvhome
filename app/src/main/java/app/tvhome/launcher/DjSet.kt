@@ -367,10 +367,17 @@ internal object DjSet {
     private fun refresh(d: Deck) {
         val a = app ?: return
         val st = SpotifyApi.state(a, d.api) ?: return
-        d.playing = st.first
-        d.progressMs = st.third.first; d.durationMs = st.third.second; d.progressAt = SystemClock.uptimeMillis()
-        val uri = st.second
-        if (uri != null && uri != d.track?.uri) d.track = pool.firstOrNull { it.uri == uri } ?: Track(uri, "", "").also { it.bpm = 0.0 }
+        d.playing = st.playing
+        d.progressMs = st.progressMs; d.durationMs = st.durationMs; d.progressAt = SystemClock.uptimeMillis()
+        val uri = st.uri ?: return
+        val mine = d.track
+        // the song we asked for, possibly under another id (Spotify relinks songs, e.g. to a regional copy)
+        if (mine != null && (uri == mine.uri || st.linkedFrom == mine.uri)) {
+            if (mine.title.isBlank() && st.title.isNotBlank()) d.track = Track(mine.uri, st.title, st.artist).also { it.bpm = mine.bpm; it.riddim = mine.riddim }
+            return
+        }
+        // Spotify moved on by itself: follow it, with the name Spotify gives
+        d.track = pool.firstOrNull { it.uri == uri || it.uri == st.linkedFrom } ?: Track(uri, st.title, st.artist)
     }
 
     private fun tick() {
