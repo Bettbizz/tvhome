@@ -82,6 +82,7 @@ internal object DjSet {
     private val riddimsDone = HashSet<String>()
     @Volatile private var riddimChecked: String? = null        // uri of the song whose riddim has been looked up
     private var mixLen = 0L                                     // ms the engine's transition takes (for the faders)
+    private var lastStyle = ""
     private var mixStartAt = 0L                                 // uptime when it starts (later than the command for a chorus)
 
     private var dadb: Dadb? = null
@@ -467,6 +468,7 @@ internal object DjSet {
         val fx = if (style == "blend" || style == "quick") listOf("none", "none", "flanger", "phaser").random() else "none"
         send("mix ${cur.name} ${other.name} $style $bars $fx $inMs")
         mixStartAt = SystemClock.uptimeMillis() + inMs
+        lastStyle = style
         mixLen = inMs + when (style) {
             "blend" -> (bars * barSec * 1000).toLong(); "quick" -> (4 * barSec * 1000).toLong(); "cut" -> (2 * barSec * 1000).toLong()
             else -> (3 * barSec * 1000).toLong()
@@ -493,6 +495,12 @@ internal object DjSet {
         val len = (mixLen - (mixStartAt - stateSince)).coerceAtLeast(1)
         val t = if (state == State.MIXING) ((SystemClock.uptimeMillis() - mixStartAt).toFloat() / len).coerceIn(0f, 1f) else 0f
         val down = 1f - ((t - 0.25f) / 0.75f).coerceIn(0f, 1f)
+        if (state == State.MIXING && lastStyle == "echo") {
+            // echo-out: a switch on the downbeat, not a fade
+            val switched = SystemClock.uptimeMillis() >= mixStartAt
+            decks[live].gain = if (switched) 0f else 1f; decks[1 - live].gain = if (switched) 1f else 0f
+            return
+        }
         decks[live].gain = if (state == State.MIXING) Math.sin(down * Math.PI / 2).toFloat() else 1f
         decks[1 - live].gain = if (state == State.MIXING) Math.sin(t * Math.PI / 2).toFloat() else 0f
     }

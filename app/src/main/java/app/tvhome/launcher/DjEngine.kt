@@ -43,7 +43,8 @@ import kotlin.math.sqrt
  *                   while the old one eases down from a quarter of the way in; basses swap over the halfway bar; the
  *                   old song can go through a flanger or phaser, with a gentle reverb wash on its way out
  *   cut             a short two-bar blend (for songs on the same riddim)
- *   echo            the old song echoes away and slides down over a beat while the new one rises over two bars
+ *   echo            the old song at full volume to the downbeat, its last half beat echoing away underneath while
+ *                   the new one drops in at full volume (the one changeover that isn't a slow fade)
  *   rewind          the old song spins back like a record pulled up, the new one drops on the next bar
  *
  * Commands on stdin:                                Events on stdout (each ends with " @<uptime ms>"):
@@ -487,14 +488,17 @@ object DjEngine {
                 mixEnd = at(n) + SR * 3
             }
             "echo" -> {
-                // the old song's last half beat goes into the echo and its volume slides away over a beat while
-                // the echoes fade; the new song rises over two bars
+                // The one changeover that isn't a slow fade, because it works by contrast: the old song at full
+                // volume right up to the downbeat, its last half beat thrown into the echo, then it stops (40 ms, no
+                // click) and its echoes step away underneath while the new song drops in at full volume.
                 echoLen = min(echo[0].size - 1, (beat * 0.75).toInt())
-                from.echoSend.ramp(start, SR / 50L, 0.0, 1.0)
-                from.echoSend.ramp(start + (beat / 2).toLong(), (beat / 2).toLong(), 1.0, 0.0)
-                from.x.ramp(start, beat.toLong(), 1.0, 0.0)
-                to.x.ramp(start, (2 * bar).toLong(), 0.0, 1.0)
-                mixEnd = start + (3 * bar).toLong()
+                val throwAt = start - (beat / 2).toLong()
+                from.echoSend.ramp(throwAt, SR / 100L, 0.0, 1.0)
+                from.echoSend.ramp(start, SR / 100L, 1.0, 0.0)
+                from.x.ramp(start, SR / 25L, 1.0, 0.0)
+                to.bass.set(1.0)
+                to.x.ramp(start, SR / 50L, 0.0, 1.0)
+                mixEnd = start + (2 * bar).toLong()
             }
             "rewind" -> {
                 val len = min(bar, SR * 1.8).toLong()
