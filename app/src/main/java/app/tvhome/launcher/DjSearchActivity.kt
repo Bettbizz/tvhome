@@ -18,11 +18,13 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * AI DJ > Start from a song: your playlists' songs (typing filters them) and, after a short pause in typing, any song
- * on Spotify. Choosing one starts a set that grows from it (DjSet.startFrom).
+ * AI DJ > Start from a song: songs you started sets from before (most recent first), your playlists' songs (typing
+ * filters both) and, after a short pause in typing, any song on Spotify. Choosing one starts a set that grows from it
+ * (DjSet.startFrom) and puts it at the top of the recent ones (last 20, prefs "dj_recent").
  */
 class DjSearchActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
+    private var recent: List<DjSet.Track> = emptyList()
     private var local: List<DjSet.Track> = emptyList()
     private var remote: List<DjSet.Track> = emptyList()
     private var shown: List<DjSet.Track> = emptyList()
@@ -35,6 +37,7 @@ class DjSearchActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+        recent = loadRecent()
         local = DjSet.tracksFrom(this, Playlists.ids(this)).distinctBy { it.uri }.sortedBy { it.title.lowercase() }
         val title = TextView(this).apply {
             text = "AI DJ · start from a song"; setTextColor(Color.parseColor("#9CA3AF"))
@@ -81,13 +84,16 @@ class DjSearchActivity : Activity() {
 
     private fun render() {
         val q = query.lowercase()
-        val mine = if (q.isEmpty()) local else local.filter { it.title.lowercase().contains(q) || it.artist.lowercase().contains(q) }
-        val more = remote.filter { r -> mine.none { it.uri == r.uri } }
-        shown = mine + more
+        fun matches(t: DjSet.Track) = q.isEmpty() || t.title.lowercase().contains(q) || t.artist.lowercase().contains(q)
+        val before = recent.filter { matches(it) }
+        val mine = local.filter { matches(it) && before.none { r -> r.uri == it.uri } }
+        val more = remote.filter { r -> mine.none { it.uri == r.uri } && before.none { it.uri == r.uri } }
+        shown = before + mine + more
         adapter.clear()
-        adapter.addAll(mine.map { "${it.title}  —  ${it.artist}" } + more.map { "♪ ${it.title}  —  ${it.artist}" })
+        adapter.addAll(before.map { "◷ ${it.title}  —  ${it.artist}" } + mine.map { "${it.title}  —  ${it.artist}" } +
+            more.map { "♪ ${it.title}  —  ${it.artist}" })
         hint.text = when {
-            q.isEmpty() -> "Your playlists · ${local.size} songs · type to search Spotify too"
+            q.isEmpty() -> (if (recent.isNotEmpty()) "◷ Recent · " else "") + "Your playlists · ${local.size} songs · type to search Spotify too"
             remote.isEmpty() && !remoteFailed -> "Your playlists: ${mine.size} · searching Spotify…"
             remoteFailed -> "Your playlists: ${mine.size} · Spotify search failed (check the internet)"
             else -> "Your playlists: ${mine.size} · Spotify (♪): ${more.size}"
@@ -103,12 +109,29 @@ class DjSearchActivity : Activity() {
         }.start()
     }
 
+    private fun recentPrefs() = getSharedPreferences("dj_recent", MODE_PRIVATE)
+
+    private fun loadRecent(): List<DjSet.Track> = try {
+        val arr = org.json.JSONArray(recentPrefs().getString("songs", "[]"))
+        (0 until arr.length()).map { arr.getJSONObject(it) }.map { DjSet.Track(it.getString("u"), it.getString("t"), it.optString("a")) }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private fun saveRecent(t: DjSet.Track) {
+        val list = (listOf(t) + loadRecent().filter { it.uri != t.uri }).take(20)
+        val arr = org.json.JSONArray()
+        list.forEach { arr.put(org.json.JSONObject().put("u", it.uri).put("t", it.title).put("a", it.artist)) }
+        recentPrefs().edit().putString("songs", arr.toString()).apply()
+    }
+
     private fun choose(t: DjSet.Track?) {
         t ?: return
         if (DjSet.running) {
             Toast.makeText(this, "Stop the DJ set first (Menu > AI DJ)", Toast.LENGTH_SHORT).show()
             return
         }
+        saveRecent(t)
         DjSet.startFrom(this, t)
         Toast.makeText(this, "AI DJ: starting from ${t.title}", Toast.LENGTH_SHORT).show()
         finish()
