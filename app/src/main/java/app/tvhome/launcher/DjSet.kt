@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
  * Each song gets its own changeover point, anywhere from about a minute in to three quarters through; no song plays
  * to its end. Ten seconds before it, the next song starts silently on the free deck, DjEngine beatmatches it, and the
  * changeover is picked at random each time, the way a selector varies it: long or quick blends with a bass swap (some
- * through a flanger or phaser, with a reverb wash on the way out), cuts on the downbeat, echo-outs and rewinds.
+ * through a flanger or phaser, with a reverb wash on the way out), cuts on the downbeat and echo-outs.
  * When a song is on a riddim, the next 3-5 songs are that riddim's most popular ones (DjRiddim), cut and blended into
  * each other; otherwise the next song is picked by tempo, energy and relevance (DjMusic).
  * When the set stops, a song playing on deck B moves to deck A at the same point, so the music simply carries on.
@@ -390,8 +390,8 @@ internal object DjSet {
 
     /**
      * The changeover, varied at random like a selector does: songs on the same riddim are mostly cut or quickly
-     * blended; close tempos get long or quick blends (some through a flanger or phaser), echo-outs and rewinds;
-     * far tempos (no beatmatch possible) an echo-out, a rewind or a cut.
+     * blended; close tempos get long or quick blends (some through a flanger or phaser) and echo-outs;
+     * far tempos (no beatmatch possible) an echo-out or a cut.
      * matched: the engine's "matched <bpm from> <bpm to> <rate> <delay>" line, or null when it couldn't match.
      */
     private fun startMix(matched: String?) {
@@ -405,9 +405,10 @@ internal object DjSet {
         val sameRiddim = other.track?.riddim != null && other.track?.riddim == cur.track?.riddim
         val r = Math.random()
         val style = when {
-            !matchedOk -> if (r < 0.45) "echo" else if (r < 0.85) "rewind" else "cut"
-            sameRiddim -> if (r < 0.45) "cut" else if (r < 0.75) "quick" else if (r < 0.9) "rewind" else "blend"
-            else -> if (r < 0.4) "blend" else if (r < 0.6) "quick" else if (r < 0.78) "echo" else if (r < 0.93) "rewind" else "cut"
+            // (no rewinds: they sounded odd in a set)
+            !matchedOk -> if (r < 0.6) "echo" else "cut"
+            sameRiddim -> if (r < 0.5) "cut" else if (r < 0.85) "quick" else "blend"
+            else -> if (r < 0.45) "blend" else if (r < 0.7) "quick" else if (r < 0.9) "echo" else "cut"
         }
         // blends last 8-20 s: the bar count (4, 8 or 16) closest to ~14 s at this tempo
         val barSec = 240.0 / bpm
@@ -417,7 +418,7 @@ internal object DjSet {
         mixLen = when (style) { "blend" -> (bars * barSec * 1000).toLong(); "quick" -> (4 * barSec * 1000).toLong(); else -> 3000L }
         setState(State.MIXING)
         Log.i(TAG, "mix ${cur.track?.title} -> ${other.track?.title}: $style $bars bars $fx (${matched ?: "no match"})")
-        say(when (style) { "cut" -> "Cut to"; "echo" -> "Echo out into"; "rewind" -> "Rewind… into"; else -> "Mixing into" } + " ${other.track?.title}")
+        say(when (style) { "cut" -> "Cut to"; "echo" -> "Echo out into"; else -> "Mixing into" } + " ${other.track?.title}")
     }
 
     private fun finishMix() {
