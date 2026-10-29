@@ -214,7 +214,8 @@ internal object DjTest {
         if (artist == null || title == null) null else {
             // first artist only ("Shaggy, Brian Thompson", "Bob Marley & The Wailers"), title without " - Remaster" etc.
             val a = artist.split(", ", " & ", " feat").first()
-            val q = URLEncoder.encode("artist:\"$a\" track:\"${title.substringBefore(" - ").substringBefore(" (")}\"", "UTF-8")
+            // a plain search: Deezer's strict artist:"" track:"" form misses many songs
+            val q = URLEncoder.encode("$a ${title.substringBefore(" - ").substringBefore(" (")}", "UTF-8")
             val hit = JSONObject(URL("https://api.deezer.com/search?q=$q&limit=1").readText()).getJSONArray("data")
             if (hit.length() == 0) null
             else JSONObject(URL("https://api.deezer.com/track/${hit.getJSONObject(0).getLong("id")}").readText())
