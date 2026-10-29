@@ -1,8 +1,6 @@
 package app.tvhome.launcher
 
 import android.content.Context
-import android.media.MediaMetadata
-import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -12,27 +10,47 @@ import android.widget.Toast
 import dadb.AdbShellPacket
 import dadb.AdbShellStream
 import dadb.Dadb
-import kotlin.math.abs
-import kotlin.math.ln
 
 /**
- * AI DJ (Menu > AI DJ): plays a set from your Spotify playlists and mixes song into song like a DJ. The songs are
- * put in an order where the tempo flows (BPMs from Deezer, see DjTest.bpm), never sped up or slowed down for long.
- * Near the end of each song DjEngine loops its last bar on the beat while Spotify loads the next song, then mixes
- * the new song in: a blend with a bass swap when the tempos are close, otherwise an echo-out, and now and then a
- * scratch. Spotify stays the player; DjEngine takes its sound off the speakers for the set and gives it back after.
+ * AI DJ (Menu > AI DJ): plays a set from your Spotify playlists on two decks and fades each song into the next.
+ * Deck A is the normal Spotify (main account), deck B the hidden copy (DjDeck, second account); both are driven
+ * through Spotify Connect (SpotifyApi). Near the end of a song the next one starts on the free deck, silently; after a
+ * few seconds DjEngine beatmatches it to the playing song and fades it in over 16 s (see DjEngine). The next song is
+ * chosen by tempo, energy and relevance (DjMusic). When the set stops, a song playing on deck B moves to deck A at the
+ * same point, so the music simply carries on.
  */
 internal object DjSet {
     private const val TAG = "TvDj"
     private const val SPOTIFY = "com.spotify.tv.android"
-    private const val MIX_BEFORE_END_MS = 40_000L
+    private const val FADE_MS = 16_000L
+    private const val PREROLL_MS = 6_000L                    // the next song plays silently this long so its beat can be found
+    private const val START_NEXT_BEFORE_END_MS = FADE_MS + PREROLL_MS + 8_000L
 
     class Track(val uri: String, val title: String, val artist: String) {
         var bpm: Double? = null      // null: not looked up yet; 0: unknown
     }
 
-    private enum class State { IDLE, LOOP_ASKED, LOADING_NEXT, MIXING }
+    /** What the DJ screensaver draws for each deck. */
+    class DeckView(
+        val title: String?, val artist: String?, val bpm: Double?, val progressMs: Long, val durationMs: Long,
+        val playing: Boolean, val gain: Float, val level: Float
+    )
 
+    private class Deck(val name: String, val api: String) {
+        var device: String? = null
+        var track: Track? = null
+        var progressMs = 0L
+        var durationMs = 0L
+        var progressAt = 0L          // uptime when progressMs was read
+        var playing = false
+        var gain = 0f
+        var level = 0f
+    }
+
+    private enum class State { IDLE, STARTING_NEXT, MATCHING, FADING }
+
+    private val decks = arrayOf(Deck("a", "main"), Deck("b", "hidden"))
+    private var live = 0                                        // index of the deck you hear
     private var thread: HandlerThread? = null
     private var h: Handler? = null
     private val main = Handler(Looper.getMainLooper())
@@ -40,57 +58,67 @@ internal object DjSet {
 
     @Volatile var running = false; private set
     @Volatile var status = ""; private set
-    private var setName = ""
-    private var returnPkg: String? = null
     private val pool = ArrayList<Track>()
     private val played = HashSet<String>()
-    var current: Track? = null; private set
     var next: Track? = null; private set
-    private var nextStyle = "blend"
+    val current: Track? get() = decks[live].track
     private var state = State.IDLE
     private var stateSince = 0L
-    private var songStartedAt = 0L
     private var mixNow = false
+    private var songNo = 0                                      // songs played in this set (for the energy curve)
 
-    // engine session
     private var dadb: Dadb? = null
     private var stream: AdbShellStream? = null
 
-    fun start(ctx: Context, name: String, tracks: List<Track>, backTo: String?) {
-        if (running || tracks.isEmpty()) return
-        val a = ctx.applicationContext
-        app = a
+    fun start(ctx: Context, name: String, tracks: List<Track>, @Suppress("UNUSED_PARAMETER") backTo: String?) {
+        if (running || tracks.size < 2) return
+        app = ctx.applicationContext
         running = true
-        setName = name
-        returnPkg = backTo
         pool.clear(); pool.addAll(tracks.distinctBy { it.uri }.shuffled())
         played.clear()
-        current = null; next = null; state = State.IDLE; mixNow = false
+        decks.forEach { it.track = null; it.device = null; it.playing = false }
+        decks[0].gain = 1f; decks[1].gain = 0f
+        live = 0; next = null; state = State.IDLE; mixNow = false; songNo = 0
         val t = HandlerThread("djset").apply { start() }
         thread = t
         h = Handler(t.looper)
-        say("AI DJ: starting $name…")
+        say("AI DJ: getting both decks ready…")
+        status = "Getting the decks ready…"
         h?.post { startSet() }
     }
 
     fun stop() {
         if (!running) return
         running = false
+        status = ""
         h?.post {
-            try { stream?.write("stop\n") } catch (_: Throwable) {}
-            SystemClock.sleep(300)
+            val a = app
+            if (a != null) {
+                // music carries on: a song on deck B moves to deck A at the same point
+                val b = decks[1]; val dA = decks[0]
+                if (live == 1 && b.track != null && dA.device != null && b.device != null) {
+                    val pos = b.progressMs + (SystemClock.uptimeMillis() - b.progressAt)
+                    SpotifyApi.play(a, "main", dA.device!!, b.track!!.uri, pos)
+                    SystemClock.sleep(1500)
+                }
+                b.device?.let { SpotifyApi.pause(a, "hidden", it) }
+            }
+            send("gain a 1 400")
+            SystemClock.sleep(500)
+            send("stop")
+            SystemClock.sleep(400)
             closeEngine()
+            app?.let { DjDeck.sleep(it) }
             thread?.quitSafely()
             thread = null
         }
-        status = ""
         say("AI DJ stopped. Spotify plays on as normal.")
     }
 
-    /** Mix into the next song now instead of near the end of this one. */
+    /** Fade into the next song now instead of near the end of this one. */
     fun mixNow() { h?.post { if (state == State.IDLE) { mixNow = true; tick() } } }
 
-    /** Choose a different next song (before the mix has started). */
+    /** Choose a different next song (before it has started). */
     fun skipNext() {
         h?.post {
             if (state != State.IDLE) return@post
@@ -101,16 +129,26 @@ internal object DjSet {
         }
     }
 
+    /** Both decks for the screensaver: deck A, deck B, and the crossfader (0 = A, 1 = B). */
+    fun decksForScreen(): Triple<DeckView, DeckView, Float> {
+        val now = SystemClock.uptimeMillis()
+        fun view(d: Deck) = DeckView(
+            d.track?.title, d.track?.artist, d.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) },
+            if (d.playing) d.progressMs + (now - d.progressAt) else d.progressMs, d.durationMs, d.playing, d.gain, d.level
+        )
+        val a = decks[0].gain; val b = decks[1].gain
+        return Triple(view(decks[0]), view(decks[1]), if (a + b > 0) b / (a + b) else 0f)
+    }
+
     private fun say(s: String) = main.post { app?.let { Toast.makeText(it, s, Toast.LENGTH_SHORT).show() } }
 
-    // ---------------- engine process ----------------
+    // ---------------- engine ----------------
 
-    private fun openEngine(a: Context): Boolean {
-        val uid = try { a.packageManager.getApplicationInfo(SPOTIFY, 0).uid } catch (_: Exception) { return false }
+    private fun openEngine(a: Context, uidA: Int, uidB: Int): Boolean {
         val apk = a.applicationInfo.sourceDir
         return try {
             val d = TvSystem.openDadb(a)
-            val s = d.openShell("su 0 sh -c 'CLASSPATH=$apk exec app_process /system/bin app.tvhome.launcher.DjEngine $uid'")
+            val s = d.openShell("su 0 sh -c 'CLASSPATH=$apk exec app_process /system/bin app.tvhome.launcher.DjEngine $uidA $uidB'")
             dadb = d; stream = s
             val ready = java.util.concurrent.ArrayBlockingQueue<String>(1)
             Thread {
@@ -122,9 +160,10 @@ internal object DjSet {
                                 buf.append(String(p.payload))
                                 while (true) {
                                     val nl = buf.indexOf("\n"); if (nl < 0) break
-                                    val line = buf.substring(0, nl).trim(); buf.delete(0, nl + 1)
+                                    val line = buf.substring(0, nl).trim().substringBefore(" @"); buf.delete(0, nl + 1)
+                                    if (line.startsWith("lv ")) { levels(line); continue }
                                     Log.i(TAG, "engine: $line")
-                                    if (line.startsWith("ready") || line.startsWith("error")) ready.offer(line.substringBefore(" @"))
+                                    if (line == "ready" || line.startsWith("error")) ready.offer(line)
                                     h?.post { onEvent(line) }
                                 }
                             }
@@ -135,13 +174,19 @@ internal object DjSet {
                 } catch (_: Throwable) {
                 }
                 ready.offer("error engine ended")
-                h?.post { if (running) { say("AI DJ stopped (engine ended)"); running = false; status = "" } }
+                if (running) { running = false; status = ""; say("AI DJ stopped (sound engine ended)") }
             }.start()
             val first = ready.poll(20, java.util.concurrent.TimeUnit.SECONDS)
             if (first != "ready") { Log.w(TAG, "engine start: $first"); closeEngine(); false } else true
         } catch (e: Exception) {
             Log.w(TAG, "engine: $e"); closeEngine(); false
         }
+    }
+
+    private fun levels(line: String) {
+        val w = line.split(" ")
+        decks[0].level = w.getOrNull(1)?.toFloatOrNull() ?: 0f
+        decks[1].level = w.getOrNull(2)?.toFloatOrNull() ?: 0f
     }
 
     private fun closeEngine() {
@@ -156,115 +201,139 @@ internal object DjSet {
 
     // ---------------- the set ----------------
 
+    private fun fail(why: String) {
+        Log.w(TAG, why)
+        say("AI DJ: $why")
+        running = false; status = ""
+        closeEngine()
+        app?.let { DjDeck.sleep(it) }
+        thread?.quitSafely(); thread = null
+    }
+
     private fun startSet() {
         val a = app ?: return
-        if (!openEngine(a)) {
-            running = false
-            say("AI DJ couldn't take over the sound")
-            return
+        if (!SpotifyApi.approved(a, "main") || !SpotifyApi.approved(a, "hidden")) return fail("both Spotify accounts need approving first")
+        val uidA = try { a.packageManager.getApplicationInfo(SPOTIFY, 0).uid } catch (_: Exception) { return fail("Spotify isn't installed") }
+        val uidB = DjDeck.spotifyUid(a) ?: return fail("the hidden deck isn't set up")
+        // Both Spotifys running in the background, then the engine (so the second one starting doesn't pause the first)
+        DjDeck.wakeMain(a)
+        if (!DjDeck.wake(a)) return fail("the hidden deck didn't start")
+        if (!openEngine(a, uidA, uidB)) return fail("couldn't take over the sound")
+        // Each Spotify shows up for Connect a little after it starts
+        val until = SystemClock.uptimeMillis() + 90_000
+        while (running && SystemClock.uptimeMillis() < until && (decks[0].device == null || decks[1].device == null)) {
+            for (d in decks) if (d.device == null) d.device = SpotifyApi.tvDevice(a, d.api)?.id
+            if (decks[0].device == null || decks[1].device == null) SystemClock.sleep(4000)
         }
-        // BPMs for the first few now, the rest in the background
+        if (!running) return
+        if (decks[0].device == null || decks[1].device == null) return fail("a deck didn't come online")
         val first = pool.first()
         lookup(first)
-        current = first
         played.add(first.uri)
-        playOnSpotify(first)
-        send("bpm ${first.bpm ?: 0.0}")
-        songStartedAt = SystemClock.uptimeMillis()
+        if (!startOn(decks[0], first)) return fail("Spotify didn't start the first song")
+        live = 0
         status = "Now: ${first.title}"
+        say("AI DJ: ${first.title}")
+        // Deezer data for the whole pool in the background, so picking the next song never waits on the network
         Thread { for (t in pool.toList()) { if (!running) break; lookup(t) } }.start()
-        h?.postDelayed(::tick, 1000)
+        h?.postDelayed(::tick, 2000)
+    }
+
+    private fun startOn(d: Deck, t: Track): Boolean {
+        val a = app ?: return false
+        val ok = SpotifyApi.play(a, d.api, d.device ?: return false, t.uri, 0)
+        if (ok) { d.track = t; d.progressMs = 0; d.durationMs = 0; d.progressAt = SystemClock.uptimeMillis(); d.playing = true }
+        return ok
     }
 
     private fun lookup(t: Track) {
         if (t.bpm != null) return
         val a = app ?: return
-        val p = a.getSharedPreferences("dj_bpm", Context.MODE_PRIVATE)
-        if (p.contains(t.uri)) { t.bpm = p.getFloat(t.uri, 0f).toDouble(); return }
-        val b = DjTest.bpm(t.artist, t.title) ?: 0.0
-        t.bpm = b
-        p.edit().putFloat(t.uri, b.toFloat()).apply()
+        DjMusic.info(a, t)?.let { t.bpm = it.bpm }
     }
-
-    private fun playOnSpotify(t: Track) {
-        val a = app ?: return
-        if (returnPkg != null && returnPkg != SPOTIFY) SpotifyPlay.play(a, t.uri, returnPkg)
-        else TvSystem.rootShell(a, "am start -a android.intent.action.VIEW -d ${t.uri}")
-    }
-
-    /** Distance between tempos, counting half and double time as the same groove. */
-    private fun tempoGap(a: Double, b: Double): Double =
-        listOf(0.5, 1.0, 2.0).minOf { abs(ln(b * it / a)) }
 
     private fun pickNext() {
+        val a = app ?: return
         val cur = current
         var left = pool.filter { it.uri !in played && it.uri != cur?.uri }
         if (left.isEmpty()) { played.clear(); cur?.let { played.add(it.uri) }; left = pool.filter { it.uri != cur?.uri } }
-        if (left.isEmpty()) { next = null; return }
-        val curBpm = cur?.bpm ?: 0.0
-        val known = left.filter { (it.bpm ?: 0.0) > 0 }
-        val pick = if (curBpm > 0 && known.isNotEmpty()) {
-            // closest tempos first; a little randomness among the best three; not the same artist twice running
-            val ranked = known.sortedBy { tempoGap(curBpm, it.bpm!!) + if (it.artist == cur?.artist) 0.05 else 0.0 }
-            ranked.take(3).random()
-        } else left.random()
-        next = pick
-        val gap = if (curBpm > 0 && (pick.bpm ?: 0.0) > 0) tempoGap(curBpm, pick.bpm!!) else 1.0
-        val r = Math.random()
-        nextStyle = if (gap < 0.06) when { r < 0.7 -> "blend"; r < 0.85 -> "scratch"; else -> "echo" }
-        else if (r < 0.4) "scratch" else "echo"
+        next = DjMusic.pick(a, cur, left, songNo + 1)
     }
 
-    private fun spotifyNow(): Triple<String?, Long, Long>? {
-        val a = app ?: return null
-        val c = MusicSessions.controller(a, SPOTIFY) ?: return null
-        val st = c.playbackState ?: return null
-        val title = c.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-        val dur = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-        var pos = st.position
-        if (st.state == PlaybackState.STATE_PLAYING && st.lastPositionUpdateTime > 0) {
-            pos += ((SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
-        }
-        return Triple(if (st.state == PlaybackState.STATE_PLAYING) title else null, pos, dur)
+    /** Refresh a deck's song position from Spotify (it reports progress; we count on between reads). */
+    private fun refresh(d: Deck) {
+        val a = app ?: return
+        val st = SpotifyApi.state(a, d.api) ?: return
+        d.playing = st.first
+        d.progressMs = st.third.first; d.durationMs = st.third.second; d.progressAt = SystemClock.uptimeMillis()
+        // Spotify moved on by itself (the song ended without a mix): follow it
+        val uri = st.second
+        if (uri != null && uri != d.track?.uri) d.track = pool.firstOrNull { it.uri == uri } ?: Track(uri, "", "").also { it.bpm = 0.0 }
     }
-
-    private fun same(a: String?, b: String?) = a != null && b != null &&
-        (a.equals(b, true) || a.startsWith(b, true) || b.startsWith(a, true))
 
     private fun tick() {
         if (!running) return
         val now = SystemClock.uptimeMillis()
-        val sp = spotifyNow()
+        val cur = decks[live]; val other = decks[1 - live]
+        refresh(cur)
         when (state) {
             State.IDLE -> {
                 if (next == null) pickNext()
-                val cur = current
-                // Spotify moved on by itself (song ended before the mix): follow it
-                if (sp?.first != null && cur != null && !same(sp.first, cur.title) && now - songStartedAt > 15_000) {
-                    current = pool.firstOrNull { same(it.title, sp.first) } ?: Track("", sp.first!!, "").also { it.bpm = 0.0 }
-                    songStartedAt = now
-                    send("bpm ${current?.bpm ?: 0.0}")
-                }
-                val remaining = if (sp != null && sp.third > 0) sp.third - sp.second else Long.MAX_VALUE
-                if (next != null && sp?.first != null && now - songStartedAt > 25_000 && (mixNow || remaining < MIX_BEFORE_END_MS)) {
+                val remaining = if (cur.durationMs > 0) cur.durationMs - cur.progressMs else Long.MAX_VALUE
+                if (next != null && cur.playing && cur.progressMs > 20_000 && (mixNow || remaining < START_NEXT_BEFORE_END_MS)) {
                     mixNow = false
-                    send("bpm ${current?.bpm ?: 0.0}")
-                    send("loop")
-                    setState(State.LOOP_ASKED)
+                    val n = next!!
+                    lookup(n)
+                    played.add(n.uri)
+                    if (startOn(other, n)) setState(State.STARTING_NEXT) else next = null
                 }
-                status = "Now: ${current?.title} · ${bpmText(current)}  →  Next: ${next?.title} · ${bpmText(next)}"
+                status = "Now: ${cur.track?.title} · ${bpmText(cur.track)}  →  Next: ${next?.title} · ${bpmText(next)}"
             }
-            State.LOOP_ASKED -> if (now - stateSince > 15_000) setState(State.IDLE)
-            State.LOADING_NEXT -> {
-                val n = next
-                if (n != null && sp?.first != null && same(sp.first, n.title)) {
-                    send("arrived ${n.bpm ?: 0.0} $nextStyle")
-                    setState(State.MIXING)
-                } else if (now - stateSince > 20_000) setState(State.IDLE)
+            State.STARTING_NEXT -> {
+                refresh(other)
+                // a few seconds of the new song (silent) so the engine can find its beat, then beatmatch
+                if (other.playing && other.track?.uri == next?.uri && other.progressMs > PREROLL_MS) {
+                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0}")
+                    setState(State.MATCHING)
+                } else if (now - stateSince > 25_000) {
+                    Log.w(TAG, "next song didn't start on deck ${other.name}")
+                    send("gain ${other.name} 0 0")
+                    next = null
+                    setState(State.IDLE)
+                }
             }
-            State.MIXING -> if (now - stateSince > 40_000) setState(State.IDLE)
+            State.MATCHING -> if (now - stateSince > 6000) startFade("no answer")
+            State.FADING -> if (now - stateSince > FADE_MS + 4000) finishFade()
         }
-        h?.postDelayed(::tick, if (state == State.LOADING_NEXT) 150 else 1000)
+        animateGains()
+        h?.postDelayed(::tick, if (state == State.STARTING_NEXT) 500 else 1500)
+    }
+
+    private fun startFade(how: String) {
+        val cur = decks[live]; val other = decks[1 - live]
+        send("fade ${cur.name} ${other.name} $FADE_MS")
+        setState(State.FADING)
+        Log.i(TAG, "fade ${cur.track?.title} -> ${other.track?.title} ($how)")
+        say("Mixing into ${other.track?.title}")
+    }
+
+    private fun finishFade() {
+        val a = app ?: return
+        val old = decks[live]
+        live = 1 - live
+        next = null
+        songNo++
+        old.device?.let { SpotifyApi.pause(a, old.api, it) }
+        old.playing = false
+        setState(State.IDLE)
+    }
+
+    /** The screensaver's faders follow the engine's fade (approximately: equal-power over FADE_MS). */
+    private fun animateGains() {
+        val t = if (state == State.FADING) ((SystemClock.uptimeMillis() - stateSince).toFloat() / FADE_MS).coerceIn(0f, 1f) else 0f
+        val x = Math.sin(t * Math.PI / 2).toFloat(); val y = Math.cos(t * Math.PI / 2).toFloat()
+        decks[live].gain = if (state == State.FADING) y else 1f
+        decks[1 - live].gain = if (state == State.FADING) x else 0f
     }
 
     private fun bpmText(t: Track?) = t?.bpm?.takeIf { it > 0 }?.let { "${it.toInt()} BPM" } ?: "? BPM"
@@ -273,29 +342,10 @@ internal object DjSet {
 
     private fun onEvent(line: String) {
         if (!running) return
-        val w = line.split(" ")
-        when (w[0]) {
-            "looping" -> if (state == State.LOOP_ASKED) {
-                next?.let { lookup(it); played.add(it.uri); playOnSpotify(it) }
-                setState(State.LOADING_NEXT)
-                h?.removeCallbacksAndMessages(null)
-                h?.post(::tick)
-            }
-            "mixing" -> next?.let { n ->
-                val how = when (w.getOrNull(1)) { "scratch" -> "Scratching"; "echo" -> "Echo out"; else -> "Blending" }
-                say("$how into ${n.title}")
-            }
-            "mixed", "timeout" -> {
-                if (w[0] == "mixed" || state == State.MIXING) {
-                    next?.let { current = it }
-                }
-                next = null
-                songStartedAt = SystemClock.uptimeMillis()
-                send("bpm ${current?.bpm ?: 0.0}")
-                setState(State.IDLE)
-            }
-            "error" -> Log.w(TAG, line)
-        }
+        if (line.startsWith("faded") && state == State.FADING) finishFade()
+        // beatmatched (or not: then it still fades, just without the tempo match)
+        if ((line.startsWith("matched") || line.startsWith("nomatch")) && state == State.MATCHING) startFade(line)
+        if (line.startsWith("error")) Log.w(TAG, line)
     }
 
     /** Tracks of the saved playlists (all of them, or one). */

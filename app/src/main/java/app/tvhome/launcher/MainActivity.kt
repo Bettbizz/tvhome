@@ -949,12 +949,16 @@ class MainActivity : Activity() {
     }
 
     private fun screensaverStyleLabel(): String = when (prefs().getString("ss_style", "analog")) {
-        "digital" -> "Digital clock"; "nowplaying" -> "Now playing"; else -> "Analog clock"
+        "digital" -> "Digital clock"; "nowplaying" -> "Now playing"; "dj" -> "DJ decks"; else -> "Analog clock"
     }
 
-    /** Which screensaver face shows: a big analog clock, a big digital clock, or the original now-playing card. */
+    /** Which screensaver face shows: a big analog clock, a big digital clock, the original now-playing card, or the
+     *  AI DJ's two decks. */
     private fun showScreensaverStyle(back: () -> Unit) {
-        val opts = listOf("◷" to ("analog" to "Analog clock"), "◴" to ("digital" to "Digital clock"), "♪" to ("nowplaying" to "Now playing"))
+        val opts = listOf(
+            "◷" to ("analog" to "Analog clock"), "◴" to ("digital" to "Digital clock"), "♪" to ("nowplaying" to "Now playing"),
+            "🎧" to ("dj" to "DJ decks")
+        )
         val items = opts.map { (icon, pair) ->
             val (value, label) = pair
             OverlayPanel.Item(icon, label) {

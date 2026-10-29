@@ -211,7 +211,8 @@ class InputSwitchService : AccessibilityService() {
     private var screensaverArtist: android.widget.TextView? = null
     private var screensaverKicker: android.widget.TextView? = null
     private var screensaverClock: AnalogClockView? = null
-    // Which screensaver face: "analog" (default), "digital", or "nowplaying" (the original now-playing card).
+    // Which screensaver face: "analog" (default), "digital", "nowplaying" (the original now-playing card), or "dj"
+    // (the AI DJ's two decks, DjScreenView).
     private var screensaverStyle: String = "analog"
     private val screensaverListener: (TvSystem.NowPlaying?) -> Unit = { if (screensaver != null) renderScreensaver(it) }
 
@@ -324,6 +325,7 @@ class InputSwitchService : AccessibilityService() {
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (np) 24f else 22f); maxLines = 1; gravity = center
         }
         val clock = if (style == "analog") AnalogClockView(this) else null
+        val djFace = if (style == "dj") DjScreenView(this) else null
         screensaverKicker = kicker; screensaverTitle = title; screensaverArtist = artist; screensaverClock = clock
         val col = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL; gravity = center
@@ -339,7 +341,7 @@ class InputSwitchService : AccessibilityService() {
             ).apply { topMargin = dp(8) })
         }
         val root = android.widget.FrameLayout(this).apply {
-            setBackgroundColor(android.graphics.Color.BLACK); addView(col, android.widget.FrameLayout.LayoutParams(
+            setBackgroundColor(android.graphics.Color.BLACK); addView(djFace ?: col, android.widget.FrameLayout.LayoutParams(
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT
             ).apply { gravity = center })
         }
@@ -365,6 +367,7 @@ class InputSwitchService : AccessibilityService() {
     private fun renderScreensaver(np: TvSystem.NowPlaying?) {
         val now = java.util.Date()
         val playing = np != null && np.playing
+        if (screensaverStyle == "dj") return          // DjScreenView draws itself
         if (screensaverStyle == "nowplaying") {
             // Original face: now-playing when something plays, otherwise a clock.
             if (playing) {

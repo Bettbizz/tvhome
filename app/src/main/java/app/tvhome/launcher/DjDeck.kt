@@ -29,6 +29,16 @@ internal object DjDeck {
         return out?.contains("up") == true
     }
 
+    /** The normal Spotify (deck A) running in the background too: idle Spotify gets closed after an hour. */
+    fun wakeMain(ctx: Context) {
+        TvSystem.rootShell(
+            ctx,
+            "ps -A -o USER,NAME | grep -qE '^u0_[a-z0-9]+ +$SPOTIFY' && exit 0; " +
+                "cmd deviceidle tempwhitelist -d 60000 $SPOTIFY >/dev/null; am start-service -n $SERVICE >/dev/null 2>&1; " +
+                "for i in \$(seq 1 30); do ps -A -o USER,NAME | grep -qE '^u0_[a-z0-9]+ +$SPOTIFY' && exit 0; sleep 1; done"
+        )
+    }
+
     fun sleep(ctx: Context) {
         TvSystem.shellAsync(ctx, "am stop-user $USER")
     }
