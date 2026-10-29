@@ -117,6 +117,7 @@ internal object PhoneRemote {
         val chosen = DjMusic.chosenGenres(app)
         return JSONObject()
             .put("running", DjSet.running).put("status", DjSet.status)
+            .put("msg", if (System.currentTimeMillis() - DjSet.lastMessageAt < 90_000) DjSet.lastMessage else "")
             .put("now", DjSet.current?.let { track(it) }).put("next", DjSet.next?.let { track(it) })
             .put("playlists", JSONArray(Playlists.ids(app).map { id ->
                 val pl = Playlists.cached(app, id)
@@ -202,10 +203,11 @@ button:active{transform:scale(.97)}
 .song small{display:block;color:var(--dim);font-size:13px;margin-top:2px}
 input{width:100%;background:#1E242D;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:16px}
 .np{font-size:15px;margin:4px 0}.np b{display:block;font-size:17px;color:#fff}
+#banner{display:none;background:#12312B;border:1px solid var(--acc);color:#CFEFE7;border-radius:12px;padding:12px;margin-bottom:12px;font-size:15px}
 .sub{font-size:12px;letter-spacing:.12em;color:var(--dim);margin:14px 0 4px;text-transform:uppercase}
 </style></head><body>
 <h1>BIZZFY TV · REMOTE</h1><div id="dj"></div>
-<div class="card"><div class="lbl">AI DJ</div><div id="djbox"></div></div>
+<div class="card"><div class="lbl">AI DJ</div><div id="banner"></div><div id="djbox"></div></div>
 <div class="card vol"><div class="lbl">Volume</div><div class="row">
 <button onclick="go('voldown',{i:1})">−</button><button onclick="go('mute')" style="font-size:16px">Mute</button><button onclick="go('volup',{i:1})">+</button></div>
 <div class="row" style="margin-top:10px"><button onclick="go('voldown',{i:5})" style="font-size:16px">−5</button><button onclick="go('volup',{i:5})" style="font-size:16px">+5</button></div></div>
@@ -231,8 +233,18 @@ const p=b('+',0,()=>go('eq',{i,v:Math.min(12,v+1)}));r.append(m,val,p);eq.append
 fill('dyn',[b('Night mode',S.night,()=>go('night',{on:S.night?0:1})),b('Levelling',S.level,()=>go('level',{on:S.level?0:1}))]);
 fill('bass',S.bassNames.map((n,i)=>b(n,i==S.bass,()=>go('bass',{i}))))}
 
-let D=null,sq='',st=null,R=null;
-async function dj(a,o){await fetch('/api/dj/do?a='+a+'&'+q(o));setTimeout(loadDj,800)}
+let D=null,sq='',st=null,R=null,said='',saidAt=0,fastUntil=0;
+const say={song:o=>'Starting the AI DJ from "'+o.t+'"… both decks take about a minute to get ready.',
+ playlist:o=>'Starting the AI DJ from '+(o.id=='all'?'all your playlists':'that playlist')+'… both decks take about a minute to get ready.',
+ mixnow:()=>'Mixing into the next song at the next bar…',skipnext:()=>'Choosing a different next song…',stop:()=>'Stopping the AI DJ… Spotify carries on playing.',
+ genre:()=>'Genres updated.',genreauto:()=>'Genres: Auto (stays in the genre that is playing).'};
+function banner(){const e=document.getElementById('banner');let t='';
+ if(D&&D.msg)t=D.msg;
+ if(said&&Date.now()-saidAt<20000)t=said;
+ if(D&&D.running&&!D.now&&D.status)t=D.status;
+ e.textContent=t;e.style.display=t?'block':'none'}
+async function dj(a,o){said=(say[a]||(()=>''))(o||{});saidAt=Date.now();fastUntil=Date.now()+90000;banner();
+ await fetch('/api/dj/do?a='+a+'&'+q(o));setTimeout(loadDj,800)}
 function song(t,label){const x=document.createElement('button');x.className='song';
 const n=document.createElement('div');n.textContent=(label||'')+t.t;const s=document.createElement('small');s.textContent=t.a;x.append(n,s);
 x.onclick=()=>{if(confirm('Start the AI DJ from "'+t.t+'"?'))dj('song',{u:t.u,t:t.t,ar:t.a})};return x}
@@ -262,7 +274,7 @@ if(D.running){
 box.appendChild(sub('Genres'));
 const g=document.createElement('div');g.className='row';
 g.appendChild(b('Auto',D.auto,()=>dj('genreauto')));
-D.genres.forEach(x=>g.appendChild(b(x.name,x.on,()=>dj('genre',{id:x.id,on:x.on?0:1}))));box.appendChild(g)}
+D.genres.forEach(x=>g.appendChild(b(x.name,x.on,()=>dj('genre',{id:x.id,on:x.on?0:1}))));box.appendChild(g);banner()}
 async function search(){if(!sq.trim()){R=null;renderRes();return}const t=sq;const j=await (await fetch('/api/search?q='+encodeURIComponent(t))).json();if(t===sq){R=j;renderRes()}}
 function renderRes(){const res=document.getElementById('res');if(!res)return;res.innerHTML='';
 if(!sq.trim()){if(D&&D.recent.length){res.appendChild(sub('Recent'));D.recent.forEach(t=>res.appendChild(song(t,'◷ ')))}return}
@@ -272,6 +284,8 @@ if(!R){res.appendChild(sub('Searching…'));return}
 if(R.local.length){res.appendChild(sub('Your playlists'));R.local.forEach(t=>res.appendChild(song(t)))}
 res.appendChild(sub(R.spotifyOk?'Spotify':'Spotify search failed'));R.spotify.forEach(t=>res.appendChild(song(t,'♪ ')))}
 load();loadDj();setInterval(load,4000);
-setInterval(()=>{const i=document.getElementById('sq');if(!(i&&document.activeElement===i)&&!sq)loadDj()},5000);
+// every 5 s (every 2 s for a while after you tap something), unless you're typing a search
+let tick=0;setInterval(()=>{tick++;const i=document.getElementById('sq');if((i&&document.activeElement===i)||sq)return;
+ if(Date.now()<fastUntil||tick%5==0)loadDj()},1000);
 </script></body></html>"""
 }

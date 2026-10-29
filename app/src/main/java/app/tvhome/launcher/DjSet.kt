@@ -172,7 +172,14 @@ internal object DjSet {
         return Triple(view(decks[0]), view(decks[1]), if (a + b > 0) b / (a + b) else 0f)
     }
 
-    private fun say(s: String) = main.post { app?.let { Toast.makeText(it, s, Toast.LENGTH_SHORT).show() } }
+    /** The DJ's latest message (also shown on the phone remote) and when it came. */
+    @Volatile var lastMessage = ""; private set
+    @Volatile var lastMessageAt = 0L; private set
+
+    private fun say(s: String) {
+        lastMessage = s; lastMessageAt = System.currentTimeMillis()
+        main.post { app?.let { Toast.makeText(it, s, Toast.LENGTH_SHORT).show() } }
+    }
 
     // ---------------- engine ----------------
 
