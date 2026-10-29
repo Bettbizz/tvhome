@@ -42,7 +42,7 @@ internal object PhoneRemote {
                 val stream = i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
                 if (i.hasExtra("android.media.EXTRA_STREAM_VOLUME_MUTED")) muted = i.getBooleanExtra("android.media.EXTRA_STREAM_VOLUME_MUTED", false)
                 Log.i(TAG, "volume broadcast ${i.action} stream=$stream value=$v extras=${i.extras?.keySet()}")
-                if (v >= 0 && (stream == 3 || stream == -1)) { volume = v; if (i.action == android.media.AudioManager.VOLUME_CHANGED_ACTION && v > 0) muted = false }
+                if (v >= 0 && (stream == 3 || stream == -1)) { volume = v; if (i.action == "android.media.VOLUME_CHANGED_ACTION" && v > 0) muted = false }
             }
         }
         val f = android.content.IntentFilter().apply {
