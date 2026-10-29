@@ -124,7 +124,7 @@ internal object DjSet {
                                     val nl = buf.indexOf("\n"); if (nl < 0) break
                                     val line = buf.substring(0, nl).trim(); buf.delete(0, nl + 1)
                                     Log.i(TAG, "engine: $line")
-                                    if (line == "ready" || line.startsWith("error")) ready.offer(line)
+                                    if (line.startsWith("ready") || line.startsWith("error")) ready.offer(line.substringBefore(" @"))
                                     h?.post { onEvent(line) }
                                 }
                             }

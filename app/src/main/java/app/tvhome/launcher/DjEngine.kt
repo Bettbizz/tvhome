@@ -86,7 +86,9 @@ object DjEngine {
     private var echoLen = SR / 2
     private var echoIdx = 0
 
-    private fun out(s: String) = synchronized(System.out) { println(s); System.out.flush() }
+    // Each event ends with " @<uptime ms>" so the timing of a mix can be read from the log
+    private fun out(s: String) = synchronized(System.out) { println("$s @${android.os.SystemClock.uptimeMillis()}"); System.out.flush() }
+    private var soundReported = false
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -391,6 +393,7 @@ object DjEngine {
             if (k >= envBlocks) null else k * BLOCK
         } ?: return
         startCap = firstSound
+        if (!soundReported) { soundReported = true; out("dbg sound ${(firstSound - arrivedAtCap) * 1000 / SR}ms-after-arrived") }
         if (capFrames - startCap < SR * 3) return
         val g = analyze(startCap + SR / 4, capFrames, arrivedBpm, preferNear = loopBpm) ?: run {
             // no clear beat: just echo out into it
@@ -410,6 +413,8 @@ object DjEngine {
             startIn += (loopLen / loopRate).toLong()
         }
         mixStartClock = outClock + startIn
+        soundReported = false
+        out("dbg in ${startIn * 1000 / SR}ms loop=${loopLen * 1000 / SR}ms")
         // latest beat of the new song that will already be captured by then, with 60 ms to spare
         val capAtStart = capFrames + startIn - SR * 6 / 100
         val anchor = if (g.score > 0) g.downbeat else g.beat0
