@@ -61,6 +61,7 @@ internal object PhoneRemote {
             "/api/dj" -> "application/json" to djState(app).toString()
             "/api/dj/do" -> { djAct(app, q); "application/json" to """{"ok":true}""" }
             "/api/search" -> "application/json" to search(app, q["q"] ?: "").toString()
+            "/api/decks" -> "application/json" to decks().toString()
             "/manifest.json" -> "application/json" to MANIFEST
             else -> "text/html; charset=utf-8" to PAGE
         }
@@ -107,6 +108,27 @@ internal object PhoneRemote {
             .put("bassNames", JSONArray(SoundPresets.bassNames)).put("bass", SoundPresets.bassLevel(app))
             .put("output", when (arc) { true -> "arc"; false -> "tv"; else -> "" })
             .put("dj", if (DjSet.running) DjSet.status else "")
+    }
+
+    /** The two decks as the DJ screensaver draws them (DjScreenView), for the phone's Decks panel. */
+    private fun decks(): JSONObject {
+        fun deck(t: String?, a: String?, bpm: Double?, pos: Long, dur: Long, playing: Boolean, gain: Float) = JSONObject()
+            .put("t", t ?: "").put("a", a ?: "").put("bpm", bpm ?: 0.0).put("pos", pos).put("dur", dur)
+            .put("playing", playing).put("gain", gain.toDouble())
+        val o = JSONObject().put("dj", DjSet.running).put("next", DjSet.next?.title ?: "")
+        if (DjSet.running) {
+            val (a, b, xf) = DjSet.decksForScreen()
+            o.put("decks", JSONArray(listOf(a, b).map { deck(it.title, it.artist, it.bpm, it.progressMs, it.durationMs, it.playing, it.gain) }))
+            o.put("xf", xf.toDouble())
+        } else {
+            val np = MusicWatcher.latest
+            o.put("decks", JSONArray(listOf(
+                deck(np?.title, np?.artist, null, 0, 0, np?.playing == true, 1f),
+                deck(null, null, null, 0, 0, false, 0f)
+            )))
+            o.put("xf", 0.0)
+        }
+        return o
     }
 
     // ---------------- AI DJ ----------------
@@ -212,6 +234,8 @@ input{width:100%;background:#1E242D;color:var(--text);border:1px solid var(--lin
 .sub{font-size:12px;letter-spacing:.12em;color:var(--dim);margin:14px 0 4px;text-transform:uppercase}
 </style></head><body>
 <h1>BIZZFY TV · REMOTE</h1><div id="dj"></div>
+<div class="row" style="margin-bottom:14px"><button id="decksBtn" onclick="toggleDecks()">Show decks</button></div>
+<div class="card" id="decksCard" style="display:none;background:#000;padding:10px 6px"><canvas id="decks" style="width:100%;display:block"></canvas></div>
 <div class="card"><div class="lbl">AI DJ</div><div id="banner"></div><div id="djbox"></div></div>
 <div class="card vol"><div class="lbl">Volume</div><div class="row">
 <button onclick="go('voldown',{i:1})">−</button><button onclick="go('mute')" style="font-size:16px">Mute</button><button onclick="go('volup',{i:1})">+</button></div>
@@ -288,6 +312,41 @@ if(rec.length){res.appendChild(sub('Recent'));rec.forEach(t=>res.appendChild(son
 if(!R){res.appendChild(sub('Searching…'));return}
 if(R.local.length){res.appendChild(sub('Your playlists'));R.local.forEach(t=>res.appendChild(song(t)))}
 res.appendChild(sub(R.spotifyOk?'Spotify':'Spotify search failed'));R.spotify.forEach(t=>res.appendChild(song(t,'♪ ')))}
+// ---- Decks panel: the screensaver's two dials, small, drawn the same way (DjScreenView) ----
+let K=null,kAt=0,showDecks=false;
+try{showDecks=localStorage.getItem('decks')=='1'}catch(e){}
+function toggleDecks(){showDecks=!showDecks;try{localStorage.setItem('decks',showDecks?'1':'0')}catch(e){}decksUi()}
+function decksUi(){document.getElementById('decksCard').style.display=showDecks?'block':'none';
+ document.getElementById('decksBtn').textContent=showDecks?'Hide decks':'Show decks';if(showDecks)loadDecks()}
+async function loadDecks(){if(!showDecks)return;try{K=await (await fetch('/api/decks')).json();kAt=performance.now()}catch(e){}}
+function ell(c,t,w){if(c.measureText(t).width<=w)return t;while(t.length&&c.measureText(t+'…').width>w)t=t.slice(0,-1);return t+'…'}
+function drawDecks(){requestAnimationFrame(drawDecks);if(!showDecks||!K)return;
+ const cv=document.getElementById('decks'),dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=Math.round(W*0.78);
+ if(cv.width!=W*dpr||cv.height!=H*dpr){cv.width=W*dpr;cv.height=H*dpr;cv.style.height=H+'px'}
+ const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle='#000';c.fillRect(0,0,W,H);
+ const el=performance.now()-kAt,r=W*0.2,cy=r+14,acc=['#3E8E7E','#4F7FA8'];
+ K.decks.forEach((d,i)=>{const cx=i?W*0.75:W*0.25,al=(70+185*Math.max(0,Math.min(1,d.gain)))/255;c.globalAlpha=al;
+  c.lineCap='round';c.strokeStyle='#30363F';c.lineWidth=2;c.beginPath();c.arc(cx,cy,r,0,7);c.stroke();
+  c.strokeStyle='#3A4150';for(let k=0;k<12;k++){const a=k*Math.PI/6,q=k%3==0,inn=q?r*.84:r*.9;c.lineWidth=q?2.5:1.2;
+   c.beginPath();c.moveTo(cx+Math.sin(a)*inn,cy-Math.cos(a)*inn);c.lineTo(cx+Math.sin(a)*r*.97,cy-Math.cos(a)*r*.97);c.stroke()}
+  const pos=d.playing?d.pos+el:d.pos;
+  if(d.dur>0){const a=2*Math.PI*Math.min(1,pos/d.dur);c.strokeStyle='#5B6472';c.lineWidth=5;c.beginPath();c.moveTo(cx,cy);
+   c.lineTo(cx+Math.sin(a)*r*.62,cy-Math.cos(a)*r*.62);c.stroke()}
+  if(d.playing){const per=d.bpm>0?240000/d.bpm:1800,a=2*Math.PI*((performance.now()%per)/per);c.strokeStyle=acc[i];c.lineWidth=1.3;
+   c.beginPath();c.moveTo(cx-Math.sin(a)*r*.12,cy+Math.cos(a)*r*.12);c.lineTo(cx+Math.sin(a)*r*.88,cy-Math.cos(a)*r*.88);c.stroke()}
+  const hub=r*.24;c.fillStyle='#000';c.beginPath();c.arc(cx,cy,hub,0,7);c.fill();c.strokeStyle='#30363F';c.lineWidth=1.5;c.stroke();
+  c.textAlign='center';c.fillStyle='#8B95A5';c.font='bold '+Math.round(r*.2)+'px system-ui';c.fillText(d.bpm>0?Math.round(d.bpm):'—',cx,cy+r*.06);
+  c.fillStyle='#5B6472';c.font=Math.round(r*.09)+'px system-ui';c.fillText('BPM',cx,cy+r*.18);
+  const tw=W*0.46;let y=cy+r+22;c.fillStyle='#8B95A5';c.font='bold 14px system-ui';
+  c.fillText(ell(c,d.t||(d.playing||d.dur>0?'Unknown song':(i?'—':'Nothing playing')),tw),cx,y);
+  y+=18;c.fillStyle='#6B7280';c.font='12px system-ui';c.fillText(ell(c,d.a||'',tw),cx,y);
+  if(d.dur>0){y+=17;const left=Math.max(0,Math.round((d.dur-pos)/1000));c.fillStyle='#5B6472';c.fillText('-'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'),cx,y)}
+ });
+ c.globalAlpha=1;const x0=W*0.46,x1=W*0.54;c.strokeStyle='#262B33';c.lineWidth=2;c.beginPath();c.moveTo(x0,cy);c.lineTo(x1,cy);c.stroke();
+ c.fillStyle='#6B7280';c.beginPath();c.arc(x0+(x1-x0)*K.xf,cy,3.5,0,7);c.fill();
+ c.textAlign='center';c.fillStyle='#4B5563';c.font='11px system-ui';
+ c.fillText(ell(c,K.dj?(K.next?'NEXT · '+K.next:''):'AI DJ IS OFF',W*0.9),W/2,H-6)}
+decksUi();setInterval(loadDecks,1500);requestAnimationFrame(drawDecks);
 load();loadDj();setInterval(load,4000);
 // every 5 s (every 2 s for a while after you tap something), unless you're typing a search
 let tick=0;setInterval(()=>{tick++;const i=document.getElementById('sq');if((i&&document.activeElement===i)||sq)return;
