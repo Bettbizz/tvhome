@@ -137,6 +137,11 @@ internal object TvMenus {
                 showPlaylists(ctx, panel, topPkg, ui, back)
             })
         }
+        if (Playlists.ids(ctx).isNotEmpty() || DjSet.running) {
+            items.add(OverlayPanel.Item("🎧", "AI DJ", if (DjSet.running) DjSet.status.ifEmpty { "Playing a DJ set" } else "Mixes your playlists like a DJ") {
+                showDj(ctx, panel, topPkg, ui, back)
+            })
+        }
         if (wl) {
             val video = WatchListen.videoPkg(ctx)
             if (topPkg != video) {
@@ -220,6 +225,42 @@ internal object TvMenus {
                 })
             }
         }
+    }
+
+    /** AI DJ: start a set from the playlists, or control the one playing (see DjSet). */
+    fun showDj(ctx: Context, panel: OverlayPanel, topPkg: String?, ui: (() -> Unit) -> Unit, back: (() -> Unit)? = null) {
+        val self = { showDj(ctx, panel, topPkg, ui, back) }
+        val items = ArrayList<OverlayPanel.Item>()
+        if (DjSet.running) {
+            items.add(OverlayPanel.Item("♪", DjSet.current?.title ?: "Starting…", "Now playing · ${DjSet.current?.artist ?: ""}"))
+            items.add(OverlayPanel.Item("→", DjSet.next?.title ?: "Choosing…", "Next up · ${DjSet.next?.artist ?: ""}"))
+            items.add(OverlayPanel.Item("⇄", "Mix now", "Go into the next song at the next bar") { DjSet.mixNow(); panel.hide() })
+            items.add(OverlayPanel.Item("↻", "Different next song", "Pick another one to mix into") { DjSet.skipNext(); ui { self() } })
+            items.add(OverlayPanel.Item("■", "Stop DJ", "Spotify carries on as normal") { DjSet.stop(); panel.hide() })
+        } else {
+            val ids = Playlists.ids(ctx)
+            fun startWith(name: String, which: List<String>) {
+                // make sure every chosen playlist's song list is loaded, then start
+                var waiting = which.count { Playlists.cached(ctx, it) == null }
+                val go = {
+                    val tracks = DjSet.tracksFrom(ctx, which)
+                    if (tracks.size < 2) Toast.makeText(ctx, "That playlist needs at least two songs", Toast.LENGTH_SHORT).show()
+                    else DjSet.start(ctx, name, tracks, topPkg ?: ctx.packageName)
+                }
+                if (waiting == 0) go() else which.filter { Playlists.cached(ctx, it) == null }.forEach { id ->
+                    Playlists.load(ctx, id) { ui { if (--waiting == 0) go() } }
+                }
+                panel.hide()
+            }
+            if (ids.size > 1) items.add(OverlayPanel.Item("🎧", "All playlists", "One set from all your playlists") { startWith("all playlists", ids) })
+            ids.forEach { id ->
+                val pl = Playlists.cached(ctx, id)
+                items.add(OverlayPanel.Item("♫", pl?.name ?: "Playlist", pl?.let { "${it.songs.size} songs · start a DJ set" } ?: "Start a DJ set") {
+                    startWith(pl?.name ?: "your playlist", listOf(id))
+                })
+            }
+        }
+        panel.show("dj", "AI DJ", items, back = back)
     }
 
     /** Favourite playlists; OK opens one's song list. topPkg: the app to come back to after Spotify starts a song. */

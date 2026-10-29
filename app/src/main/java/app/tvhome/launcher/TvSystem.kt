@@ -47,6 +47,10 @@ internal object TvSystem {
         return null
     }
 
+    /** A separate adb connection to this TV for a long-running session (no read timeout); the caller closes it. */
+    fun openDadb(ctx: Context): Dadb =
+        Dadb.create("127.0.0.1", 5555, keys(ctx.applicationContext), connectTimeout = 3000, socketTimeout = 0)
+
     /** Synchronous root shell (dadb to self + su). Call off the main thread only. */
     fun rootShell(ctx: Context, command: String): String? = shell(ctx.applicationContext, command)
 
