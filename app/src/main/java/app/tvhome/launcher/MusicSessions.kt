@@ -202,6 +202,26 @@ class MusicCmdReceiver : BroadcastReceiver() {
         intent.getStringExtra("uri")?.let { Log.i("TvMusic", "playUri $it -> ${MusicSessions.playUri(ctx, it)}") }
         intent.getStringExtra("search")?.let { Log.i("TvMusic", "playSearch $it -> ${MusicSessions.playSearch(ctx, it)}") }
         intent.getStringExtra("play")?.let { SpotifyPlay.play(ctx, it, intent.getStringExtra("back")) }
+        // AI DJ decks: --es djAuth deck:clientId:refreshToken (from spotify-auth.ps1); --es djApi main|hidden checks a
+        // deck (account type, devices, and with --es djPlay <spotify:track:..> [--ei djPos <ms>] plays it there)
+        intent.getStringExtra("djAuth")?.let { SpotifyApi.save(ctx, it) }
+        intent.getStringExtra("djApi")?.let { deck ->
+            val app = ctx.applicationContext
+            val uri = intent.getStringExtra("djPlay")
+            val pos = intent.getIntExtra("djPos", 0).toLong()
+            Thread {
+                if (deck == "hidden") Log.i("TvDj", "wake hidden: ${DjDeck.wake(app)}")
+                Log.i("TvDj", "$deck product=${SpotifyApi.product(app, deck)}")
+                val devs = SpotifyApi.devices(app, deck)
+                Log.i("TvDj", "$deck devices=${devs.map { "${it.name}/${it.type}/${it.id.take(8)}/active=${it.active}" }}")
+                if (uri != null) {
+                    val d = SpotifyApi.tvDevice(app, deck)
+                    val t0 = android.os.SystemClock.uptimeMillis()
+                    val ok = d != null && SpotifyApi.play(app, deck, d.id, uri, pos)
+                    Log.i("TvDj", "$deck play $uri at $pos on ${d?.name} -> $ok in ${android.os.SystemClock.uptimeMillis() - t0} ms")
+                }
+            }.start()
+        }
         // DJ transition test: --es djTest spotify:track:<id> [--ei djCue <ms>]
         intent.getStringExtra("djTest")?.let { DjTest.run(ctx, it, if (intent.hasExtra("djCue")) intent.getIntExtra("djCue", 0) else null) }
         // Self-update token (Updater): --es updateToken <token>, or "" to remove it

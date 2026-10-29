@@ -1,0 +1,42 @@
+package app.tvhome.launcher
+
+import android.content.Context
+import android.util.Log
+
+/**
+ * The AI DJ's second deck: a copy of Spotify TV in a hidden Android user ("DjDeck", user 10) logged in to the second
+ * account. Background users can't show screens, so its Spotify runs headless: its playback service is started
+ * (after a temporary allow-list, since background apps may not start services) and it then shows up as its own
+ * Spotify Connect device, which SpotifyApi drives. It runs only during a DJ set and is stopped after, because the
+ * TV has 1 GB of memory. Undo everything with: pm remove-user 10.
+ */
+internal object DjDeck {
+    private const val USER = 10
+    private const val SPOTIFY = "com.spotify.tv.android"
+    private const val SERVICE = "$SPOTIFY/com.spotify.androidtv.medialibraryservice.AndroidTvMediaLibraryService"
+
+    /** Start the hidden user and its Spotify. Worker thread only; true when its Spotify process is up. */
+    fun wake(ctx: Context): Boolean {
+        val out = TvSystem.rootShell(
+            ctx,
+            "pm list users | grep -q '{$USER:' || exit 3; am start-user $USER >/dev/null; " +
+                "cmd deviceidle tempwhitelist -u $USER -d 60000 $SPOTIFY >/dev/null; " +
+                "am start-service --user $USER -n $SERVICE >/dev/null 2>&1; " +
+                "for i in 1 2 3 4 5 6 7 8 9 10; do ps -A -o USER,NAME | grep -q '^u${USER}_.* $SPOTIFY\$' && echo up && exit 0; sleep 1; done; echo down"
+        )
+        Log.i("TvDj", "hidden deck: ${out?.trim()}")
+        return out?.contains("up") == true
+    }
+
+    fun sleep(ctx: Context) {
+        TvSystem.shellAsync(ctx, "am stop-user $USER")
+    }
+
+    /** Spotify's app uid in the hidden user (for DjEngine's capture), or null when it isn't installed there. */
+    fun spotifyUid(ctx: Context): Int? = try {
+        val base = ctx.packageManager.getApplicationInfo(SPOTIFY, 0).uid % 100000
+        USER * 100000 + base
+    } catch (_: Exception) {
+        null
+    }
+}
