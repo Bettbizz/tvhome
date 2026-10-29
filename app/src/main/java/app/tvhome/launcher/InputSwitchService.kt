@@ -578,6 +578,9 @@ class InputSwitchService : AccessibilityService() {
             }
             return true
         }
+        // Netflix / YouTube / Yellow / Blue: open the app chosen in Settings > Remote buttons
+        if (RemoteButtons.handle(this, event)) return true
+        if (event.keyCode > 255 && event.action == KeyEvent.ACTION_DOWN) android.util.Log.i("TvHome", "key ${event.keyCode} not handled")
         val p = panel
         if (p != null && p.isShowing) {
             if (event.keyCode == KeyEvent.KEYCODE_MENU) {

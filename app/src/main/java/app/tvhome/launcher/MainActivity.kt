@@ -853,6 +853,7 @@ class MainActivity : Activity() {
         val items = listOf(
             OverlayPanel.Item("▶", "Movies app", "Which app the hero's Watch now opens") { pickTarget("movies", "Choose the app for Movies") },
             OverlayPanel.Item("📺", "Live app", "Which app the Live button opens") { pickTarget("live", "Choose the app for Live") },
+            OverlayPanel.Item("🎛", "Remote buttons", "Netflix, YouTube, Yellow, Blue") { showRemoteButtons(self) },
             OverlayPanel.Item("🔊", "Home theatre (ARC)", if (arcOn) "Auto · OK to turn off" else "Off · OK to turn on") {
                 val on = !arcOn; TvSystem.setArcAuto(this, on)
                 ui { Toast.makeText(this, if (on) "Home theatre sound will switch on automatically" else "Automatic home theatre sound off", Toast.LENGTH_SHORT).show() }
@@ -886,6 +887,35 @@ class MainActivity : Activity() {
             OverlayPanel.Item("⚙", "TV settings", "The TV's own settings") { try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {} }
         )
         panel.show("profile", "Bizzfy TV", items)
+    }
+
+    /** Which app each spare remote button opens (RemoteButtons). */
+    private fun showRemoteButtons(back: () -> Unit) {
+        val self = { showRemoteButtons(back) }
+        val items = RemoteButtons.slots.map { slot ->
+            val pkg = RemoteButtons.appFor(this, slot)
+            val current = pkg?.let { p -> apps.firstOrNull { it.component.packageName == p }?.label ?: p } ?: "Nothing"
+            OverlayPanel.Item(slot.label.take(2).uppercase(), slot.label, "Opens: $current") { pickButtonApp(slot, self) }
+        }
+        panel.show("buttons", "Remote buttons", items, back = back)
+    }
+
+    private fun pickButtonApp(slot: RemoteButtons.Slot, back: () -> Unit) {
+        val list = apps
+        if (list.isEmpty()) {
+            Toast.makeText(this, "Apps are still loading, try again in a moment", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = (listOf("Nothing") + list.map { it.label }).toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("${slot.label} opens")
+            .setItems(names) { _, which ->
+                val chosen = if (which == 0) null else list[which - 1]
+                RemoteButtons.set(this, slot, chosen?.component?.packageName)
+                Toast.makeText(this, "${slot.label}: ${chosen?.label ?: "nothing"}", Toast.LENGTH_SHORT).show()
+                back()
+            }
+            .show()
     }
 
     private fun screensaverDelayLabel(): String = when (prefs().getLong("ss_delay_ms", 600000L)) {
