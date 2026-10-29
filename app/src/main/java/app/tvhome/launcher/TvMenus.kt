@@ -150,7 +150,7 @@ internal object TvMenus {
             })
         }
         items.add(OverlayPanel.Item("◐", "Picture", "Mode, brightness, contrast…") { showPictureCard(ctx, panel, ui, back) })
-        items.add(OverlayPanel.Item("♪", "Sound", "Mode and equalizer") { showSoundCard(ctx, panel, ui, back) })
+        items.add(OverlayPanel.Item("♪", "Sound", "${SoundPresets.names[SoundPresets.current(ctx)]} · speakers and home theatre") { showSoundCard(ctx, panel, ui, back) })
         // Per-app picture/sound profile: save the current settings for this app, applied automatically next time
         if (topPkg != null && topPkg !in setOf("app.tvhome.launcher", "com.hisilicon.tvui")) {
             val label = WatchListen.appLabel(ctx, topPkg)
@@ -335,9 +335,6 @@ internal object TvMenus {
     // ---------- Picture and sound cards (values read and set through TvCtl) ----------
 
     private val pictureModes = listOf("Standard", "Dynamic", "Soft", "User")
-    private val soundModes = listOf("Standard", "News", "Music", "Movie", "Sports", "User")
-    private const val USER_SOUND_MODE = 5
-    private val eqBands = listOf("120 Hz", "500 Hz", "1.5 kHz", "5 kHz", "10 kHz")
     private val pictureLabels = listOf("Brightness", "Contrast", "Colour", "Sharpness", "Backlight")
 
     private fun slider(v: Int) = "◀  $v  ▶"
@@ -392,22 +389,17 @@ internal object TvMenus {
         )
     }
 
+    /** The same presets as the red button (speakers and home theatre); Custom is edited on the Equalizer card. */
     fun showSoundCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, back: () -> Unit) {
         val self = { showSoundCard(ctx, panel, ui, back) }
-        val eqIndex = soundModes.size
-        showModeCard(
-            ctx, panel, ui, "sound", "Sound mode", soundModes, "sound", "sound",
-            listOf(OverlayPanel.Item("≋", "Equalizer", "Your own sound (User mode)") { showEqualizerCard(ctx, panel, ui, self) }),
-            back
-        )
-        // The TV's sound modes and equalizer shape the TV speakers only; ARC sends the sound out before them
-        TvSystem.soundOnHomeTheatre(ctx) { ht ->
-            ui {
-                if (ht == true && panel.isShowingKind("sound")) {
-                    panel.setDetail(eqIndex, "Sound is on the home theatre: these affect the TV speakers only")
-                }
+        val current = SoundPresets.current(ctx)
+        val items = SoundPresets.names.mapIndexed { i, name ->
+            OverlayPanel.Item(name.take(2).uppercase(), name, if (i == current) "● Current" else null) {
+                if (i == SoundPresets.CUSTOM) showEqualizerCard(ctx, panel, ui, self)
+                else SoundPresets.select(ctx, i, toast = true)
             }
-        }
+        } + OverlayPanel.Item("≋", "Equalizer", "Make your own (Custom)") { showEqualizerCard(ctx, panel, ui, self) }
+        panel.show("sound", "Sound", items, selectedIndex = current, back = back)
     }
 
     /** Rows adjusted with Left / Right in steps of 5 (0-100); each change is sent at once. */
@@ -450,25 +442,21 @@ internal object TvMenus {
         )
     }
 
+    /** Custom preset: Left / Right moves a band 1 dB (-12 to +12); each change is heard at once. */
     fun showEqualizerCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, back: () -> Unit) {
-        // Every sound mode has its own curve and only the User mode's can be edited, so switch to User first
-        // (queued before the "get" below), then show and edit the User curve
-        TvSystem.tvCtl(ctx, "sound", USER_SOUND_MODE.toString())
-        showSliderCard(
-            ctx, panel, ui, "equalizer", "Equalizer (User sound)", eqBands,
-            read = { s -> s["eq"]?.split(",")?.mapNotNull { it.toIntOrNull() } },
-            send = { band, v -> TvSystem.tvCtl(ctx, "eq", band.toString(), v.toString()) },
-            extra = { values ->
-                listOf(OverlayPanel.Item("↺", "Reset to flat", "All bands to 50") {
-                    for (b in eqBands.indices) {
-                        values[b] = 50
-                        TvSystem.tvCtl(ctx, "eq", b.toString(), "50")
-                    }
-                    showEqualizerCard(ctx, panel, ui, back)
-                })
-            },
-            back = back
-        )
+        fun db(mB: Int) = "◀  ${if (mB > 0) "+" else ""}${mB / 100} dB  ▶"
+        val levels = SoundPresets.customLevels(ctx)
+        val items = SoundPresets.bandLabels.mapIndexed { i, label ->
+            OverlayPanel.Item((i + 1).toString(), label, db(levels[i]), onAdjust = { delta ->
+                levels[i] = (levels[i] + delta * 100).coerceIn(-1200, 1200)
+                SoundPresets.setCustomBand(ctx, i, levels[i])
+                db(levels[i])
+            })
+        } + OverlayPanel.Item("↺", "Reset to flat", "All bands to 0 dB") {
+            SoundPresets.resetCustom(ctx)
+            showEqualizerCard(ctx, panel, ui, back)
+        }
+        panel.show("equalizer", "Equalizer (Custom)", items, back = back)
     }
 
     fun showSleepCard(ctx: Context, panel: OverlayPanel, back: () -> Unit) {

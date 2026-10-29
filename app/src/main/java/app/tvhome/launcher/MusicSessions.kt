@@ -126,6 +126,61 @@ internal object SpotifyPlay {
         main.postDelayed({ check() }, 900)
     }
 
+    private const val SPOTIFY = "com.spotify.tv.android"
+
+    /**
+     * Green button: play / pause Spotify without opening it. A closed (even force-stopped) Spotify is woken with a
+     * Play media key: Android hands it to Spotify's media-button receiver, which reloads the last queue in the
+     * background, paused; a second Play on its session then starts it. If no session appears, Spotify is opened.
+     */
+    fun toggleInBackground(ctx: Context) {
+        val app = ctx.applicationContext
+        val c = MusicSessions.controller(app, SPOTIFY)
+        if (c?.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING) {
+            c.transportControls.pause()
+            toast(app, "Spotify paused")
+            return
+        }
+        if (c != null) {
+            c.transportControls.play()
+            announce(app, 1500)
+            return
+        }
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        for (action in intArrayOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+            am.dispatchMediaKeyEvent(android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+        }
+        toast(app, "Starting Spotify…")
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        var tries = 0
+        fun check() {
+            tries++
+            val s = MusicSessions.controller(app, SPOTIFY)
+            when {
+                s?.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING -> announce(app, 0)
+                s != null -> { s.transportControls.play(); announce(app, 1500) }
+                tries >= 15 -> {
+                    toast(app, "Opening Spotify")
+                    TvSystem.resumeOrLaunch(app, SPOTIFY)
+                }
+                else -> main.postDelayed({ check() }, 700)
+            }
+        }
+        main.postDelayed({ check() }, 1200)
+    }
+
+    fun openOnScreen(ctx: Context) = TvSystem.resumeOrLaunch(ctx.applicationContext, SPOTIFY)
+
+    private fun announce(app: Context, delayMs: Long) {
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            val d = MusicSessions.controller(app, SPOTIFY)?.metadata?.description
+            toast(app, if (d?.title != null) "Spotify: ${d.title}${d.subtitle?.let { " – $it" } ?: ""}" else "Spotify playing")
+        }, delayMs)
+    }
+
+    private fun toast(app: Context, text: String) =
+        android.widget.Toast.makeText(app, text, android.widget.Toast.LENGTH_SHORT).show()
+
     private fun bringBack(ctx: Context, pkg: String) {
         TvSystem.shellAsync(ctx, "am stack list") { out ->
             val id = out?.lines()?.firstOrNull { it.contains("taskId=") && it.contains("$pkg/") }

@@ -52,6 +52,7 @@ class InputSwitchService : AccessibilityService() {
     private var overlay: FrameLayout? = null
     private var panel: OverlayPanel? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var greenDownAt = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -567,6 +568,14 @@ class InputSwitchService : AccessibilityService() {
         // Red button: next sound preset (speakers and home theatre)
         if (event.keyCode == KeyEvent.KEYCODE_PROG_RED) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) SoundPresets.cycle(this)
+            return true
+        }
+        // Green button: Spotify play/pause in the background; held, opens Spotify on screen
+        if (event.keyCode == KeyEvent.KEYCODE_PROG_GREEN) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) greenDownAt = SystemClock.uptimeMillis()
+            if (event.action == KeyEvent.ACTION_UP) {
+                if (SystemClock.uptimeMillis() - greenDownAt >= 700) SpotifyPlay.openOnScreen(this) else SpotifyPlay.toggleInBackground(this)
+            }
             return true
         }
         val p = panel

@@ -10,7 +10,8 @@ import android.content.Context
 internal object Profiles {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("profiles", Context.MODE_PRIVATE)
 
-    class Profile(val picture: Int, val sound: Int, val homeTheatre: Boolean?)
+    /** preset: SoundPresets index; older profiles have only the TV's own sound mode (sound). */
+    class Profile(val picture: Int, val sound: Int, val homeTheatre: Boolean?, val preset: Int?)
 
     fun get(ctx: Context, pkg: String): Profile? {
         val raw = prefs(ctx).getString(pkg, null) ?: return null
@@ -19,7 +20,8 @@ internal object Profiles {
             Profile(
                 m["picture"]?.toIntOrNull() ?: return null,
                 m["sound"]?.toIntOrNull() ?: return null,
-                when (m["output"]) { "arc" -> true; "tv" -> false; else -> null }
+                when (m["output"]) { "arc" -> true; "tv" -> false; else -> null },
+                m["preset"]?.toIntOrNull()
             )
         } catch (_: Exception) {
             null
@@ -39,7 +41,8 @@ internal object Profiles {
             }
             TvSystem.soundOnHomeTheatre(ctx) { ht ->
                 val out = when (ht) { true -> "arc"; false -> "tv"; else -> "keep" }
-                prefs(ctx).edit().putString(pkg, "picture=$picture;sound=$sound;output=$out").apply()
+                val preset = SoundPresets.current(ctx)
+                prefs(ctx).edit().putString(pkg, "picture=$picture;sound=$sound;output=$out;preset=$preset").apply()
                 done(true)
             }
         }
@@ -53,7 +56,11 @@ internal object Profiles {
     fun apply(ctx: Context, pkg: String) {
         val p = get(ctx, pkg) ?: return
         TvSystem.tvCtl(ctx, "picture", p.picture.toString())
-        TvSystem.tvCtl(ctx, "sound", p.sound.toString())
+        if (p.preset != null) {
+            if (p.preset != SoundPresets.current(ctx)) SoundPresets.select(ctx, p.preset, toast = false)
+        } else {
+            TvSystem.tvCtl(ctx, "sound", p.sound.toString())
+        }
         if (p.homeTheatre != null) {
             TvSystem.soundOnHomeTheatre(ctx) { now ->
                 if (now != p.homeTheatre) TvSystem.setSoundOnHomeTheatre(ctx, p.homeTheatre) {}
