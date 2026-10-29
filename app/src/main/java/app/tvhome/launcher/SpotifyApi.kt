@@ -118,18 +118,33 @@ internal object SpotifyApi {
 
     private fun q(s: String) = enc(s).replace("+", "%20")
 
-    /** Spotify search for songs (any deck's approval works; the main one is used). */
-    fun searchTracks(ctx: Context, query: String, limit: Int = 20): List<Song> {
-        val (code, text) = call(ctx, "main", "GET", "/search?type=track&limit=$limit&q=${q(query)}")
-        if (code != 200) { Log.w(TAG, "search: $code ${text.take(200)}"); return emptyList() }
-        val arr = JSONObject(text).getJSONObject("tracks").getJSONArray("items")
-        return (0 until arr.length()).map { song(arr.getJSONObject(it)) }
+    /** false when the last song search failed (network or Spotify refused), as opposed to finding nothing. */
+    @Volatile var lastSearchOk = true
+
+    /**
+     * Spotify search for songs (any deck's approval works; the main one is used). Spotify allows apps in development
+     * mode at most 10 results per request, so larger searches are fetched in pages of 10.
+     */
+    fun searchTracks(ctx: Context, query: String, limit: Int = 10): List<Song> {
+        val out = ArrayList<Song>()
+        var offset = 0
+        while (out.size < limit) {
+            val n = minOf(10, limit - out.size)
+            val (code, text) = call(ctx, "main", "GET", "/search?type=track&limit=$n&offset=$offset&q=${q(query)}")
+            if (code != 200) { Log.w(TAG, "search: $code ${text.take(200)}"); lastSearchOk = out.isNotEmpty(); return out }
+            val arr = JSONObject(text).getJSONObject("tracks").getJSONArray("items")
+            (0 until arr.length()).forEach { out.add(song(arr.getJSONObject(it))) }
+            if (arr.length() < n) break
+            offset += n
+        }
+        lastSearchOk = true
+        return out
     }
 
     class Album(val id: String, val name: String)
 
     fun searchAlbums(ctx: Context, query: String, limit: Int = 10): List<Album> {
-        val (code, text) = call(ctx, "main", "GET", "/search?type=album&limit=$limit&q=${q(query)}")
+        val (code, text) = call(ctx, "main", "GET", "/search?type=album&limit=${limit.coerceAtMost(10)}&q=${q(query)}")
         if (code != 200) { Log.w(TAG, "album search: $code ${text.take(200)}"); return emptyList() }
         val arr = JSONObject(text).getJSONObject("albums").getJSONArray("items")
         return (0 until arr.length()).map { arr.getJSONObject(it) }.map { Album(it.optString("id"), it.optString("name")) }

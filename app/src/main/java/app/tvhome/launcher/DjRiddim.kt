@@ -26,7 +26,7 @@ internal object DjRiddim {
         var name = SpotifyApi.track(ctx, t.uri)?.album?.let { nameFrom(it) }
         if (name == null) {
             val key = norm(t.title)
-            name = SpotifyApi.searchTracks(ctx, "${t.title.substringBefore(" - ")} riddim", 20)
+            name = SpotifyApi.searchTracks(ctx, "${t.title.substringBefore(" - ")} riddim", 10)
                 .firstOrNull { norm(it.title) == key && nameFrom(it.album) != null }?.album?.let { nameFrom(it) }
         }
         songRiddim[t.uri] = name

@@ -30,6 +30,7 @@ class DjSearchActivity : Activity() {
     private lateinit var hint: TextView
     private var query = ""
     private var searchSeq = 0
+    private var remoteFailed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,7 +69,7 @@ class DjSearchActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 query = s?.toString()?.trim() ?: ""
-                remote = emptyList()
+                remote = emptyList(); remoteFailed = false
                 render()
                 val seq = ++searchSeq
                 // Spotify search once typing pauses
@@ -87,7 +88,8 @@ class DjSearchActivity : Activity() {
         adapter.addAll(mine.map { "${it.title}  —  ${it.artist}" } + more.map { "♪ ${it.title}  —  ${it.artist}" })
         hint.text = when {
             q.isEmpty() -> "Your playlists · ${local.size} songs · type to search Spotify too"
-            remote.isEmpty() -> "Your playlists: ${mine.size} · searching Spotify…"
+            remote.isEmpty() && !remoteFailed -> "Your playlists: ${mine.size} · searching Spotify…"
+            remoteFailed -> "Your playlists: ${mine.size} · Spotify search failed (check the internet)"
             else -> "Your playlists: ${mine.size} · Spotify (♪): ${more.size}"
         }
     }
@@ -96,7 +98,8 @@ class DjSearchActivity : Activity() {
         val app = applicationContext
         Thread {
             val found = SpotifyApi.searchTracks(app, q, 20).map { DjSet.Track(it.uri, it.title, it.artist) }
-            main.post { if (seq == searchSeq) { remote = found; render() } }
+            val failed = !SpotifyApi.lastSearchOk
+            main.post { if (seq == searchSeq) { remote = found; remoteFailed = failed; render() } }
         }.start()
     }
 
