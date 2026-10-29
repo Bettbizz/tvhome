@@ -4,20 +4,35 @@ import android.content.Context
 import android.view.KeyEvent
 
 /**
- * Remote buttons that open an app of your choice (Settings > Remote buttons). The Netflix and YouTube buttons
- * send key codes 331 and 2012; the firmware swallows them after trying Netflix / YouTube TV and their app store,
- * which aren't on this TV, so they are caught from its log (startWatcher). Yellow and Blue reach the key filter.
- * A button with no app chosen keeps its normal behaviour (Yellow / Blue in the TV player, for example).
+ * Remote buttons that open an app of your choice (Settings > Remote buttons), or do a sound action instead. The
+ * stock keymap sends the Netflix and YouTube buttons as key codes 331 and 2012, which the firmware swallows after
+ * trying Netflix / YouTube TV; a keymap override in /system/product/usr/keylayout turns them into BUTTON_15 / 16,
+ * which reach the key filter like Yellow and Blue. Without that file they are still caught from the log (startWatcher).
+ * A button with nothing chosen keeps its normal behaviour (Yellow / Blue in the TV player, for example).
  */
 internal object RemoteButtons {
-    class Slot(val id: String, val label: String, val keyCode: Int, val defaultPkg: String?)
+    /** logCode: the stock key code the firmware logs when it swallows the press (0 = reaches the key filter). */
+    class Slot(val id: String, val label: String, val keyCode: Int, val logCode: Int, val defaultPkg: String?)
 
     val slots = listOf(
-        Slot("netflix", "Netflix button", 331, AppCatalog.MBOX),
-        Slot("youtube", "YouTube button", 2012, "io.gh.reisxd.tizentube.cobalt"),
-        Slot("yellow", "Yellow button", KeyEvent.KEYCODE_PROG_YELLOW, null),
-        Slot("blue", "Blue button", KeyEvent.KEYCODE_PROG_BLUE, null),
+        Slot("netflix", "Netflix button", KeyEvent.KEYCODE_BUTTON_15, 331, AppCatalog.MBOX),
+        Slot("youtube", "YouTube button", KeyEvent.KEYCODE_BUTTON_16, 2012, "io.gh.reisxd.tizentube.cobalt"),
+        Slot("yellow", "Yellow button", KeyEvent.KEYCODE_PROG_YELLOW, 0, null),
+        Slot("blue", "Blue button", KeyEvent.KEYCODE_PROG_BLUE, 0, null),
     )
+
+    /** Things a button can do other than open an app; stored in place of a package name. */
+    val actions = listOf("action:night" to "Night mode on / off", "action:sound" to "Next sound preset")
+
+    fun actionLabel(value: String?): String? = actions.firstOrNull { it.first == value }?.second
+
+    private fun run(app: Context, value: String) {
+        when (value) {
+            "action:night" -> SoundPresets.toggleNight(app, toast = true)
+            "action:sound" -> SoundPresets.cycle(app)
+            else -> TvSystem.resumeOrLaunch(app, value)
+        }
+    }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("tvhome", Context.MODE_PRIVATE)
 
@@ -60,9 +75,9 @@ internal object RemoteButtons {
                 p.inputStream.bufferedReader().forEachLine { line ->
                     if (first) { first = false; return@forEachLine }
                     val code = keyLine.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: return@forEachLine
-                    val slot = slots.firstOrNull { it.keyCode == code && it.keyCode > 255 } ?: return@forEachLine
+                    val slot = slots.firstOrNull { it.logCode != 0 && it.logCode == code } ?: return@forEachLine
                     val pkg = appFor(app, slot) ?: return@forEachLine
-                    main.post { TvSystem.resumeOrLaunch(app, pkg) }
+                    main.post { run(app, pkg) }
                 }
             } catch (e: Exception) {
                 android.util.Log.w("TvHome", "button watcher: $e")
@@ -76,11 +91,11 @@ internal object RemoteButtons {
         watcher = null
     }
 
-    /** From the accessibility key filter: true when the key was one of ours and opened (or will open) its app. */
+    /** From the accessibility key filter: true when the key was one of ours and its app or action was started. */
     fun handle(ctx: Context, event: KeyEvent): Boolean {
         val slot = slots.firstOrNull { it.keyCode == event.keyCode } ?: return false
         val pkg = appFor(ctx, slot) ?: return false
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) TvSystem.resumeOrLaunch(ctx.applicationContext, pkg)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) run(ctx.applicationContext, pkg)
         return true
     }
 }

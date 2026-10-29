@@ -390,16 +390,27 @@ internal object TvMenus {
     }
 
     /** The same presets as the red button (speakers and home theatre); Custom is edited on the Equalizer card. */
-    fun showSoundCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, back: () -> Unit) {
+    fun showSoundCard(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, back: () -> Unit, focus: Int? = null) {
         val self = { showSoundCard(ctx, panel, ui, back) }
+        // Toggles redraw the card with the cursor left on the row that was changed
+        val stay = { row: Int -> showSoundCard(ctx, panel, ui, back, row) }
         val current = SoundPresets.current(ctx)
         val items = SoundPresets.names.mapIndexed { i, name ->
             OverlayPanel.Item(name.take(2).uppercase(), name, if (i == current) "● Current" else null) {
                 if (i == SoundPresets.CUSTOM) showEqualizerCard(ctx, panel, ui, self)
                 else SoundPresets.select(ctx, i, toast = true)
             }
-        } + OverlayPanel.Item("≋", "Equalizer", "Make your own (Custom)") { showEqualizerCard(ctx, panel, ui, self) }
-        panel.show("sound", "Sound", items, selectedIndex = current, back = back)
+        } + OverlayPanel.Item("≋", "Equalizer", "Make your own (Custom)") { showEqualizerCard(ctx, panel, ui, self) } +
+            OverlayPanel.Item("☾", "Night mode", if (SoundPresets.nightMode(ctx)) "On · loud scenes quieter, speech clearer" else "Off") {
+                SoundPresets.toggleNight(ctx, toast = false); stay(SoundPresets.names.size + 1)
+            } +
+            OverlayPanel.Item("≡", "Volume levelling", if (SoundPresets.levelling(ctx)) "On · adverts and channels even out" else "Off") {
+                SoundPresets.toggleLevelling(ctx); stay(SoundPresets.names.size + 2)
+            } +
+            OverlayPanel.Item("B", "Bass boost", SoundPresets.bassNames[SoundPresets.bassLevel(ctx)]) {
+                SoundPresets.cycleBass(ctx); stay(SoundPresets.names.size + 3)
+            }
+        panel.show("sound", "Sound", items, selectedIndex = focus ?: current, back = back)
     }
 
     /** Rows adjusted with Left / Right in steps of 5 (0-100); each change is sent at once. */

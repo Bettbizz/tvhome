@@ -202,6 +202,8 @@ class MusicCmdReceiver : BroadcastReceiver() {
         intent.getStringExtra("uri")?.let { Log.i("TvMusic", "playUri $it -> ${MusicSessions.playUri(ctx, it)}") }
         intent.getStringExtra("search")?.let { Log.i("TvMusic", "playSearch $it -> ${MusicSessions.playSearch(ctx, it)}") }
         intent.getStringExtra("play")?.let { SpotifyPlay.play(ctx, it, intent.getStringExtra("back")) }
+        // Self-update token (Updater): --es updateToken <token>, or "" to remove it
+        if (intent.hasExtra("updateToken")) Updater.setToken(ctx, intent.getStringExtra("updateToken"))
         // Preload favourites: --es addPlaylist "<link or id>" (several separated by spaces), --es removePlaylist <id>
         intent.getStringExtra("addPlaylist")?.split(" ")?.mapNotNull { Playlists.idFrom(it) }?.forEach { id ->
             Playlists.add(ctx, id)

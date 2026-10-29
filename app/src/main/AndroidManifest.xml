@@ -19,6 +19,14 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <!-- System-app only (privapp-permissions-bizzfy.xml): turns its own helpers back on (SelfRepair) and installs
+         its own updates without a prompt (Updater) -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission
+        android:name="android.permission.INSTALL_PACKAGES"
+        tools:ignore="ProtectedPermissions" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -62,14 +70,19 @@
             </intent-filter>
         </activity>
 
-        <!-- Opens the launcher after a boot instead of the TV player on the last input -->
+        <!-- Opens the launcher after a boot instead of the TV player on the last input; after an update,
+             reconnects the helpers -->
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Install result of a self-update (Updater) -->
+        <receiver android:name=".UpdateStatusReceiver" android:exported="false" />
 
         <!-- Gives the launcher access to the music app's media session (enabled with adb) -->
         <service

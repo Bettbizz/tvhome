@@ -36,6 +36,82 @@ internal object SoundPresets {
     fun restore(ctx: Context) {
         val i = current(ctx)
         if (i != 0) apply(levels(ctx, i))
+        applyDynamics(ctx)
+        applyBass(ctx)
+    }
+
+    // ---------- Night mode, volume levelling and bass boost (same global output mix, so also on ARC) ----------
+    // Night mode squeezes loud bangs down and lifts quiet dialogue; levelling is a gentler version that evens out
+    // adverts and channels. Both are the DynamicsProcessing limiter used as a full-band compressor with make-up gain.
+    private const val PREF_NIGHT = "sound_night"
+    private const val PREF_LEVEL = "sound_level"
+    private const val PREF_BASS = "sound_bass"
+    val bassNames = listOf("Off", "Low", "Medium", "High")
+    private val bassStrength = intArrayOf(0, 350, 650, 1000)
+    private var dyn: android.media.audiofx.DynamicsProcessing? = null
+    private var bass: android.media.audiofx.BassBoost? = null
+
+    fun nightMode(ctx: Context) = prefs(ctx).getBoolean(PREF_NIGHT, false)
+    fun levelling(ctx: Context) = prefs(ctx).getBoolean(PREF_LEVEL, false)
+    fun bassLevel(ctx: Context) = prefs(ctx).getInt(PREF_BASS, 0).coerceIn(0, bassNames.size - 1)
+
+    fun toggleNight(ctx: Context, toast: Boolean) {
+        prefs(ctx).edit().putBoolean(PREF_NIGHT, !nightMode(ctx)).apply()
+        val ok = applyDynamics(ctx)
+        if (toast) Toast.makeText(ctx, if (!ok) "Night mode isn't available" else if (nightMode(ctx)) "Night mode on" else "Night mode off", Toast.LENGTH_SHORT).show()
+    }
+
+    fun toggleLevelling(ctx: Context) {
+        prefs(ctx).edit().putBoolean(PREF_LEVEL, !levelling(ctx)).apply()
+        applyDynamics(ctx)
+    }
+
+    fun cycleBass(ctx: Context) {
+        prefs(ctx).edit().putInt(PREF_BASS, (bassLevel(ctx) + 1) % bassNames.size).apply()
+        applyBass(ctx)
+    }
+
+    private fun applyDynamics(ctx: Context): Boolean = try {
+        val night = nightMode(ctx)
+        if (!night && !levelling(ctx)) {
+            dyn?.release()
+            dyn = null
+        } else {
+            val d = dyn ?: android.media.audiofx.DynamicsProcessing(
+                Int.MAX_VALUE, 0,
+                android.media.audiofx.DynamicsProcessing.Config.Builder(
+                    android.media.audiofx.DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2,
+                    false, 0, false, 0, false, 0, true
+                ).build()
+            ).also { dyn = it }
+            // attack ms, release ms, ratio, threshold dB, make-up gain dB
+            val l = if (night) android.media.audiofx.DynamicsProcessing.Limiter(true, true, 0, 5f, 250f, 6f, -30f, 10f)
+            else android.media.audiofx.DynamicsProcessing.Limiter(true, true, 0, 20f, 600f, 3f, -22f, 6f)
+            d.setLimiterAllChannelsTo(l)
+            d.enabled = true
+        }
+        true
+    } catch (e: Exception) {
+        Log.w("TvHome", "night mode: $e")
+        dyn = null
+        false
+    }
+
+    private fun applyBass(ctx: Context) {
+        try {
+            val s = bassStrength[bassLevel(ctx)]
+            if (s == 0) {
+                bass?.release()
+                bass = null
+            } else {
+                val b = bass ?: android.media.audiofx.BassBoost(Int.MAX_VALUE, 0).also { bass = it }
+                b.setStrength(s.toShort())
+                b.enabled = true
+            }
+        } catch (e: Exception) {
+            Log.w("TvHome", "bass boost: $e")
+            bass = null
+        }
     }
 
     /** Red button: next preset (Custom only once it has been set up in the Menu). */

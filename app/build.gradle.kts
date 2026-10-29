@@ -11,8 +11,9 @@ android {
         applicationId = "app.tvhome.launcher"
         minSdk = 24
         targetSdk = 31
-        versionCode = 1
-        versionName = "1.0"
+        // The CI run number, so the launcher's own updater can tell a newer build (see Updater)
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionName = "1.0.$versionCode"
     }
     // One fixed debug key in the repo, so every CI build can update the installed launcher in place
     // (a fresh runner key each build forced an uninstall, which wiped favorites and settings)

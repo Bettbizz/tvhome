@@ -854,6 +854,7 @@ class MainActivity : Activity() {
             OverlayPanel.Item("▶", "Movies app", "Which app the hero's Watch now opens") { pickTarget("movies", "Choose the app for Movies") },
             OverlayPanel.Item("📺", "Live app", "Which app the Live button opens") { pickTarget("live", "Choose the app for Live") },
             OverlayPanel.Item("🎛", "Remote buttons", "Netflix, YouTube, Yellow, Blue") { showRemoteButtons(self) },
+            OverlayPanel.Item("⟳", "Update launcher", "Build ${Updater.installedBuild(this)} · get the newest") { updateLauncher() },
             OverlayPanel.Item("🔊", "Home theatre (ARC)", if (arcOn) "Auto · OK to turn off" else "Off · OK to turn on") {
                 val on = !arcOn; TvSystem.setArcAuto(this, on)
                 ui { Toast.makeText(this, if (on) "Home theatre sound will switch on automatically" else "Automatic home theatre sound off", Toast.LENGTH_SHORT).show() }
@@ -894,10 +895,30 @@ class MainActivity : Activity() {
         val self = { showRemoteButtons(back) }
         val items = RemoteButtons.slots.map { slot ->
             val pkg = RemoteButtons.appFor(this, slot)
-            val current = pkg?.let { p -> apps.firstOrNull { it.component.packageName == p }?.label ?: p } ?: "Nothing"
-            OverlayPanel.Item(slot.label.take(2).uppercase(), slot.label, "Opens: $current") { pickButtonApp(slot, self) }
+            val action = RemoteButtons.actionLabel(pkg)
+            val current = action ?: pkg?.let { p -> apps.firstOrNull { it.component.packageName == p }?.label ?: p } ?: "Nothing"
+            OverlayPanel.Item(slot.label.take(2).uppercase(), slot.label, if (action != null) current else "Opens: $current") { pickButtonApp(slot, self) }
         }
         panel.show("buttons", "Remote buttons", items, back = back)
+    }
+
+    /** Self-update from the newest CI build; asks for the GitHub token the first time. */
+    private fun updateLauncher() {
+        if (Updater.hasToken(this)) {
+            Updater.update(this) { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+            return
+        }
+        val field = android.widget.EditText(this).apply { hint = "GitHub token (read access to tvhome)"; setSingleLine() }
+        AlertDialog.Builder(this)
+            .setTitle("GitHub token for updates")
+            .setMessage("The builds are in a private GitHub repo, so updates need a token that can read it. It is kept on this TV only.")
+            .setView(field)
+            .setPositiveButton("Save and update") { _, _ ->
+                Updater.setToken(this, field.text.toString())
+                if (Updater.hasToken(this)) updateLauncher()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun pickButtonApp(slot: RemoteButtons.Slot, back: () -> Unit) {
@@ -906,13 +927,18 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Apps are still loading, try again in a moment", Toast.LENGTH_SHORT).show()
             return
         }
-        val names = (listOf("Nothing") + list.map { it.label }).toTypedArray()
+        val actions = RemoteButtons.actions
+        val names = (listOf("Nothing") + actions.map { "♪ ${it.second}" } + list.map { it.label }).toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("${slot.label} opens")
+            .setTitle("${slot.label} does")
             .setItems(names) { _, which ->
-                val chosen = if (which == 0) null else list[which - 1]
-                RemoteButtons.set(this, slot, chosen?.component?.packageName)
-                Toast.makeText(this, "${slot.label}: ${chosen?.label ?: "nothing"}", Toast.LENGTH_SHORT).show()
+                val (value, label) = when {
+                    which == 0 -> null to "nothing"
+                    which <= actions.size -> actions[which - 1]
+                    else -> list[which - 1 - actions.size].let { it.component.packageName to it.label.toString() }
+                }
+                RemoteButtons.set(this, slot, value)
+                Toast.makeText(this, "${slot.label}: $label", Toast.LENGTH_SHORT).show()
                 back()
             }
             .show()
