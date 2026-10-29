@@ -22,7 +22,8 @@ internal object DjDeck {
             "pm list users | grep -q '{$USER:' || exit 3; am start-user $USER >/dev/null; " +
                 "cmd deviceidle tempwhitelist -u $USER -d 60000 $SPOTIFY >/dev/null; " +
                 "am start-service --user $USER -n $SERVICE >/dev/null 2>&1; " +
-                "for i in 1 2 3 4 5 6 7 8 9 10; do ps -A -o USER,NAME | grep -q '^u${USER}_.* $SPOTIFY\$' && echo up && exit 0; sleep 1; done; echo down"
+                // starting the user and Spotify's service takes 15-20 s on this TV
+                "for i in \$(seq 1 40); do ps -A -o USER,NAME | grep -qE '^u${USER}_[a-z0-9]+ +$SPOTIFY' && echo up && exit 0; sleep 1; done; echo down"
         )
         Log.i("TvDj", "hidden deck: ${out?.trim()}")
         return out?.contains("up") == true
