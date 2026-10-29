@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.TextPaint
@@ -15,40 +14,36 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Screensaver face "DJ decks" (option 4): the AI DJ's two decks drawn like a DJ console, in the screensaver's dark
- * theme. Each deck has a platter that turns while its song plays, the song, artist, BPM and time left; the mixer in
- * the middle shows each deck's level meter and channel fader and the crossfader, all following the live mix. With
- * no DJ set running, deck A shows what's playing and deck B waits.
+ * Screensaver face "DJ decks" (option 4): the analog clock face doubled, one dial per AI DJ deck, in the clock's own
+ * dim greys on black. On each dial the thick hand is how far through its song the deck is (a full turn is the whole
+ * song) and the thin coloured hand sweeps once per bar at the song's tempo. Under it: song, artist, BPM and time
+ * left. A deck fading out dims and the one fading in brightens; a thin crossfader sits between them. With no DJ set
+ * running, the left dial shows what's playing and the right one waits.
  */
 class DjScreenView(ctx: Context) : View(ctx) {
     private val dens = resources.displayMetrics.density
     private fun dp(v: Float) = v * dens
     private fun paint(color: String, block: Paint.() -> Unit = {}) =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = Color.parseColor(color); block() }
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = Color.parseColor(color); strokeCap = Paint.Cap.ROUND; block() }
     private fun text(color: String, sp: Float, bold: Boolean = false, track: Float = 0f) =
         TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = Color.parseColor(color); textSize = sp * resources.displayMetrics.scaledDensity
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.create("sans-serif-light", Typeface.NORMAL)
-            letterSpacing = track
+            letterSpacing = track; textAlign = Paint.Align.CENTER
         }
 
-    // dim greys on black like the clock faces; deck A teal, deck B blue
-    private val panel = paint("#0D1015")
-    private val panelEdge = paint("#1C2129") { style = Paint.Style.STROKE; strokeWidth = dp(1.5f) }
-    private val platter = paint("#14181F")
-    private val groove = paint("#1E242D") { style = Paint.Style.STROKE; strokeWidth = dp(1f) }
-    private val rim = paint("#2A303A") { style = Paint.Style.STROKE; strokeWidth = dp(3f) }
-    private val accentA = "#3E8E7E"; private val accentB = "#4F8FB8"
-    private val track = paint("#1A1F27")
-    private val knob = paint("#6B7280")
-    private val knobLine = paint("#0D1015") { strokeWidth = dp(2f) }
-    private val header = text("#6E7684", 15f, track = 0.32f)
-    private val titleP = text("#D1D5DB", 24f, bold = true)
-    private val artistP = text("#7B8494", 18f)
-    private val smallP = text("#6E7684", 14f, track = 0.15f)
-    private val bpmP = text("#9CA3AF", 16f, bold = true)
-    private val labelP = text("#0D1015", 22f, bold = true).apply { textAlign = Paint.Align.CENTER }
-    private val rect = RectF()
+    // the analog clock's colours (InputSwitchService.AnalogClockView)
+    private val dial = paint("#30363F") { style = Paint.Style.STROKE; strokeWidth = dp(3f) }
+    private val tick = paint("#3A4150")
+    private val songHand = paint("#5B6472") { strokeWidth = dp(8f) }
+    private val dot = paint("#6B7280")
+    private val accent = arrayOf("#3E8E7E", "#4F7FA8")
+    private val kicker = text("#6E7684", 21f, track = 0.32f)
+    private val titleP = text("#8B95A5", 24f, bold = true)
+    private val artistP = text("#6B7280", 19f)
+    private val infoP = text("#5B6472", 16f, track = 0.12f)
+    private val nextP = text("#4B5563", 16f, track = 0.15f)
+    private val fader = paint("#262B33") { strokeWidth = dp(3f) }
 
     private val frame = object : Runnable {
         override fun run() { if (isAttachedToWindow) { invalidate(); postOnAnimationDelayed(this, 33) } }
@@ -57,130 +52,85 @@ class DjScreenView(ctx: Context) : View(ctx) {
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(frame) }
 
     private class Show(val title: String?, val artist: String?, val bpm: Double?, val pos: Long, val dur: Long,
-                       val playing: Boolean, val gain: Float, val level: Float)
+                       val playing: Boolean, val gain: Float)
 
     override fun onDraw(cv: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         val dj = DjSet.running
-        val (a, b, xf) = if (dj) {
+        val shows: List<Show>
+        val xf: Float
+        if (dj) {
             val (da, db, x) = DjSet.decksForScreen()
-            Triple(Show(da.title, da.artist, da.bpm, da.progressMs, da.durationMs, da.playing, da.gain, da.level),
-                Show(db.title, db.artist, db.bpm, db.progressMs, db.durationMs, db.playing, db.gain, db.level), x)
+            shows = listOf(da, db).map { Show(it.title, it.artist, it.bpm, it.progressMs, it.durationMs, it.playing, it.gain) }
+            xf = x
         } else {
             val np = MusicWatcher.latest
-            Triple(Show(np?.title, np?.artist, null, 0, 0, np?.playing == true, 1f, if (np?.playing == true) 0.5f else 0f),
-                Show(null, null, null, 0, 0, false, 0f, 0f), 0f)
+            shows = listOf(Show(np?.title, np?.artist, null, 0, 0, np?.playing == true, 1f), Show(null, null, null, 0, 0, false, 0f))
+            xf = 0f
         }
 
-        // console body
-        val m = dp(40f)
-        rect.set(m, h * 0.12f, w - m, h - m)
-        cv.drawRoundRect(rect, dp(28f), dp(28f), panel)
-        cv.drawRoundRect(rect, dp(28f), dp(28f), panelEdge)
-        cv.drawText("BIZZFY  AI DJ", m + dp(8f), h * 0.12f - dp(18f), header)
-        val clock = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date())
-        header.textAlign = Paint.Align.RIGHT
-        cv.drawText(if (dj) "LIVE MIX  ·  $clock" else clock, w - m - dp(8f), h * 0.12f - dp(18f), header)
-        header.textAlign = Paint.Align.LEFT
+        // date on top, like the clock faces
+        val date = android.text.format.DateFormat.getLongDateFormat(context).format(java.util.Date()).uppercase()
+        cv.drawText(if (dj) "$date  ·  AI DJ" else date, w / 2, h * 0.12f, kicker)
 
-        val top = rect.top; val bottom = rect.bottom
-        deck(cv, a, "A", accentA, rect.left, w * 0.38f, top, bottom)
-        deck(cv, b, "B", accentB, w * 0.62f, rect.right, top, bottom)
-        mixer(cv, a, b, xf, w * 0.38f, w * 0.62f, top, bottom)
+        val r = min(w * 0.17f, h * 0.27f)
+        val cy = h * 0.42f
+        val centers = listOf(w * 0.29f, w * 0.71f)
+        for (i in 0..1) drawDeck(cv, shows[i], i, centers[i], cy, r, w * 0.36f)
+
+        // crossfader between the dials
+        val fx0 = w * 0.44f; val fx1 = w * 0.56f
+        cv.drawLine(fx0, cy, fx1, cy, fader)
+        cv.drawCircle(fx0 + (fx1 - fx0) * xf, cy, dp(6f), dot)
 
         val foot = when {
             dj && DjSet.next != null -> "NEXT  ·  ${DjSet.next?.title}"
-            dj -> "CHOOSING THE NEXT SONG…"
-            else -> "AI DJ IS OFF  ·  MENU › AI DJ TO START A SET"
+            dj -> ""
+            else -> "AI DJ IS OFF  ·  MENU › AI DJ"
         }
-        smallP.textAlign = Paint.Align.CENTER
-        cv.drawText(TextUtils.ellipsize(foot, smallP, w * 0.6f, TextUtils.TruncateAt.END).toString(), w / 2, bottom - dp(22f), smallP)
-        smallP.textAlign = Paint.Align.LEFT
+        if (foot.isNotEmpty()) cv.drawText(TextUtils.ellipsize(foot, nextP, w * 0.6f, TextUtils.TruncateAt.END).toString(), w / 2, h * 0.93f, nextP)
     }
 
-    private fun deck(cv: Canvas, s: Show, letter: String, accent: String, x0: Float, x1: Float, top: Float, bottom: Float) {
-        val cx = (x0 + x1) / 2
-        val r = min((x1 - x0) * 0.32f, (bottom - top) * 0.27f)
-        val cy = top + dp(36f) + r
-        // platter: grooves, rim, a label that turns at 33 1/3 rpm while the song plays
-        cv.drawCircle(cx, cy, r, platter)
-        var gr = r * 0.42f
-        while (gr < r * 0.96f) { cv.drawCircle(cx, cy, gr, groove); gr += dp(5f) }
-        cv.drawCircle(cx, cy, r, rim)
-        val label = paint(accent) { alpha = if (s.playing) 230 else 90 }
-        cv.drawCircle(cx, cy, r * 0.33f, label)
-        val ang = if (s.playing) (SystemClock.uptimeMillis() % 1800L) / 1800.0 * 2 * Math.PI else 0.0
-        cv.drawLine(cx + (cos(ang) * r * 0.12f).toFloat(), cy + (sin(ang) * r * 0.12f).toFloat(),
-            cx + (cos(ang) * r * 0.31f).toFloat(), cy + (sin(ang) * r * 0.31f).toFloat(), knobLine)
-        cv.drawText(letter, cx, cy + labelP.textSize * 0.35f, labelP)
-        // the stylus on the edge of the record
-        val arm = paint(if (s.playing) "#8B95A5" else "#3A4150") { strokeWidth = dp(4f); strokeCap = Paint.Cap.ROUND }
-        cv.drawLine(cx + r * 1.05f, cy - r * 0.95f, cx + r * 0.55f, cy - r * 0.15f, arm)
-
-        // song, artist, BPM, time left, progress
-        val tx = x0 + dp(36f); val tw = x1 - x0 - dp(72f)
-        var y = cy + r + dp(48f)
-        val title = s.title ?: if (letter == "B") "Waiting for the next song" else "Nothing playing"
-        cv.drawText(TextUtils.ellipsize(title, titleP, tw, TextUtils.TruncateAt.END).toString(), tx, y, titleP)
-        y += dp(30f)
-        cv.drawText(TextUtils.ellipsize(s.artist ?: "", artistP, tw * 0.7f, TextUtils.TruncateAt.END).toString(), tx, y, artistP)
-        bpmP.textAlign = Paint.Align.RIGHT
-        bpmP.color = Color.parseColor(if (s.bpm != null) accent else "#4B5563")
-        cv.drawText(s.bpm?.let { "${it.toInt()} BPM" } ?: "— BPM", tx + tw, y, bpmP)
-        bpmP.textAlign = Paint.Align.LEFT
-        y += dp(22f)
-        rect.set(tx, y, tx + tw, y + dp(6f))
-        cv.drawRoundRect(rect, dp(3f), dp(3f), track)
+    private fun drawDeck(cv: Canvas, s: Show, i: Int, cx: Float, cy: Float, r: Float, textW: Float) {
+        // a deck fading out dims, the one coming in brightens
+        val a = (70 + 185 * s.gain.coerceIn(0f, 1f)).toInt()
+        dial.alpha = a; tick.alpha = a; songHand.alpha = a; dot.alpha = a
+        cv.drawCircle(cx, cy, r, dial)
+        for (k in 0 until 12) {
+            val ang = Math.toRadians(k * 30.0)
+            val quarter = k % 3 == 0
+            val inner = if (quarter) r * 0.84f else r * 0.90f
+            tick.strokeWidth = dp(if (quarter) 4f else 2f)
+            cv.drawLine(cx + sin(ang).toFloat() * inner, cy - cos(ang).toFloat() * inner,
+                cx + sin(ang).toFloat() * r * 0.97f, cy - cos(ang).toFloat() * r * 0.97f, tick)
+        }
+        // thick hand: how far through the song
         if (s.dur > 0) {
-            val f = (s.pos.toFloat() / s.dur).coerceIn(0f, 1f)
-            rect.set(tx, y, tx + tw * f, y + dp(6f))
-            cv.drawRoundRect(rect, dp(3f), dp(3f), paint(accent))
-            val left = ((s.dur - s.pos) / 1000).coerceAtLeast(0)
-            smallP.textAlign = Paint.Align.RIGHT
-            cv.drawText("-${left / 60}:${"%02d".format(left % 60)}", tx + tw, y + dp(28f), smallP)
-            smallP.textAlign = Paint.Align.LEFT
-            val el = s.pos / 1000
-            cv.drawText("${el / 60}:${"%02d".format(el % 60)}", tx, y + dp(28f), smallP)
+            val pa = Math.toRadians(360.0 * (s.pos.toDouble() / s.dur).coerceIn(0.0, 1.0))
+            cv.drawLine(cx, cy, cx + sin(pa).toFloat() * r * 0.62f, cy - cos(pa).toFloat() * r * 0.62f, songHand)
         }
-    }
+        // thin hand: once round per bar at the song's tempo while it plays (a record's 33 rpm without a tempo)
+        if (s.playing) {
+            val period = s.bpm?.let { 4 * 60000.0 / it } ?: 1800.0
+            val ba = 2 * Math.PI * ((SystemClock.uptimeMillis() % period.toLong()) / period)
+            val beat = paint(accent[i]) { strokeWidth = dp(2f); alpha = a }
+            cv.drawLine(cx - sin(ba).toFloat() * r * 0.12f, cy + cos(ba).toFloat() * r * 0.12f,
+                cx + sin(ba).toFloat() * r * 0.88f, cy - cos(ba).toFloat() * r * 0.88f, beat)
+        }
+        cv.drawCircle(cx, cy, dp(7f), dot)
 
-    private fun mixer(cv: Canvas, a: Show, b: Show, xf: Float, x0: Float, x1: Float, top: Float, bottom: Float) {
-        val cx = (x0 + x1) / 2
-        val mTop = top + dp(48f); val mBot = bottom - dp(150f)
-        // level meters (segments) and channel faders for A (left) and B (right)
-        for ((i, s) in listOf(a, b).withIndex()) {
-            val mx = cx + (if (i == 0) -1 else 1) * dp(64f)
-            val segs = 16
-            val segH = (mBot - mTop) / segs
-            val lit = (s.level * segs * 1.6f).toInt().coerceAtMost(segs)
-            for (k in 0 until segs) {
-                val on = k < lit
-                val col = when { k >= segs - 2 -> "#B4534A"; k >= segs - 5 -> "#B8923E"; else -> if (i == 0) accentA else accentB }
-                val p = paint(if (on) col else "#181C23")
-                rect.set(mx - dp(9f), mBot - (k + 1) * segH + dp(2f), mx + dp(9f), mBot - k * segH)
-                cv.drawRoundRect(rect, dp(2f), dp(2f), p)
-            }
-            // fader: track and a knob at the deck's gain
-            val fx = cx + (if (i == 0) -1 else 1) * dp(24f)
-            rect.set(fx - dp(3f), mTop, fx + dp(3f), mBot)
-            cv.drawRoundRect(rect, dp(3f), dp(3f), track)
-            val ky = mBot - (mBot - mTop) * s.gain
-            rect.set(fx - dp(16f), ky - dp(9f), fx + dp(16f), ky + dp(9f))
-            cv.drawRoundRect(rect, dp(4f), dp(4f), knob)
-            cv.drawLine(fx - dp(12f), ky, fx + dp(12f), ky, knobLine)
-            smallP.textAlign = Paint.Align.CENTER
-            cv.drawText(if (i == 0) "A" else "B", fx, mBot + dp(26f), smallP)
-        }
-        // crossfader
-        val cy = bottom - dp(84f)
-        val half = (x1 - x0) * 0.32f
-        rect.set(cx - half, cy - dp(3f), cx + half, cy + dp(3f))
-        cv.drawRoundRect(rect, dp(3f), dp(3f), track)
-        val kx = cx - half + 2 * half * xf
-        rect.set(kx - dp(12f), cy - dp(16f), kx + dp(12f), cy + dp(16f))
-        cv.drawRoundRect(rect, dp(4f), dp(4f), knob)
-        cv.drawLine(kx, cy - dp(12f), kx, cy + dp(12f), knobLine)
-        cv.drawText("CROSSFADER", cx, cy + dp(40f), smallP)
-        smallP.textAlign = Paint.Align.LEFT
+        // song, artist, BPM and time left under the dial
+        titleP.alpha = a; artistP.alpha = a; infoP.alpha = a
+        var y = cy + r + dp(52f)
+        val title = s.title ?: if (i == 1) "—" else "Nothing playing"
+        cv.drawText(TextUtils.ellipsize(title, titleP, textW, TextUtils.TruncateAt.END).toString(), cx, y, titleP)
+        y += dp(30f)
+        s.artist?.let { cv.drawText(TextUtils.ellipsize(it, artistP, textW, TextUtils.TruncateAt.END).toString(), cx, y, artistP) }
+        y += dp(28f)
+        val info = listOfNotNull(
+            s.bpm?.let { "${it.toInt()} BPM" },
+            if (s.dur > 0) ((s.dur - s.pos) / 1000).coerceAtLeast(0).let { "-${it / 60}:${"%02d".format(it % 60)}" } else null
+        ).joinToString("  ·  ")
+        if (info.isNotEmpty()) cv.drawText(info, cx, y, infoP)
     }
 }
