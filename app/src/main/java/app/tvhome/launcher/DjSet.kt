@@ -35,6 +35,7 @@ internal object DjSet {
     class Track(val uri: String, val title: String, val artist: String) {
         var bpm: Double? = null      // null: not looked up yet; 0: unknown
         var riddim: String? = null   // the riddim it is on, once known
+        var measured: Double? = null // tempo the engine measured when beatmatching it
     }
 
     /** What the DJ screensaver draws for each deck. */
@@ -163,7 +164,8 @@ internal object DjSet {
     fun decksForScreen(): Triple<DeckView, DeckView, Float> {
         val now = SystemClock.uptimeMillis()
         fun view(d: Deck) = DeckView(
-            d.track?.title, d.track?.artist, d.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) },
+            d.track?.title, d.track?.artist,
+            d.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: d.track?.measured?.let { DjMusic.fold(it) },
             if (d.playing) d.progressMs + (now - d.progressAt) else d.progressMs, d.durationMs, d.playing, d.gain, d.level
         )
         val a = decks[0].gain; val b = decks[1].gain
@@ -374,7 +376,7 @@ internal object DjSet {
         val mine = d.track
         // the song we asked for, possibly under another id (Spotify relinks songs, e.g. to a regional copy)
         if (mine != null && (uri == mine.uri || st.linkedFrom == mine.uri)) {
-            if (mine.title.isBlank() && st.title.isNotBlank()) d.track = Track(mine.uri, st.title, st.artist).also { it.bpm = mine.bpm; it.riddim = mine.riddim }
+            if (mine.title.isBlank() && st.title.isNotBlank()) d.track = Track(mine.uri, st.title, st.artist).also { it.bpm = mine.bpm; it.riddim = mine.riddim; it.measured = mine.measured }
             return
         }
         // Spotify moved on by itself: follow it, with the name Spotify gives
@@ -443,6 +445,8 @@ internal object DjSet {
         val bpm = w?.getOrNull(1)?.toDoubleOrNull() ?: DjMusic.fold(cur.track?.bpm?.takeIf { it > 0 } ?: 90.0)
         val bpmTo = w?.getOrNull(2)?.toDoubleOrNull() ?: bpm
         val rate = w?.getOrNull(3)?.toDoubleOrNull() ?: 1.0
+        // keep the measured tempos for the screensaver (many songs have no BPM on Deezer)
+        if (w != null) { cur.track?.measured = bpm; other.track?.measured = bpmTo }
         // the engine only varispeeds when the tempos are within reach; rate 1 with different tempos means no match
         val matchedOk = matched != null && (rate != 1.0 || abs(ln(bpmTo / bpm)) < 0.01)
         val sameRiddim = other.track?.riddim != null && other.track?.riddim == cur.track?.riddim

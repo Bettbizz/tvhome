@@ -11,6 +11,7 @@ import android.text.TextUtils
 import android.view.View
 import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -46,6 +47,10 @@ class DjScreenView(ctx: Context) : View(ctx) {
     // the digital clock face's time: bold, dim grey
     private val timeP = text("#4B5563", 64f, bold = true)
     private val fader = paint("#262B33") { strokeWidth = dp(3f) }
+    private val hubFill = paint("#000000")
+    private val hubRing = paint("#30363F") { style = Paint.Style.STROKE; strokeWidth = dp(2f) }
+    private val bpmBig = text("#8B95A5", 26f, bold = true)
+    private val bpmSmall = text("#5B6472", 11f, track = 0.2f)
 
     private val frame = object : Runnable {
         override fun run() { if (isAttachedToWindow) { invalidate(); postOnAnimationDelayed(this, 33) } }
@@ -120,9 +125,15 @@ class DjScreenView(ctx: Context) : View(ctx) {
             cv.drawLine(cx - sin(ba).toFloat() * r * 0.12f, cy + cos(ba).toFloat() * r * 0.12f,
                 cx + sin(ba).toFloat() * r * 0.88f, cy - cos(ba).toFloat() * r * 0.88f, beat)
         }
-        cv.drawCircle(cx, cy, dp(7f), dot)
+        // the hub: the deck's BPM on a small dark disc where the hands meet
+        val hubR = r * 0.2f
+        cv.drawCircle(cx, cy, hubR, hubFill)
+        hubRing.alpha = a; cv.drawCircle(cx, cy, hubR, hubRing)
+        bpmBig.alpha = a; bpmSmall.alpha = a
+        cv.drawText(s.bpm?.let { "${it.roundToInt()}" } ?: "—", cx, cy + bpmBig.textSize * 0.3f, bpmBig)
+        cv.drawText("BPM", cx, cy + bpmBig.textSize * 0.3f + bpmSmall.textSize * 1.25f, bpmSmall)
 
-        // song, artist, BPM and time left under the dial
+        // song, artist and time left under the dial
         titleP.alpha = a; artistP.alpha = a; infoP.alpha = a
         var y = cy + r + dp(52f)
         val title = s.title?.takeIf { it.isNotBlank() } ?: if (s.playing || s.dur > 0) "Unknown song" else if (i == 1) "—" else "Nothing playing"
@@ -130,10 +141,7 @@ class DjScreenView(ctx: Context) : View(ctx) {
         y += dp(30f)
         s.artist?.let { cv.drawText(TextUtils.ellipsize(it, artistP, textW, TextUtils.TruncateAt.END).toString(), cx, y, artistP) }
         y += dp(28f)
-        val info = listOfNotNull(
-            s.bpm?.let { "${it.toInt()} BPM" },
-            if (s.dur > 0) ((s.dur - s.pos) / 1000).coerceAtLeast(0).let { "-${it / 60}:${"%02d".format(it % 60)}" } else null
-        ).joinToString("  ·  ")
+        val info = if (s.dur > 0) ((s.dur - s.pos) / 1000).coerceAtLeast(0).let { "-${it / 60}:${"%02d".format(it % 60)}" } else ""
         if (info.isNotEmpty()) cv.drawText(info, cx, y, infoP)
     }
 }
