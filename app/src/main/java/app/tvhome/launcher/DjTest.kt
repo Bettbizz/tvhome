@@ -96,97 +96,99 @@ internal object DjTest {
                 SystemClock.sleep(25)
             }
         }.apply { start() }
-        val rateHz = 40.0
-        say(app, "DJ test: finding the beat…")
-        SystemClock.sleep(10_000)
+        try {
+            val rateHz = 40.0
+            say(app, "DJ test: finding the beat…")
+            SystemClock.sleep(10_000)
 
-        val period: Double
-        val phase: Double
-        synchronized(onsets) {
-            if (onsets.size < 20) throw IllegalStateException("no beat heard (captures: ${energies.size})")
-            // keep the strongest third of onsets (kicks)
-            val strong = onsets.sortedByDescending { it.second }.take(onsets.size / 3).map { it.first }.sorted()
-            period = (bpmA?.takeIf { it in 60.0..200.0 } ?: estimateBpm(strong)).let { 60000.0 / it }
-            // circular mean of onset times modulo the beat gives the beat phase despite the ~50 ms capture steps
-            var sx = 0.0; var sy = 0.0
-            for (t in strong) {
-                val a = 2 * Math.PI * (t % period) / period
-                sx += Math.cos(a); sy += Math.sin(a)
+            val period: Double
+            val phase: Double
+            synchronized(onsets) {
+                if (onsets.size < 20) throw IllegalStateException("no beat heard (captures: ${energies.size})")
+                // keep the strongest third of onsets (kicks)
+                val strong = onsets.sortedByDescending { it.second }.take(onsets.size / 3).map { it.first }.sorted()
+                period = (bpmA?.takeIf { it in 60.0..200.0 } ?: estimateBpm(strong)).let { 60000.0 / it }
+                // circular mean of onset times modulo the beat gives the beat phase despite the ~50 ms capture steps
+                var sx = 0.0; var sy = 0.0
+                for (t in strong) {
+                    val a = 2 * Math.PI * (t % period) / period
+                    sx += Math.cos(a); sy += Math.sin(a)
+                }
+                phase = ((Math.atan2(sy, sx) / (2 * Math.PI)) * period + period) % period
+                Log.i(TAG, "captures=${energies.size} (${"%.1f".format(rateHz)}/s) onsets=${onsets.size} beat=${"%.1f".format(60000 / period)} bpm phase=${phase.toInt()} ms")
             }
-            phase = ((Math.atan2(sy, sx) / (2 * Math.PI)) * period + period) % period
-            Log.i(TAG, "captures=${energies.size} (${"%.1f".format(rateHz)}/s) onsets=${onsets.size} beat=${"%.1f".format(60000 / period)} bpm phase=${phase.toInt()} ms")
-        }
 
-        // ---- wait for the next bar line (every 4 beats from the first strong beat seen) ----
-        val now = SystemClock.uptimeMillis()
-        val firstBeat = now - ((now - phase) % period)
-        var beat = firstBeat
-        val bar = 4 * period
-        while (beat < now + 300) beat += period
-        val beatsFromFirst = Math.round((beat - firstBeat) / period)
-        beat += ((4 - beatsFromFirst % 4) % 4) * period
-        val fadeStart = beat.toLong()
-        val beatMs = period.toLong()
-        if (!SoundPresets.djBegin(app)) throw IllegalStateException("sound stage not available")
-        SystemClock.sleep(maxOf(0, fadeStart - SystemClock.uptimeMillis()))
+            // ---- wait for the next bar line (every 4 beats from the first strong beat seen) ----
+            val now = SystemClock.uptimeMillis()
+            val firstBeat = now - ((now - phase) % period)
+            var beat = firstBeat
+            val bar = 4 * period
+            while (beat < now + 300) beat += period
+            val beatsFromFirst = Math.round((beat - firstBeat) / period)
+            beat += ((4 - beatsFromFirst % 4) % 4) * period
+            val fadeStart = beat.toLong()
+            val beatMs = period.toLong()
+            if (!SoundPresets.djBegin(app)) throw IllegalStateException("sound stage not available")
+            SystemClock.sleep(maxOf(0, fadeStart - SystemClock.uptimeMillis()))
 
-        // ---- fade out: bass away over beat 1, volume away over beat 2 ----
-        val tFade = SystemClock.uptimeMillis()
-        ramp(beatMs) { f -> SoundPresets.djLevels(0f, -24f * f) }
-        ramp(beatMs) { f -> SoundPresets.djLevels(-60f * f * f, -24f) }
-        SoundPresets.djLevels(-96f, -24f)
-        val tSilent = SystemClock.uptimeMillis()
+            // ---- fade out: bass away over beat 1, volume away over beat 2 ----
+            val tFade = SystemClock.uptimeMillis()
+            ramp(beatMs) { f -> SoundPresets.djLevels(0f, -24f * f) }
+            ramp(beatMs) { f -> SoundPresets.djLevels(-60f * f * f, -24f) }
+            SoundPresets.djLevels(-96f, -24f)
+            val tSilent = SystemClock.uptimeMillis()
 
-        // ---- next song, started silent, then moved to its cue ----
-        val cue = cueMs ?: bpmB?.takeIf { it in 60.0..200.0 }?.let { (16 * 4 * 60000.0 / it).toInt() } ?: 0
-        // This TV's Spotify ignores playFromUri for single songs; opening the song's link starts it (as the launcher's
-        // playlist buttons do). It brings Spotify to the front, which a DJ screen would cover later.
-        TvSystem.rootShell(app, "am start -a android.intent.action.VIEW -d $nextUri") ?: throw IllegalStateException("shell not available")
-        val tPlay = SystemClock.uptimeMillis()
-        var tStarted = 0L
-        var tSeek = 0L
-        var tCued = 0L
-        val deadline = tPlay + 8000
-        while (SystemClock.uptimeMillis() < deadline) {
-            val cc = MusicSessions.controller(app, SPOTIFY)
-            val st = cc?.playbackState
-            val nowTitle = cc?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-            val isB = b == null || nowTitle == b.first
-            if (tStarted == 0L && st?.state == PlaybackState.STATE_PLAYING && isB) {
-                tStarted = SystemClock.uptimeMillis()
-                if (cue > 0) { cc.transportControls.seekTo(cue.toLong()); tSeek = tStarted } else { tCued = tStarted; break }
-            } else if (tSeek > 0 && st != null && st.position >= cue - 500 && SystemClock.uptimeMillis() - tSeek > 150) {
-                tCued = SystemClock.uptimeMillis(); break
+            // ---- next song, started silent, then moved to its cue ----
+            val cue = cueMs ?: bpmB?.takeIf { it in 60.0..200.0 }?.let { (16 * 4 * 60000.0 / it).toInt() } ?: 0
+            // This TV's Spotify ignores playFromUri for single songs; opening the song's link starts it (as the launcher's
+            // playlist buttons do). It brings Spotify to the front, which a DJ screen would cover later.
+            TvSystem.rootShell(app, "am start -a android.intent.action.VIEW -d $nextUri") ?: throw IllegalStateException("shell not available")
+            val tPlay = SystemClock.uptimeMillis()
+            var tStarted = 0L
+            var tSeek = 0L
+            var tCued = 0L
+            val deadline = tPlay + 8000
+            while (SystemClock.uptimeMillis() < deadline) {
+                val cc = MusicSessions.controller(app, SPOTIFY)
+                val st = cc?.playbackState
+                val nowTitle = cc?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+                val isB = b == null || nowTitle == b.first
+                if (tStarted == 0L && st?.state == PlaybackState.STATE_PLAYING && isB) {
+                    tStarted = SystemClock.uptimeMillis()
+                    if (cue > 0) { cc.transportControls.seekTo(cue.toLong()); tSeek = tStarted } else { tCued = tStarted; break }
+                } else if (tSeek > 0 && st != null && st.position >= cue - 500 && SystemClock.uptimeMillis() - tSeek > 150) {
+                    tCued = SystemClock.uptimeMillis(); break
+                }
+                SystemClock.sleep(20)
             }
-            SystemClock.sleep(20)
-        }
-        if (tCued == 0L) tCued = SystemClock.uptimeMillis()
-        // Spotify's reported position runs ahead of the speakers a little; let the cued audio reach the mix first
-        SystemClock.sleep(120)
+            if (tCued == 0L) tCued = SystemClock.uptimeMillis()
+            // Spotify's reported position runs ahead of the speakers a little; let the cued audio reach the mix first
+            SystemClock.sleep(120)
 
-        // ---- fade in: volume back over one beat, bass back on the next beat ----
-        val tIn = SystemClock.uptimeMillis()
-        ramp(beatMs) { f -> SoundPresets.djLevels(-60f * (1 - f) * (1 - f), -24f) }
-        SoundPresets.djLevels(0f, -24f)
-        SystemClock.sleep(beatMs / 2)
-        ramp(beatMs / 2) { f -> SoundPresets.djLevels(0f, -24f * (1 - f)) }
+            // ---- fade in: volume back over one beat, bass back on the next beat ----
+            val tIn = SystemClock.uptimeMillis()
+            ramp(beatMs) { f -> SoundPresets.djLevels(-60f * (1 - f) * (1 - f), -24f) }
+            SoundPresets.djLevels(0f, -24f)
+            SystemClock.sleep(beatMs / 2)
+            ramp(beatMs / 2) { f -> SoundPresets.djLevels(0f, -24f * (1 - f)) }
 
-        // first loud capture after the fade-in started = when sound was really back
-        val tHeard = synchronized(energies) {
-            val base = energies.filter { it.first in (tFade - 2000)..tFade }.map { it.second }.average().toFloat()
-            energies.firstOrNull { it.first > tIn && it.second > base * 0.3f }?.first
+            // first loud capture after the fade-in started = when sound was really back
+            val tHeard = synchronized(energies) {
+                val base = energies.filter { it.first in (tFade - 2000)..tFade }.map { it.second }.average().toFloat()
+                energies.firstOrNull { it.first > tIn && it.second > base * 0.3f }?.first
+            }
+            val silence = tIn - tSilent
+            Log.i(
+                TAG, "result: fade=${tSilent - tFade} ms, play->started=${if (tStarted > 0) tStarted - tPlay else -1} ms, " +
+                    "seek->cued=${if (tSeek > 0) tCued - tSeek else 0} ms, silence=$silence ms, heard=${tHeard?.minus(tIn) ?: -1} ms after fade-in, cue=$cue ms"
+            )
+            say(app, "DJ test: silent for ${silence} ms between songs (cue ${cue / 1000} s)")
+        } finally {
+            polling = false
+            poller.join(500)
+            vis.release()
+            visThread.quitSafely()
         }
-        polling = false
-        poller.join(500)
-        vis.enabled = false
-        vis.release()
-        visThread.quitSafely()
-        val silence = tIn - tSilent
-        Log.i(
-            TAG, "result: fade=${tSilent - tFade} ms, play->started=${if (tStarted > 0) tStarted - tPlay else -1} ms, " +
-                "seek->cued=${if (tSeek > 0) tCued - tSeek else 0} ms, silence=$silence ms, heard=${tHeard?.minus(tIn) ?: -1} ms after fade-in, cue=$cue ms"
-        )
-        say(app, "DJ test: silent for ${silence} ms between songs (cue ${cue / 1000} s)")
     }
 
     /** Calls step(0..1) every ~15 ms for ms milliseconds. */
