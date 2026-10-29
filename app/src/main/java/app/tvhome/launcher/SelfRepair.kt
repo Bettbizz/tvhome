@@ -25,7 +25,7 @@ internal object SelfRepair {
         if (!allowed(ctx)) return
         val cr = ctx.applicationContext.contentResolver
         try {
-            add(cr, Settings.Secure.ENABLED_NOTIFICATION_LISTENERS, LISTENER)
+            add(cr, "enabled_notification_listeners", LISTENER)
             if (rebind) {
                 set(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, list(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) - A11Y)
                 Handler(Looper.getMainLooper()).postDelayed({ addHelper(cr) }, 1000)
