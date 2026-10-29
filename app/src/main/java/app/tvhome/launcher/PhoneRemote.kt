@@ -1,12 +1,19 @@
 package app.tvhome.launcher
 
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.KeyEvent
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStreamReader
 import java.net.ServerSocket
 import java.net.Socket
@@ -14,12 +21,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * Sound and AI DJ remote for your phone: open http://<TV's address>:8765 on the home Wi-Fi (or add it to the
- * phone's home screen). Volume -/+ and mute press the TV's own volume keys (so the home theatre follows, as with the
- * remote); then the launcher's sound settings (output, presets, Custom equalizer, night mode, levelling, bass boost)
- * and everything in Menu > AI DJ: what's playing, mix now / different next song / stop, start a set from a
- * playlist or from one song (recent songs, your playlists and a Spotify search), and genres. Started with the
- * accessibility helper; only reachable on the home network.
+ * The phone remote: open http://<TV's address>:8765 on the home Wi-Fi (or add it to the phone's home screen), so the
+ * TV is never controlled blindly. The page (assets/remote.html) shows a live picture of the TV screen with the remote's
+ * keys (they go through the accessibility helper, so Menu opens the launcher's Menu as on the remote), what's
+ * playing with its controls, the volume (the level the home theatre reports) with -/+ and mute, the AI DJ's decks
+ * and everything in Menu > AI DJ, the sound settings, and the apps to open. Started with the accessibility helper;
+ * only reachable on the home network.
  */
 internal object PhoneRemote {
     private const val TAG = "TvRemote"
@@ -37,7 +44,7 @@ internal object PhoneRemote {
         if (listening) return
         listening = true
         val r = object : android.content.BroadcastReceiver() {
-            override fun onReceive(c: Context, i: android.content.Intent) {
+            override fun onReceive(c: Context, i: Intent) {
                 val v = i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1)
                 val stream = i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
                 if (i.hasExtra("android.media.EXTRA_STREAM_VOLUME_MUTED")) muted = i.getBooleanExtra("android.media.EXTRA_STREAM_VOLUME_MUTED", false)
@@ -71,8 +78,10 @@ internal object PhoneRemote {
         }.start()
     }
 
+    private fun json(o: Any) = "application/json" to o.toString().toByteArray()
+
     private fun handle(app: Context, c: Socket) {
-        c.soTimeout = 10000
+        c.soTimeout = 15000
         val r = BufferedReader(InputStreamReader(c.getInputStream()))
         val first = r.readLine() ?: return
         while (true) { val l = r.readLine() ?: break; if (l.isEmpty()) break }
@@ -80,20 +89,25 @@ internal object PhoneRemote {
         val path = target.substringBefore("?")
         val q = target.substringAfter("?", "").split("&").filter { it.contains("=") }
             .associate { it.substringBefore("=") to java.net.URLDecoder.decode(it.substringAfter("="), "UTF-8") }
+        val ok = JSONObject().put("ok", true)
         val (type, body) = when (path) {
-            "/api/state" -> "application/json" to state(app).toString()
-            "/api/do" -> { act(app, q); "application/json" to """{"ok":true}""" }
-            "/api/dj" -> "application/json" to djState(app).toString()
-            "/api/dj/do" -> { djAct(app, q); "application/json" to """{"ok":true}""" }
-            "/api/search" -> "application/json" to search(app, q["q"] ?: "").toString()
-            "/api/decks" -> "application/json" to decks().toString()
-            "/manifest.json" -> "application/json" to MANIFEST
-            else -> "text/html; charset=utf-8" to PAGE
+            "/api/state" -> json(state(app))
+            "/api/do" -> { act(app, q); json(ok) }
+            "/api/dj" -> json(djState(app))
+            "/api/dj/do" -> { djAct(app, q); json(ok) }
+            "/api/search" -> json(search(app, q["q"] ?: ""))
+            "/api/decks" -> json(decks())
+            "/api/now" -> json(now(app))
+            "/api/apps" -> json(apps(app))
+            "/api/screen.jpg" -> "image/jpeg" to screen(app)
+            "/api/icon" -> "image/png" to icon(app, q["p"] ?: "")
+            "/manifest.json" -> json(JSONObject().put("name", "Bizzfy TV remote").put("short_name", "TV remote").put("start_url", "/")
+                .put("display", "standalone").put("background_color", "#090B0F").put("theme_color", "#090B0F"))
+            else -> "text/html; charset=utf-8" to app.assets.open("remote.html").use { it.readBytes() }
         }
-        val bytes = body.toByteArray()
         val out = c.getOutputStream()
-        out.write(("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray())
-        out.write(bytes)
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray())
+        out.write(body)
         out.flush()
     }
 
@@ -104,12 +118,23 @@ internal object PhoneRemote {
         done.await(3, TimeUnit.SECONDS)
     }
 
+    private val keys = mapOf(
+        "up" to KeyEvent.KEYCODE_DPAD_UP, "down" to KeyEvent.KEYCODE_DPAD_DOWN, "left" to KeyEvent.KEYCODE_DPAD_LEFT,
+        "right" to KeyEvent.KEYCODE_DPAD_RIGHT, "ok" to KeyEvent.KEYCODE_DPAD_CENTER, "back" to KeyEvent.KEYCODE_BACK,
+        "home" to KeyEvent.KEYCODE_HOME, "menu" to KeyEvent.KEYCODE_MENU, "source" to KeyEvent.KEYCODE_TV_INPUT,
+        "red" to KeyEvent.KEYCODE_PROG_RED, "green" to KeyEvent.KEYCODE_PROG_GREEN
+    )
+
     private fun act(app: Context, q: Map<String, String>) {
         val i = q["i"]?.toIntOrNull() ?: 0
         when (q["a"]) {
             "volup" -> TvSystem.pressKeys(app, List(i.coerceIn(1, 10)) { "KEYCODE_VOLUME_UP" })
             "voldown" -> TvSystem.pressKeys(app, List(i.coerceIn(1, 10)) { "KEYCODE_VOLUME_DOWN" })
             "mute" -> TvSystem.pressKeys(app, listOf("KEYCODE_VOLUME_MUTE"))
+            "key" -> keys[q["k"]]?.let { InputSwitchService.remoteKey(app, it) }
+            "media" -> TvSystem.mediaKey(app, q["k"] ?: "playpause")
+            "launch" -> q["p"]?.let { TvSystem.resumeOrLaunch(app, it) }
+            "sleep" -> TvSystem.goToSleep(app)
             "preset" -> onMain { SoundPresets.select(app, i.coerceIn(0, SoundPresets.CUSTOM), toast = true) }
             "night" -> onMain { if (SoundPresets.nightMode(app) != (q["on"] == "1")) SoundPresets.toggleNight(app, toast = true) }
             "level" -> onMain { if (SoundPresets.levelling(app) != (q["on"] == "1")) SoundPresets.toggleLevelling(app) }
@@ -132,8 +157,60 @@ internal object PhoneRemote {
             .put("night", SoundPresets.nightMode(app)).put("level", SoundPresets.levelling(app))
             .put("bassNames", JSONArray(SoundPresets.bassNames)).put("bass", SoundPresets.bassLevel(app))
             .put("output", when (arc) { true -> "arc"; false -> "tv"; else -> "" })
-            .put("dj", if (DjSet.running) DjSet.status else "")
             .put("volume", volume).put("muted", muted)
+    }
+
+    // ---------------- screen, now playing, apps ----------------
+
+    @Volatile private var shot: ByteArray = ByteArray(0)
+    @Volatile private var shotAt = 0L
+
+    /** The TV screen as a small JPEG (taken at most every 1.5 s, whoever asks). Video in some apps may show black. */
+    @Synchronized
+    private fun screen(app: Context): ByteArray {
+        if (System.currentTimeMillis() - shotAt < 1500 && shot.isNotEmpty()) return shot
+        val f = File(app.cacheDir, "screen.png")
+        val uid = app.applicationInfo.uid
+        TvSystem.rootShell(app, "screencap -p ${f.absolutePath} && chown $uid:$uid ${f.absolutePath} && chmod 600 ${f.absolutePath} && restorecon ${f.absolutePath}")
+        val bmp = BitmapFactory.decodeFile(f.absolutePath) ?: return shot
+        val w = 720; val h = bmp.height * w / bmp.width
+        val small = Bitmap.createScaledBitmap(bmp, w, h, true)
+        val out = ByteArrayOutputStream()
+        small.compress(Bitmap.CompressFormat.JPEG, 70, out)
+        bmp.recycle(); small.recycle()
+        shot = out.toByteArray(); shotAt = System.currentTimeMillis()
+        return shot
+    }
+
+    private fun label(app: Context, pkg: String): String = try {
+        app.packageManager.getApplicationLabel(app.packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (_: Exception) { pkg }
+
+    private fun now(app: Context): JSONObject {
+        val np = MusicWatcher.latest
+        return JSONObject().put("app", InputSwitchService.topApp?.let { label(app, it) } ?: "")
+            .put("title", np?.title ?: "").put("artist", np?.artist ?: "").put("playing", np?.playing == true)
+            .put("player", np?.pkg?.let { label(app, it) } ?: "")
+    }
+
+    private fun apps(app: Context): JSONArray {
+        val pm = app.packageManager
+        val seen = HashSet<String>()
+        val list = (pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0) +
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0))
+            .map { it.activityInfo.packageName }.filter { it != app.packageName && seen.add(it) }
+        return JSONArray(list.map { JSONObject().put("p", it).put("n", label(app, it)) }.sortedBy { it.getString("n").lowercase() })
+    }
+
+    private val icons = HashMap<String, ByteArray>()
+
+    private fun icon(app: Context, pkg: String): ByteArray = icons.getOrPut(pkg) {
+        try {
+            val d = app.packageManager.getApplicationIcon(pkg)
+            val b = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b); d.setBounds(0, 0, 96, 96); d.draw(c)
+            ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        } catch (_: Exception) { ByteArray(0) }
     }
 
     /** The two decks as the DJ screensaver draws them (DjScreenView), for the phone's Decks panel. */
@@ -224,160 +301,4 @@ internal object PhoneRemote {
             "genreauto" -> DjMusic.setGenres(app, emptySet())
         }
     }
-
-    private const val MANIFEST = """{"name":"Bizzfy TV remote","short_name":"TV remote","start_url":"/","display":"standalone","background_color":"#0D1015","theme_color":"#0D1015"}"""
-
-    private val PAGE = """<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta name="theme-color" content="#0D1015"><meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="manifest" href="/manifest.json"><title>TV remote</title>
-<style>
-:root{--bg:#0D1015;--card:#161A21;--line:#232833;--text:#D1D5DB;--dim:#7B8494;--acc:#3E8E7E}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif;padding:16px 16px 40px}
-h1{font-size:13px;letter-spacing:.3em;color:var(--dim);font-weight:500;margin:4px 0 14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:14px}
-.lbl{font-size:12px;letter-spacing:.15em;color:var(--dim);margin-bottom:10px;text-transform:uppercase}
-.row{display:flex;gap:10px;flex-wrap:wrap}
-button{flex:1;min-width:64px;background:#1E242D;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px 10px;font-size:16px}
-button.on{background:var(--acc);border-color:var(--acc);color:#fff}
-button:active{transform:scale(.97)}
-/* every text stays inside its box: long names wrap (even mid-word), nothing scrolls sideways */
-html,body{overflow-x:hidden;max-width:100%}
-button,.card,.np,.np *,#banner,.song div,.song small,.sub,.lbl,#dj{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.3}
-.row>button{flex:1 1 0;min-width:84px}
-.card{overflow:hidden}
-.vol button{font-size:30px;padding:18px 0}
-.band{display:flex;align-items:center;gap:10px;margin:8px 0}
-.band span{width:64px;color:var(--dim);font-size:14px}.band b{width:56px;text-align:center}
-.band button{flex:0 0 52px;padding:10px 0;font-size:20px}
-#dj{color:var(--dim);font-size:13px;margin:-6px 0 12px}
-.song{display:block;width:100%;text-align:left;margin:6px 0;padding:12px}
-.song small{display:block;color:var(--dim);font-size:13px;margin-top:2px}
-input{width:100%;background:#1E242D;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:16px}
-.np{font-size:15px;margin:4px 0}.np b{display:block;font-size:17px;color:#fff}
-#banner{display:none;background:#12312B;border:1px solid var(--acc);color:#CFEFE7;border-radius:12px;padding:12px;margin-bottom:12px;font-size:15px}
-.sub{font-size:12px;letter-spacing:.12em;color:var(--dim);margin:14px 0 4px;text-transform:uppercase}
-</style></head><body>
-<h1>BIZZFY TV · REMOTE</h1><div id="dj"></div>
-<div class="row" style="margin-bottom:14px"><button id="decksBtn" onclick="toggleDecks()">Show decks</button></div>
-<div class="card" id="decksCard" style="display:none;background:#000;padding:10px 6px"><canvas id="decks" style="width:100%;display:block"></canvas></div>
-<div class="card"><div class="lbl">AI DJ</div><div id="banner"></div><div id="djbox"></div></div>
-<div class="card vol"><div class="lbl">Volume</div>
-<div id="vollevel" style="font-size:44px;font-weight:700;text-align:center;margin:-4px 0 10px">—</div><div class="row">
-<button onclick="go('voldown',{i:1})">−</button><button onclick="go('mute')" style="font-size:16px">Mute</button><button onclick="go('volup',{i:1})">+</button></div>
-<div class="row" style="margin-top:10px"><button onclick="go('voldown',{i:5})" style="font-size:16px">−5</button><button onclick="go('volup',{i:5})" style="font-size:16px">+5</button></div></div>
-<div class="card"><div class="lbl">Output</div><div class="row" id="out"></div></div>
-<div class="card"><div class="lbl">Sound preset</div><div class="row" id="presets"></div></div>
-<div class="card"><div class="lbl">Equalizer (Custom)</div><div id="eq"></div><div class="row" style="margin-top:8px"><button onclick="go('eqreset')">Reset to flat</button></div></div>
-<div class="card"><div class="lbl">Night mode · Levelling</div><div class="row" id="dyn"></div></div>
-<div class="card"><div class="lbl">Bass boost</div><div class="row" id="bass"></div></div>
-<script>
-let S=null;
-function q(o){return Object.entries(o||{}).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&')}
-async function go(a,o){await fetch('/api/do?a='+a+'&'+q(o));setTimeout(load,350);setTimeout(load,1200)}
-function b(label,on,fn){const x=document.createElement('button');x.textContent=label;if(on)x.className='on';x.onclick=fn;return x}
-function fill(id,items){const e=document.getElementById(id);e.innerHTML='';items.forEach(i=>e.appendChild(i))}
-async function load(){try{S=await (await fetch('/api/state')).json()}catch(e){return}
-document.getElementById('vollevel').textContent=S.volume>=0?(S.muted?S.volume+' · muted':S.volume):'—';
-
-fill('out',[b('TV speakers',S.output=='tv',()=>go('output',{to:'tv'})),b('Home theatre',S.output=='arc',()=>go('output',{to:'arc'}))]);
-fill('presets',S.presets.map((n,i)=>b(n,i==S.preset,()=>go('preset',{i}))));
-const eq=document.getElementById('eq');eq.innerHTML='';
-S.bands.forEach((n,i)=>{const r=document.createElement('div');r.className='band';const v=S.custom[i];
-r.innerHTML='<span>'+n+'</span>';const m=b('−',0,()=>go('eq',{i,v:Math.max(-12,v-1)}));const val=document.createElement('b');val.textContent=(v>0?'+':'')+v+' dB';
-const p=b('+',0,()=>go('eq',{i,v:Math.min(12,v+1)}));r.append(m,val,p);eq.appendChild(r)});
-fill('dyn',[b('Night mode',S.night,()=>go('night',{on:S.night?0:1})),b('Levelling',S.level,()=>go('level',{on:S.level?0:1}))]);
-fill('bass',S.bassNames.map((n,i)=>b(n,i==S.bass,()=>go('bass',{i}))))}
-
-let D=null,sq='',st=null,R=null,said='',saidAt=0,fastUntil=0;
-const say={song:o=>'Starting the AI DJ from "'+o.t+'"… both decks take about a minute to get ready.',
- playlist:o=>'Starting the AI DJ from '+(o.id=='all'?'all your playlists':'that playlist')+'… both decks take about a minute to get ready.',
- mixnow:()=>'Mixing into the next song at the next bar…',skipnext:()=>'Choosing a different next song…',stop:()=>'Stopping the AI DJ… Spotify carries on playing.',
- genre:()=>'Genres updated.',genreauto:()=>'Genres: Auto (stays in the genre that is playing).'};
-function banner(){const e=document.getElementById('banner');let t='';
- if(D&&D.msg)t=D.msg;
- if(said&&Date.now()-saidAt<20000)t=said;
- if(D&&D.running&&!D.now&&D.status)t=D.status;
- e.textContent=t;e.style.display=t?'block':'none'}
-async function dj(a,o){said=(say[a]||(()=>''))(o||{});saidAt=Date.now();fastUntil=Date.now()+90000;banner();
- await fetch('/api/dj/do?a='+a+'&'+q(o));setTimeout(loadDj,800)}
-function song(t,label){const x=document.createElement('button');x.className='song';
-const n=document.createElement('div');n.textContent=(label||'')+t.t;const s=document.createElement('small');s.textContent=t.a;x.append(n,s);
-x.onclick=()=>{if(confirm('Start the AI DJ from "'+t.t+'"?'))dj('song',{u:t.u,t:t.t,ar:t.a})};return x}
-function sub(t){const d=document.createElement('div');d.className='sub';d.textContent=t;return d}
-async function loadDj(){try{D=await (await fetch('/api/dj')).json()}catch(e){return}
-const box=document.getElementById('djbox');const keep=document.getElementById('sq');const had=keep&&document.activeElement===keep;
-box.innerHTML='';
-if(D.running){
- const np=document.createElement('div');np.className='np';
- const a=document.createElement('b');a.textContent=D.now?D.now.t:'Starting…';const a2=document.createElement('div');a2.textContent=D.now?D.now.a:'';
- const n=document.createElement('div');n.style.color='var(--dim)';n.style.marginTop='8px';n.textContent='Next: '+(D.next?D.next.t+' — '+D.next.a:'choosing…');
- np.append(a,a2,n);box.appendChild(np);
- const r=document.createElement('div');r.className='row';r.style.marginTop='12px';
- r.append(b('Mix now',0,()=>dj('mixnow')),b('Different next',0,()=>dj('skipnext')),b('Stop DJ',0,()=>{if(confirm('Stop the AI DJ?'))dj('stop')}));box.appendChild(r);
-}else{
- box.appendChild(sub('Start from a playlist'));
- const r=document.createElement('div');r.className='row';
- if(D.playlists.length>1)r.appendChild(b('All playlists',0,()=>dj('playlist',{id:'all'})));
- D.playlists.forEach(p=>r.appendChild(b(p.name+(p.count?' ('+p.count+')':''),0,()=>dj('playlist',{id:p.id}))));box.appendChild(r);
- box.appendChild(sub('Start from a song'));
- const i=document.createElement('input');i.id='sq';i.placeholder='Search your playlists and Spotify';i.value=sq;
- i.oninput=()=>{sq=i.value;R=null;renderRes();clearTimeout(st);st=setTimeout(search,600)};box.appendChild(i);
- const res=document.createElement('div');res.id='res';box.appendChild(res);
- if(had){i.focus();i.setSelectionRange(sq.length,sq.length)}
- renderRes();
-}
-box.appendChild(sub('Genres'));
-const g=document.createElement('div');g.className='row';
-g.appendChild(b('Auto',D.auto,()=>dj('genreauto')));
-D.genres.forEach(x=>g.appendChild(b(x.name,x.on,()=>dj('genre',{id:x.id,on:x.on?0:1}))));box.appendChild(g);banner()}
-async function search(){if(!sq.trim()){R=null;renderRes();return}const t=sq;const j=await (await fetch('/api/search?q='+encodeURIComponent(t))).json();if(t===sq){R=j;renderRes()}}
-function renderRes(){const res=document.getElementById('res');if(!res)return;res.innerHTML='';
-if(!sq.trim()){if(D&&D.recent.length){res.appendChild(sub('Recent'));D.recent.forEach(t=>res.appendChild(song(t,'◷ ')))}return}
-const rec=D.recent.filter(t=>(t.t+' '+t.a).toLowerCase().includes(sq.toLowerCase()));
-if(rec.length){res.appendChild(sub('Recent'));rec.forEach(t=>res.appendChild(song(t,'◷ ')))}
-if(!R){res.appendChild(sub('Searching…'));return}
-if(R.local.length){res.appendChild(sub('Your playlists'));R.local.forEach(t=>res.appendChild(song(t)))}
-res.appendChild(sub(R.spotifyOk?'Spotify':'Spotify search failed'));R.spotify.forEach(t=>res.appendChild(song(t,'♪ ')))}
-// ---- Decks panel: the screensaver's two dials, small, drawn the same way (DjScreenView) ----
-let K=null,kAt=0,showDecks=false;
-try{showDecks=localStorage.getItem('decks')=='1'}catch(e){}
-function toggleDecks(){showDecks=!showDecks;try{localStorage.setItem('decks',showDecks?'1':'0')}catch(e){}decksUi()}
-function decksUi(){document.getElementById('decksCard').style.display=showDecks?'block':'none';
- document.getElementById('decksBtn').textContent=showDecks?'Hide decks':'Show decks';if(showDecks)loadDecks()}
-async function loadDecks(){if(!showDecks)return;try{K=await (await fetch('/api/decks')).json();kAt=performance.now()}catch(e){}}
-function ell(c,t,w){if(c.measureText(t).width<=w)return t;while(t.length&&c.measureText(t+'…').width>w)t=t.slice(0,-1);return t+'…'}
-function drawDecks(){requestAnimationFrame(drawDecks);if(!showDecks||!K)return;
- const cv=document.getElementById('decks'),dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=Math.round(W*0.78);
- if(cv.width!=W*dpr||cv.height!=H*dpr){cv.width=W*dpr;cv.height=H*dpr;cv.style.height=H+'px'}
- const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle='#000';c.fillRect(0,0,W,H);
- const el=performance.now()-kAt,r=W*0.2,cy=r+14,acc=['#3E8E7E','#4F7FA8'];
- K.decks.forEach((d,i)=>{const cx=i?W*0.75:W*0.25,al=(70+185*Math.max(0,Math.min(1,d.gain)))/255;c.globalAlpha=al;
-  c.lineCap='round';c.strokeStyle='#30363F';c.lineWidth=2;c.beginPath();c.arc(cx,cy,r,0,7);c.stroke();
-  c.strokeStyle='#3A4150';for(let k=0;k<12;k++){const a=k*Math.PI/6,q=k%3==0,inn=q?r*.84:r*.9;c.lineWidth=q?2.5:1.2;
-   c.beginPath();c.moveTo(cx+Math.sin(a)*inn,cy-Math.cos(a)*inn);c.lineTo(cx+Math.sin(a)*r*.97,cy-Math.cos(a)*r*.97);c.stroke()}
-  const pos=d.playing?d.pos+el:d.pos;
-  if(d.dur>0){const a=2*Math.PI*Math.min(1,pos/d.dur);c.strokeStyle='#5B6472';c.lineWidth=5;c.beginPath();c.moveTo(cx,cy);
-   c.lineTo(cx+Math.sin(a)*r*.62,cy-Math.cos(a)*r*.62);c.stroke()}
-  if(d.playing){const per=d.bpm>0?240000/d.bpm:1800,a=2*Math.PI*((performance.now()%per)/per);c.strokeStyle=acc[i];c.lineWidth=1.3;
-   c.beginPath();c.moveTo(cx-Math.sin(a)*r*.12,cy+Math.cos(a)*r*.12);c.lineTo(cx+Math.sin(a)*r*.88,cy-Math.cos(a)*r*.88);c.stroke()}
-  const hub=r*.24;c.fillStyle='#000';c.beginPath();c.arc(cx,cy,hub,0,7);c.fill();c.strokeStyle='#30363F';c.lineWidth=1.5;c.stroke();
-  c.textAlign='center';c.fillStyle='#8B95A5';c.font='bold '+Math.round(r*.2)+'px system-ui';c.fillText(d.bpm>0?Math.round(d.bpm):'—',cx,cy+r*.06);
-  c.fillStyle='#5B6472';c.font=Math.round(r*.09)+'px system-ui';c.fillText('BPM',cx,cy+r*.18);
-  const tw=W*0.46;let y=cy+r+22;c.fillStyle='#8B95A5';c.font='bold 14px system-ui';
-  c.fillText(ell(c,d.t||(d.playing||d.dur>0?'Unknown song':(i?'—':'Nothing playing')),tw),cx,y);
-  y+=18;c.fillStyle='#6B7280';c.font='12px system-ui';c.fillText(ell(c,d.a||'',tw),cx,y);
-  if(d.dur>0){y+=17;const left=Math.max(0,Math.round((d.dur-pos)/1000));c.fillStyle='#5B6472';c.fillText('-'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'),cx,y)}
- });
- c.globalAlpha=1;const x0=W*0.46,x1=W*0.54;c.strokeStyle='#262B33';c.lineWidth=2;c.beginPath();c.moveTo(x0,cy);c.lineTo(x1,cy);c.stroke();
- c.fillStyle='#6B7280';c.beginPath();c.arc(x0+(x1-x0)*K.xf,cy,3.5,0,7);c.fill();
- c.textAlign='center';c.fillStyle='#4B5563';c.font='11px system-ui';
- c.fillText(ell(c,K.dj?(K.next?'NEXT · '+K.next:''):'AI DJ IS OFF',W*0.9),W/2,H-6)}
-decksUi();setInterval(loadDecks,1500);requestAnimationFrame(drawDecks);
-load();loadDj();setInterval(load,4000);
-// every 5 s (every 2 s for a while after you tap something), unless you're typing a search
-let tick=0;setInterval(()=>{tick++;const i=document.getElementById('sq');if((i&&document.activeElement===i)||sq)return;
- if(Date.now()<fastUntil||tick%5==0)loadDj()},1000);
-</script></body></html>"""
 }

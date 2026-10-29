@@ -1,0 +1,229 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#090B0F"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.json"><title>TV remote</title>
+<!-- Bizzfy TV phone remote, served by the launcher (PhoneRemote.kt) on http://<TV>:8765 -->
+<style>
+:root{--bg:#090B0F;--card:#12161D;--line:#20262F;--text:#D7DCE3;--dim:#7B8494;--acc:#3FA08C;--acc2:#2C7466;--red:#C2554C}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+html,body{overflow-x:hidden;max-width:100%}
+body{margin:0;background:radial-gradient(120% 60% at 50% 0%,#18202A 0%,var(--bg) 60%);color:var(--text);
+ font:16px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:14px 14px 40px;min-height:100vh}
+header{display:flex;justify-content:space-between;align-items:baseline;margin:2px 2px 12px}
+header b{font-size:13px;letter-spacing:.3em;color:var(--dim);font-weight:600}
+header span{font-size:13px;color:var(--dim);overflow-wrap:anywhere;text-align:right;max-width:60%}
+.card{background:linear-gradient(180deg,#151A22,#10141A);border:1px solid var(--line);border-radius:20px;padding:14px;
+ margin-bottom:14px;box-shadow:0 10px 30px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.03);overflow:hidden}
+.lbl{font-size:11px;letter-spacing:.18em;color:var(--dim);margin-bottom:10px;text-transform:uppercase;display:flex;justify-content:space-between;gap:8px}
+.lbl a{color:var(--acc);text-decoration:none;letter-spacing:.08em;cursor:pointer}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+button{flex:1 1 0;min-width:84px;max-width:100%;border:0;border-radius:14px;padding:13px 10px;font-size:15px;font-weight:600;color:var(--text);
+ background:linear-gradient(180deg,#2A313C,#1C222B);box-shadow:0 3px 0 #07090C,0 6px 14px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.07);
+ white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.25;transition:transform .06s,box-shadow .06s;cursor:pointer}
+button:active{transform:translateY(2px);box-shadow:0 1px 0 #07090C,0 2px 6px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.05)}
+button.on{background:linear-gradient(180deg,#49B19C,var(--acc2));color:#fff;box-shadow:0 3px 0 #123D35,0 0 18px rgba(63,160,140,.35),inset 0 1px 0 rgba(255,255,255,.25)}
+button.red{background:linear-gradient(180deg,#D3665C,#9C3E37);color:#fff;box-shadow:0 3px 0 #4A1C18,inset 0 1px 0 rgba(255,255,255,.2)}
+button.round{flex:0 0 auto;min-width:0;width:58px;height:58px;border-radius:50%;padding:0;font-size:20px}
+/* screen */
+#screen{width:100%;aspect-ratio:16/9;border-radius:12px;background:#000;display:block;object-fit:contain;border:1px solid #1B2028}
+.remote{margin-top:14px;display:flex;flex-direction:column;align-items:center;gap:14px}
+.topkeys{display:flex;justify-content:space-between;width:100%;max-width:330px}
+.dpad{position:relative;width:236px;height:236px;border-radius:50%;
+ background:radial-gradient(circle at 50% 40%,#2B323D,#171B22 70%);box-shadow:0 10px 24px rgba(0,0,0,.5),inset 0 2px 0 rgba(255,255,255,.06),inset 0 -6px 12px rgba(0,0,0,.4)}
+.dpad button{position:absolute;min-width:0;width:64px;height:64px;padding:0;border-radius:50%;background:transparent;box-shadow:none;font-size:24px;color:#AEB6C2}
+.dpad button:active{background:rgba(255,255,255,.06);transform:none}
+.dpad .u{top:6px;left:86px}.dpad .d{bottom:6px;left:86px}.dpad .l{left:6px;top:86px}.dpad .r{right:6px;top:86px}
+.dpad .ok{width:96px;height:96px;left:70px;top:70px;font-size:17px;letter-spacing:.1em;color:#fff;
+ background:radial-gradient(circle at 50% 35%,#3A4350,#232A34);box-shadow:0 4px 0 #07090C,0 8px 18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.1)}
+.dpad .ok:active{transform:translateY(2px);box-shadow:0 1px 0 #07090C}
+.colors{display:flex;gap:10px;width:100%;max-width:330px}
+.colors button{padding:10px 6px;font-size:13px}
+/* now playing */
+.np b{display:block;font-size:18px;color:#fff;overflow-wrap:anywhere}.np div{color:var(--dim);overflow-wrap:anywhere;margin-top:2px}
+.np small{display:block;color:var(--dim);font-size:12px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px}
+.transport{display:flex;justify-content:center;gap:16px;margin-top:14px}
+.transport .play{width:70px;height:70px;font-size:26px}
+/* volume */
+.vol{display:flex;align-items:center;gap:14px}
+.rocker{flex:1;display:flex;border-radius:40px;overflow:hidden;box-shadow:0 3px 0 #07090C,0 6px 14px rgba(0,0,0,.35)}
+.rocker button{border-radius:0;box-shadow:none;font-size:30px;padding:10px 0;min-width:0}
+.rocker button:first-child{border-right:1px solid #0C0F14}
+.level{min-width:86px;text-align:center}
+.level b{display:block;font-size:40px;line-height:1;color:#fff}.level small{color:var(--dim);font-size:12px;letter-spacing:.12em}
+/* AI DJ / lists */
+#banner{display:none;background:#10302A;border:1px solid var(--acc);color:#CFEFE7;border-radius:12px;padding:12px;margin-bottom:12px;font-size:15px;overflow-wrap:anywhere}
+.djnow b{display:block;font-size:17px;color:#fff;overflow-wrap:anywhere}.djnow div{color:var(--dim);overflow-wrap:anywhere}
+.song{display:block;width:100%;text-align:left;margin:8px 0;padding:12px 14px;font-weight:500}
+.song small{display:block;color:var(--dim);font-size:13px;margin-top:2px;font-weight:400}
+.sub{font-size:11px;letter-spacing:.14em;color:var(--dim);margin:16px 0 6px;text-transform:uppercase}
+input{width:100%;background:#0D1116;color:var(--text);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:16px;-webkit-user-select:text;user-select:text}
+.band{display:flex;align-items:center;gap:10px;margin:8px 0}
+.band span{width:64px;color:var(--dim);font-size:14px}.band b{flex:1;text-align:center}
+.band button{flex:0 0 52px;min-width:0;padding:10px 0;font-size:20px}
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:12px}
+.apps button{min-width:0;padding:10px 6px;font-size:12px;font-weight:500;display:flex;flex-direction:column;align-items:center;gap:6px}
+.apps img{width:44px;height:44px;border-radius:10px}
+canvas{width:100%;display:block}
+</style></head><body>
+<header><b>BIZZFY TV</b><span id="front"></span></header>
+
+<div class="card"><div class="lbl"><span>TV screen</span><a id="shotToggle" onclick="toggleShot()">Hide</a></div>
+<img id="screen" alt="" src="">
+<div class="remote">
+ <div class="topkeys"><button class="round red" onclick="if(confirm('Turn the TV off?'))go('sleep')" title="Power">⏻</button>
+  <button class="round" onclick="key('source')" title="Source">⇆</button><button class="round" onclick="key('home')" title="Home">⌂</button>
+  <button class="round" onclick="key('menu')" title="Menu">☰</button></div>
+ <div class="dpad"><button class="u" onclick="key('up')">▲</button><button class="l" onclick="key('left')">◀</button>
+  <button class="ok" onclick="key('ok')">OK</button><button class="r" onclick="key('right')">▶</button><button class="d" onclick="key('down')">▼</button></div>
+ <div class="colors"><button onclick="key('back')">↩ Back</button><button onclick="key('red')" style="color:#F0A39C">● Sound</button><button onclick="key('green')" style="color:#9BE0B4">● Spotify</button></div>
+</div></div>
+
+<div class="card"><div class="lbl"><span>Now playing</span><span id="player"></span></div>
+<div class="np"><b id="npT">Nothing playing</b><div id="npA"></div></div>
+<div class="transport"><button class="round" onclick="go('media',{k:'previous'})">⏮</button><button class="round play on" onclick="go('media',{k:'playpause'})">⏯</button><button class="round" onclick="go('media',{k:'next'})">⏭</button></div></div>
+
+<div class="card"><div class="lbl"><span>Volume</span><span id="outlbl"></span></div>
+<div class="vol"><div class="rocker"><button onclick="go('voldown',{i:1})">−</button><button onclick="go('volup',{i:1})">+</button></div>
+<div class="level"><b id="vollevel">—</b><small id="volsub">LEVEL</small></div><button class="round" onclick="go('mute')" title="Mute">🔇</button></div>
+<div class="row" style="margin-top:12px"><button onclick="go('voldown',{i:5})">−5</button><button onclick="go('volup',{i:5})">+5</button></div></div>
+
+<div class="card"><div class="lbl"><span>Decks</span><a id="decksToggle" onclick="toggleDecks()">Show</a></div>
+<div id="decksWrap" style="display:none;background:#000;border-radius:12px;padding:8px 4px"><canvas id="decks"></canvas></div></div>
+
+<div class="card"><div class="lbl"><span>AI DJ</span></div><div id="banner"></div><div id="djbox"></div></div>
+
+<div class="card"><div class="lbl"><span>Sound</span></div>
+<div class="sub" style="margin-top:0">Output</div><div class="row" id="out"></div>
+<div class="sub">Preset</div><div class="row" id="presets"></div>
+<div class="sub">Equalizer (Custom)</div><div id="eq"></div><div class="row" style="margin-top:6px"><button onclick="go('eqreset')">Reset to flat</button></div>
+<div class="sub">Night mode · Levelling</div><div class="row" id="dyn"></div>
+<div class="sub">Bass boost</div><div class="row" id="bass"></div></div>
+
+<div class="card"><div class="lbl"><span>Apps</span></div><div class="apps" id="apps"></div></div>
+
+<script>
+function q(o){return Object.entries(o||{}).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&')}
+function get(u){return fetch(u).then(r=>r.json())}
+async function go(a,o){await fetch('/api/do?a='+a+'&'+q(o));setTimeout(load,350);setTimeout(load,1200);setTimeout(loadNow,800);bumpShot()}
+function key(k){go('key',{k})}
+function b(label,on,fn){const x=document.createElement('button');x.textContent=label;if(on)x.className='on';x.onclick=fn;return x}
+function fill(id,items){const e=document.getElementById(id);e.innerHTML='';items.forEach(i=>e.appendChild(i))}
+function pref(k,d){try{const v=localStorage.getItem(k);return v==null?d:v=='1'}catch(e){return d}}
+function setPref(k,v){try{localStorage.setItem(k,v?'1':'0')}catch(e){}}
+
+// ---- TV screen picture (every 2 s while shown; right after a key press too) ----
+let showShot=pref('shot',true),shotBusy=false;
+function toggleShot(){showShot=!showShot;setPref('shot',showShot);shotUi()}
+function shotUi(){document.getElementById('screen').style.display=showShot?'block':'none';document.getElementById('shotToggle').textContent=showShot?'Hide':'Show';if(showShot)shot()}
+function shot(){if(!showShot||shotBusy||document.hidden)return;shotBusy=true;const i=new Image();
+ i.onload=()=>{document.getElementById('screen').src=i.src;shotBusy=false};i.onerror=()=>{shotBusy=false};i.src='/api/screen.jpg?t='+Date.now()}
+function bumpShot(){setTimeout(shot,700);setTimeout(shot,1700)}
+setInterval(shot,2000);
+
+// ---- now playing ----
+async function loadNow(){try{const n=await get('/api/now');
+ document.getElementById('front').textContent=n.app?('On screen: '+n.app):'';
+ document.getElementById('npT').textContent=n.title||'Nothing playing';document.getElementById('npA').textContent=n.artist||'';
+ document.getElementById('player').textContent=n.player?(n.player+(n.playing?' · playing':' · paused')):''}catch(e){}}
+
+// ---- sound ----
+let S=null;
+async function load(){try{S=await get('/api/state')}catch(e){return}
+ document.getElementById('vollevel').textContent=S.volume>=0?S.volume:'—';
+ document.getElementById('volsub').textContent=S.muted?'MUTED':(S.volume>=0?'LEVEL':'PRESS − / +');
+ document.getElementById('outlbl').textContent=S.output=='arc'?'Home theatre':(S.output=='tv'?'TV speakers':'');
+ fill('out',[b('TV speakers',S.output=='tv',()=>go('output',{to:'tv'})),b('Home theatre',S.output=='arc',()=>go('output',{to:'arc'}))]);
+ fill('presets',S.presets.map((n,i)=>b(n,i==S.preset,()=>go('preset',{i}))));
+ const eq=document.getElementById('eq');eq.innerHTML='';
+ S.bands.forEach((n,i)=>{const r=document.createElement('div');r.className='band';const v=S.custom[i];
+  const s=document.createElement('span');s.textContent=n;const val=document.createElement('b');val.textContent=(v>0?'+':'')+v+' dB';
+  r.append(s,b('−',0,()=>go('eq',{i,v:Math.max(-12,v-1)})),val,b('+',0,()=>go('eq',{i,v:Math.min(12,v+1)})));eq.appendChild(r)});
+ fill('dyn',[b('Night mode',S.night,()=>go('night',{on:S.night?0:1})),b('Levelling',S.level,()=>go('level',{on:S.level?0:1}))]);
+ fill('bass',S.bassNames.map((n,i)=>b(n,i==S.bass,()=>go('bass',{i}))))}
+
+// ---- apps ----
+async function loadApps(){try{const a=await get('/api/apps');const e=document.getElementById('apps');e.innerHTML='';
+ a.forEach(x=>{const btn=document.createElement('button');const img=document.createElement('img');img.src='/api/icon?p='+encodeURIComponent(x.p);img.alt='';
+  const t=document.createElement('span');t.textContent=x.n;btn.append(img,t);btn.onclick=()=>go('launch',{p:x.p});e.appendChild(btn)})}catch(e){}}
+
+// ---- AI DJ ----
+let D=null,sq='',st=null,R=null,said='',saidAt=0,fastUntil=0;
+const say={song:o=>'Starting the AI DJ from "'+o.t+'"… both decks take about a minute to get ready.',
+ playlist:o=>'Starting the AI DJ from '+(o.id=='all'?'all your playlists':'that playlist')+'… both decks take about a minute to get ready.',
+ mixnow:()=>'Mixing into the next song at the next bar…',skipnext:()=>'Choosing a different next song…',stop:()=>'Stopping the AI DJ… Spotify carries on playing.',
+ genre:()=>'Genres updated.',genreauto:()=>'Genres: Auto (stays in the genre that is playing).'};
+function banner(){const e=document.getElementById('banner');let t='';
+ if(D&&D.msg)t=D.msg;if(said&&Date.now()-saidAt<20000)t=said;if(D&&D.running&&!D.now&&D.status)t=D.status;
+ e.textContent=t;e.style.display=t?'block':'none'}
+async function dj(a,o){said=(say[a]||(()=>''))(o||{});saidAt=Date.now();fastUntil=Date.now()+90000;banner();
+ await fetch('/api/dj/do?a='+a+'&'+q(o));setTimeout(loadDj,800)}
+function song(t,label){const x=document.createElement('button');x.className='song';
+ const n=document.createElement('div');n.textContent=(label||'')+t.t;const s=document.createElement('small');s.textContent=t.a;x.append(n,s);
+ x.onclick=()=>{if(confirm('Start the AI DJ from "'+t.t+'"?'))dj('song',{u:t.u,t:t.t,ar:t.a})};return x}
+function sub(t){const d=document.createElement('div');d.className='sub';d.textContent=t;return d}
+async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
+ const box=document.getElementById('djbox');const keep=document.getElementById('sq');const had=keep&&document.activeElement===keep;box.innerHTML='';
+ if(D.running){const np=document.createElement('div');np.className='djnow';
+  const a=document.createElement('b');a.textContent=D.now?D.now.t:'Starting…';const a2=document.createElement('div');a2.textContent=D.now?D.now.a:'';
+  const n=document.createElement('div');n.style.marginTop='8px';n.textContent='Next: '+(D.next?D.next.t+' — '+D.next.a:'choosing…');
+  np.append(a,a2,n);box.appendChild(np);
+  const r=document.createElement('div');r.className='row';r.style.marginTop='12px';
+  r.append(b('⇄ Mix now',0,()=>dj('mixnow')),b('↻ Different next',0,()=>dj('skipnext')));box.appendChild(r);
+  const r2=document.createElement('div');r2.className='row';r2.style.marginTop='10px';const stop=b('■ Stop DJ',0,()=>{if(confirm('Stop the AI DJ?'))dj('stop')});stop.className='red';r2.append(stop);box.appendChild(r2);
+ }else{box.appendChild(sub('Start from a playlist'));const r=document.createElement('div');r.className='row';
+  if(D.playlists.length>1)r.appendChild(b('🎧 All playlists',0,()=>dj('playlist',{id:'all'})));
+  D.playlists.forEach(p=>r.appendChild(b(p.name+(p.count?' ('+p.count+')':''),0,()=>dj('playlist',{id:p.id}))));box.appendChild(r);
+  box.appendChild(sub('Start from a song'));
+  const i=document.createElement('input');i.id='sq';i.placeholder='Search your playlists and Spotify';i.value=sq;
+  i.oninput=()=>{sq=i.value;R=null;renderRes();clearTimeout(st);st=setTimeout(search,600)};box.appendChild(i);
+  const res=document.createElement('div');res.id='res';box.appendChild(res);
+  if(had){i.focus();i.setSelectionRange(sq.length,sq.length)}renderRes()}
+ box.appendChild(sub('Genres'));const g=document.createElement('div');g.className='row';
+ g.appendChild(b('Auto',D.auto,()=>dj('genreauto')));D.genres.forEach(x=>g.appendChild(b(x.name,x.on,()=>dj('genre',{id:x.id,on:x.on?0:1}))));
+ box.appendChild(g);banner()}
+async function search(){if(!sq.trim()){R=null;renderRes();return}const t=sq;const j=await get('/api/search?q='+encodeURIComponent(t));if(t===sq){R=j;renderRes()}}
+function renderRes(){const res=document.getElementById('res');if(!res)return;res.innerHTML='';
+ if(!sq.trim()){if(D&&D.recent.length){res.appendChild(sub('Recent'));D.recent.forEach(t=>res.appendChild(song(t,'◷ ')))}return}
+ const rec=D.recent.filter(t=>(t.t+' '+t.a).toLowerCase().includes(sq.toLowerCase()));
+ if(rec.length){res.appendChild(sub('Recent'));rec.forEach(t=>res.appendChild(song(t,'◷ ')))}
+ if(!R){res.appendChild(sub('Searching…'));return}
+ if(R.local.length){res.appendChild(sub('Your playlists'));R.local.forEach(t=>res.appendChild(song(t)))}
+ res.appendChild(sub(R.spotifyOk?'Spotify':'Spotify search failed'));R.spotify.forEach(t=>res.appendChild(song(t,'♪ ')))}
+
+// ---- decks: the screensaver's two dials, small (DjScreenView) ----
+let K=null,kAt=0,showDecks=pref('decks',false);
+function toggleDecks(){showDecks=!showDecks;setPref('decks',showDecks);decksUi()}
+function decksUi(){document.getElementById('decksWrap').style.display=showDecks?'block':'none';document.getElementById('decksToggle').textContent=showDecks?'Hide':'Show';if(showDecks)loadDecks()}
+async function loadDecks(){if(!showDecks)return;try{K=await get('/api/decks');kAt=performance.now()}catch(e){}}
+function ell(c,t,w){if(c.measureText(t).width<=w)return t;while(t.length&&c.measureText(t+'…').width>w)t=t.slice(0,-1);return t+'…'}
+function drawDecks(){requestAnimationFrame(drawDecks);if(!showDecks||!K)return;
+ const cv=document.getElementById('decks'),dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=Math.round(W*0.78);
+ if(cv.width!=W*dpr||cv.height!=H*dpr){cv.width=W*dpr;cv.height=H*dpr;cv.style.height=H+'px'}
+ const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.fillStyle='#000';c.fillRect(0,0,W,H);
+ const el=performance.now()-kAt,r=W*0.2,cy=r+14,acc=['#3E8E7E','#4F7FA8'];
+ K.decks.forEach((d,i)=>{const cx=i?W*0.75:W*0.25;c.globalAlpha=(70+185*Math.max(0,Math.min(1,d.gain)))/255;
+  c.lineCap='round';c.strokeStyle='#30363F';c.lineWidth=2;c.beginPath();c.arc(cx,cy,r,0,7);c.stroke();
+  c.strokeStyle='#3A4150';for(let k=0;k<12;k++){const a=k*Math.PI/6,qq=k%3==0,inn=qq?r*.84:r*.9;c.lineWidth=qq?2.5:1.2;
+   c.beginPath();c.moveTo(cx+Math.sin(a)*inn,cy-Math.cos(a)*inn);c.lineTo(cx+Math.sin(a)*r*.97,cy-Math.cos(a)*r*.97);c.stroke()}
+  const pos=d.playing?d.pos+el:d.pos;
+  if(d.dur>0){const a=2*Math.PI*Math.min(1,pos/d.dur);c.strokeStyle='#5B6472';c.lineWidth=5;c.beginPath();c.moveTo(cx,cy);c.lineTo(cx+Math.sin(a)*r*.62,cy-Math.cos(a)*r*.62);c.stroke()}
+  if(d.playing){const per=d.bpm>0?240000/d.bpm:1800,a=2*Math.PI*((performance.now()%per)/per);c.strokeStyle=acc[i];c.lineWidth=1.3;
+   c.beginPath();c.moveTo(cx-Math.sin(a)*r*.12,cy+Math.cos(a)*r*.12);c.lineTo(cx+Math.sin(a)*r*.88,cy-Math.cos(a)*r*.88);c.stroke()}
+  const hub=r*.24;c.fillStyle='#000';c.beginPath();c.arc(cx,cy,hub,0,7);c.fill();c.strokeStyle='#30363F';c.lineWidth=1.5;c.stroke();
+  c.textAlign='center';c.fillStyle='#8B95A5';c.font='bold '+Math.round(r*.2)+'px system-ui';c.fillText(d.bpm>0?Math.round(d.bpm):'—',cx,cy+r*.06);
+  c.fillStyle='#5B6472';c.font=Math.round(r*.09)+'px system-ui';c.fillText('BPM',cx,cy+r*.18);
+  const tw=W*0.46;let y=cy+r+22;c.fillStyle='#8B95A5';c.font='bold 14px system-ui';
+  c.fillText(ell(c,d.t||(d.playing||d.dur>0?'Unknown song':(i?'—':'Nothing playing')),tw),cx,y);
+  y+=18;c.fillStyle='#6B7280';c.font='12px system-ui';c.fillText(ell(c,d.a||'',tw),cx,y);
+  if(d.dur>0){y+=17;const left=Math.max(0,Math.round((d.dur-pos)/1000));c.fillStyle='#5B6472';c.fillText('-'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'),cx,y)}});
+ c.globalAlpha=1;const x0=W*0.46,x1=W*0.54;c.strokeStyle='#262B33';c.lineWidth=2;c.beginPath();c.moveTo(x0,cy);c.lineTo(x1,cy);c.stroke();
+ c.fillStyle='#6B7280';c.beginPath();c.arc(x0+(x1-x0)*K.xf,cy,3.5,0,7);c.fill();
+ c.textAlign='center';c.fillStyle='#4B5563';c.font='11px system-ui';c.fillText(ell(c,K.dj?(K.next?'NEXT · '+K.next:''):'AI DJ IS OFF',W*0.9),W/2,H-6)}
+
+// ---- start and refresh ----
+shotUi();decksUi();load();loadNow();loadDj();loadApps();requestAnimationFrame(drawDecks);
+setInterval(load,4000);setInterval(loadNow,3000);setInterval(loadDecks,1500);
+let tick=0;setInterval(()=>{tick++;const i=document.getElementById('sq');if((i&&document.activeElement===i)||sq)return;
+ if(Date.now()<fastUntil||tick%5==0)loadDj()},1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();loadNow();loadDj();shot()}});
+</script></body></html>

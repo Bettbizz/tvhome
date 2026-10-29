@@ -30,9 +30,26 @@ class InputSwitchService : AccessibilityService() {
         fun dumpScreen() { instance?.dumpScreen() }
         fun forceScreensaver() { instance?.showScreensaver() }
         fun goHome() { instance?.goHome() }
+
+        /**
+         * A key from the phone remote, handled as if pressed on the TV remote: first by this helper (Menu card,
+         * screensaver, colour buttons, Home), otherwise sent to the TV. Keys injected straight into Android skip the
+         * helper, so the Menu key from the phone would never open the launcher's Menu without this.
+         */
+        fun remoteKey(ctx: android.content.Context, code: Int) {
+            val s = instance
+            if (s == null) { TvSystem.pressKeys(ctx, listOf(KeyEvent.keyCodeToString(code))); return }
+            s.mainHandler.post {
+                val now = SystemClock.uptimeMillis()
+                if (s.onKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0))) s.onKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0))
+                else TvSystem.pressKeys(s, listOf(KeyEvent.keyCodeToString(code)))
+            }
+        }
         fun checkCrowd() { instance?.checkCrowd(true) }
         /** The activity in front, as last reported to the helper (e.g. YouCine's LivePlayActivity). */
         val currentScreen: String? get() = instance?.screen
+        /** Package of the app in front (for the phone remote). */
+        val topApp: String? get() = instance?.topPackage()
 
         /** Remember which entry to click; the request expires after 5 s so a later Source press is left alone. */
         fun request(entry: String) {
