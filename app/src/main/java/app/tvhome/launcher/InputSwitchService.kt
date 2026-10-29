@@ -62,6 +62,7 @@ class InputSwitchService : AccessibilityService() {
         Tapper.attach(this)
         SoundPresets.restore(this)
         RemoteButtons.startWatcher(this)
+        PhoneRemote.start(this)
         lastInteraction = SystemClock.uptimeMillis()
         mainHandler.postDelayed(screensaverCheck, 30_000)
     }

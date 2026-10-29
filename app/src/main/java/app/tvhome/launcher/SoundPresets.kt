@@ -66,6 +66,11 @@ internal object SoundPresets {
         applyDynamics(ctx)
     }
 
+    fun setBass(ctx: Context, level: Int) {
+        prefs(ctx).edit().putInt(PREF_BASS, level.coerceIn(0, bassNames.size - 1)).apply()
+        applyBass(ctx)
+    }
+
     fun cycleBass(ctx: Context) {
         prefs(ctx).edit().putInt(PREF_BASS, (bassLevel(ctx) + 1) % bassNames.size).apply()
         applyBass(ctx)
