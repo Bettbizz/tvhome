@@ -435,8 +435,8 @@ internal object DjSet {
 
     /**
      * The changeover, varied at random like a selector does: songs on the same riddim are mostly cut or quickly
-     * blended; close tempos get long or quick blends (some through a flanger or phaser) and echo-outs;
-     * far tempos (no beatmatch possible) an echo-out or a cut.
+     * blended; close tempos get long or quick blends (some through a flanger or phaser); far tempos (no beatmatch
+     * possible) a short two-bar blend; one changeover in twenty is an echo-out.
      * matched: the engine's "matched <bpm from> <bpm to> <rate> <delay>" line, or null when it couldn't match.
      */
     private fun startMix(matched: String?) {
@@ -452,12 +452,13 @@ internal object DjSet {
         val sameRiddim = other.track?.riddim != null && other.track?.riddim == cur.track?.riddim
         val r = Math.random()
         val chorus = cur.chorusEndMs > 0
+        // echo-outs one changeover in twenty (any kind, chorus ones too); no rewinds (they sounded odd in a set)
         val style = when {
+            Math.random() < 0.05 -> "echo"
             chorus -> "blend"
-            // (no rewinds: they sounded odd in a set)
-            !matchedOk -> if (r < 0.6) "echo" else "cut"
+            !matchedOk -> "cut"                       // beats can't line up: keep the overlap short (two bars)
             sameRiddim -> if (r < 0.5) "cut" else if (r < 0.85) "quick" else "blend"
-            else -> if (r < 0.45) "blend" else if (r < 0.7) "quick" else if (r < 0.9) "echo" else "cut"
+            else -> if (r < 0.6) "blend" else if (r < 0.9) "quick" else "cut"
         }
         // blends last 8-20 s: the bar count (4, 8 or 16) closest to ~14 s at this tempo
         val barSec = 240.0 / bpm
