@@ -64,7 +64,12 @@ internal object DjTest {
         val onsets = ArrayList<Pair<Long, Float>>()
         val energies = ArrayList<Pair<Long, Float>>()
         var last = 0f
-        val vis = Visualizer(0)
+        // The Visualizer delivers its captures on the looper of the thread that creates it, and this thread sleeps
+        // through the timing below, so it gets a thread of its own
+        val visThread = HandlerThread("djvis").apply { start() }
+        val visReady = java.util.concurrent.ArrayBlockingQueue<Any>(1)
+        Handler(visThread.looper).post { visReady.put(try { Visualizer(0) } catch (e: Exception) { e }) }
+        val vis = visReady.take() as? Visualizer ?: throw IllegalStateException("no Visualizer on the output mix")
         vis.captureSize = Visualizer.getCaptureSizeRange()[1]
         vis.scalingMode = Visualizer.SCALING_MODE_NORMALIZED
         vis.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
@@ -126,7 +131,9 @@ internal object DjTest {
 
         // ---- next song, started silent, then moved to its cue ----
         val cue = cueMs ?: bpmB?.takeIf { it in 60.0..200.0 }?.let { (16 * 4 * 60000.0 / it).toInt() } ?: 0
-        if (!MusicSessions.playUri(app, nextUri)) throw IllegalStateException("Spotify session lost")
+        // This TV's Spotify ignores playFromUri for single songs; opening the song's link starts it (as the launcher's
+        // playlist buttons do). It brings Spotify to the front, which a DJ screen would cover later.
+        TvSystem.rootShell(app, "am start -a android.intent.action.VIEW -d $nextUri") ?: throw IllegalStateException("shell not available")
         val tPlay = SystemClock.uptimeMillis()
         var tStarted = 0L
         var tSeek = 0L
@@ -163,6 +170,7 @@ internal object DjTest {
         }
         vis.enabled = false
         vis.release()
+        visThread.quitSafely()
         val silence = tIn - tSilent
         Log.i(
             TAG, "result: fade=${tSilent - tFade} ms, play->started=${if (tStarted > 0) tStarted - tPlay else -1} ms, " +
@@ -204,7 +212,9 @@ internal object DjTest {
     /** BPM from Deezer's public catalogue (Spotify no longer gives it to new apps); null when unknown. */
     fun bpm(artist: String?, title: String?): Double? = try {
         if (artist == null || title == null) null else {
-            val q = URLEncoder.encode("artist:\"$artist\" track:\"${title.substringBefore(" - ").substringBefore(" (")}\"", "UTF-8")
+            // first artist only ("Shaggy, Brian Thompson", "Bob Marley & The Wailers"), title without " - Remaster" etc.
+            val a = artist.split(", ", " & ", " feat").first()
+            val q = URLEncoder.encode("artist:\"$a\" track:\"${title.substringBefore(" - ").substringBefore(" (")}\"", "UTF-8")
             val hit = JSONObject(URL("https://api.deezer.com/search?q=$q&limit=1").readText()).getJSONArray("data")
             if (hit.length() == 0) null
             else JSONObject(URL("https://api.deezer.com/track/${hit.getJSONObject(0).getLong("id")}").readText())
@@ -219,7 +229,9 @@ internal object DjTest {
         val html = URL("https://open.spotify.com/embed/track/$id").readText()
         val title = Regex("\"name\":\"((?:[^\"\\\\]|\\\\.)*)\"").find(html)?.groupValues?.get(1)
         val artist = Regex("\"artists\":\\[\\{[^}]*?\"name\":\"((?:[^\"\\\\]|\\\\.)*)\"").find(html)?.groupValues?.get(1)
-        if (title != null && artist != null) title to artist else null
+        // the values are JSON strings (& for &)
+        fun unescape(v: String) = org.json.JSONArray("[\"$v\"]").getString(0)
+        if (title != null && artist != null) unescape(title) to unescape(artist) else null
     } catch (e: Exception) {
         Log.w(TAG, "track info: $e"); null
     }
