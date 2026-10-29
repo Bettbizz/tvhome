@@ -72,23 +72,31 @@ internal object DjTest {
         val vis = visReady.take() as? Visualizer ?: throw IllegalStateException("no Visualizer on the output mix")
         vis.captureSize = Visualizer.getCaptureSizeRange()[1]
         vis.scalingMode = Visualizer.SCALING_MODE_NORMALIZED
-        vis.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
-            override fun onWaveFormDataCapture(v: Visualizer, w: ByteArray, rate: Int) {}
-            override fun onFftDataCapture(v: Visualizer, fft: ByteArray, rate: Int) {
-                val now = SystemClock.uptimeMillis()
-                var e = 0f
-                for (k in 1..3) {
-                    val re = fft[2 * k].toFloat(); val im = fft[2 * k + 1].toFloat()
-                    e += re * re + im * im
-                }
-                synchronized(energies) { energies.add(now to e) }
-                val flux = e - last
-                last = e
-                if (flux > 0) synchronized(onsets) { onsets.add(now to flux) }
-            }
-        }, Visualizer.getMaxCaptureRate(), false, true)
         vis.enabled = true
-        val rateHz = Visualizer.getMaxCaptureRate() / 1000.0
+        // Polled rather than through a capture listener: on this TV the listener never fires for an app (a root probe
+        // polling the same Visualizer gets data). ~40 reads a second; repeated captures give zero flux and are skipped.
+        val fft = ByteArray(vis.captureSize)
+        var polling = true
+        val poller = Thread {
+            while (polling) {
+                if (vis.getFft(fft) == Visualizer.SUCCESS) {
+                    val now = SystemClock.uptimeMillis()
+                    var e = 0f
+                    for (k in 1..3) {
+                        val re = fft[2 * k].toFloat(); val im = fft[2 * k + 1].toFloat()
+                        e += re * re + im * im
+                    }
+                    if (e != last) {
+                        synchronized(energies) { energies.add(now to e) }
+                        val flux = e - last
+                        last = e
+                        if (flux > 0) synchronized(onsets) { onsets.add(now to flux) }
+                    }
+                }
+                SystemClock.sleep(25)
+            }
+        }.apply { start() }
+        val rateHz = 40.0
         say(app, "DJ test: finding the beat…")
         SystemClock.sleep(10_000)
 
@@ -168,6 +176,8 @@ internal object DjTest {
             val base = energies.filter { it.first in (tFade - 2000)..tFade }.map { it.second }.average().toFloat()
             energies.firstOrNull { it.first > tIn && it.second > base * 0.3f }?.first
         }
+        polling = false
+        poller.join(500)
         vis.enabled = false
         vis.release()
         visThread.quitSafely()
