@@ -61,6 +61,7 @@ class InputSwitchService : AccessibilityService() {
         MusicWatcher.addListener(musicListener)
         Tapper.attach(this)
         SoundPresets.restore(this)
+        RemoteButtons.startWatcher(this)
         lastInteraction = SystemClock.uptimeMillis()
         mainHandler.postDelayed(screensaverCheck, 30_000)
     }
@@ -68,6 +69,7 @@ class InputSwitchService : AccessibilityService() {
     override fun onDestroy() {
         MusicWatcher.removeListener(musicListener)
         Tapper.attach(null)
+        RemoteButtons.stopWatcher()
         mainHandler.removeCallbacks(screensaverCheck)
         hideScreensaver()
         hideChip()
