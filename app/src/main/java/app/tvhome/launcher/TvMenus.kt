@@ -252,6 +252,10 @@ internal object TvMenus {
                 }
                 panel.hide()
             }
+            items.add(OverlayPanel.Item("🔎", "Start from a song…", "Pick one from your playlists or search Spotify") {
+                panel.hide()
+                ctx.startActivity(android.content.Intent(ctx, DjSearchActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            })
             if (ids.size > 1) items.add(OverlayPanel.Item("🎧", "All playlists", "One set from all your playlists") { startWith("all playlists", ids) })
             ids.forEach { id ->
                 val pl = Playlists.cached(ctx, id)

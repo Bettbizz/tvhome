@@ -108,6 +108,54 @@ internal object SpotifyApi {
     fun pause(ctx: Context, deck: String, deviceId: String): Boolean =
         call(ctx, deck, "PUT", "/me/player/pause?device_id=${enc(deviceId)}").first in 200..299
 
+    class Song(val uri: String, val title: String, val artist: String, val album: String, val albumId: String, val popularity: Int)
+
+    private fun song(o: JSONObject, album: JSONObject? = o.optJSONObject("album")): Song {
+        val artists = o.optJSONArray("artists")
+        val names = (0 until (artists?.length() ?: 0)).joinToString(", ") { artists!!.getJSONObject(it).optString("name") }
+        return Song(o.optString("uri"), o.optString("name"), names, album?.optString("name") ?: "", album?.optString("id") ?: "", o.optInt("popularity", -1))
+    }
+
+    private fun q(s: String) = enc(s).replace("+", "%20")
+
+    /** Spotify search for songs (any deck's approval works; the main one is used). */
+    fun searchTracks(ctx: Context, query: String, limit: Int = 20): List<Song> {
+        val (code, text) = call(ctx, "main", "GET", "/search?type=track&limit=$limit&q=${q(query)}")
+        if (code != 200) { Log.w(TAG, "search: $code ${text.take(200)}"); return emptyList() }
+        val arr = JSONObject(text).getJSONObject("tracks").getJSONArray("items")
+        return (0 until arr.length()).map { song(arr.getJSONObject(it)) }
+    }
+
+    class Album(val id: String, val name: String)
+
+    fun searchAlbums(ctx: Context, query: String, limit: Int = 10): List<Album> {
+        val (code, text) = call(ctx, "main", "GET", "/search?type=album&limit=$limit&q=${q(query)}")
+        if (code != 200) { Log.w(TAG, "album search: $code ${text.take(200)}"); return emptyList() }
+        val arr = JSONObject(text).getJSONObject("albums").getJSONArray("items")
+        return (0 until arr.length()).map { arr.getJSONObject(it) }.map { Album(it.optString("id"), it.optString("name")) }
+    }
+
+    /** One song's details (album name tells a riddim compilation). */
+    fun track(ctx: Context, uri: String): Song? {
+        val (code, text) = call(ctx, "main", "GET", "/tracks/${uri.substringAfterLast(":")}")
+        return if (code == 200) song(JSONObject(text)) else null
+    }
+
+    /** Songs on an album, with popularity when Spotify gives it (looked up in batches of 50). */
+    fun albumTracks(ctx: Context, album: Album): List<Song> {
+        val (code, text) = call(ctx, "main", "GET", "/albums/${album.id}/tracks?limit=50")
+        if (code != 200) return emptyList()
+        val arr = JSONObject(text).getJSONArray("items")
+        val albumObj = JSONObject().put("name", album.name).put("id", album.id)
+        val list = (0 until arr.length()).map { song(arr.getJSONObject(it), albumObj) }
+        val ids = list.joinToString(",") { it.uri.substringAfterLast(":") }
+        val (c2, t2) = call(ctx, "main", "GET", "/tracks?ids=$ids")
+        if (c2 != 200) return list
+        val full = JSONObject(t2).getJSONArray("tracks")
+        val pop = (0 until full.length()).mapNotNull { full.optJSONObject(it) }.associate { it.optString("uri") to it.optInt("popularity", -1) }
+        return list.map { Song(it.uri, it.title, it.artist, it.album, it.albumId, pop[it.uri] ?: -1) }
+    }
+
     /** "premium", "free" or null. */
     fun product(ctx: Context, deck: String): String? {
         val (code, text) = call(ctx, deck, "GET", "/me")

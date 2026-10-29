@@ -83,6 +83,13 @@
             </intent-filter>
         </receiver>
 
+        <!-- AI DJ: start a set from one song (search your playlists and Spotify) -->
+        <activity
+            android:name=".DjSearchActivity"
+            android:exported="false"
+            android:theme="@style/Theme.TvHome"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
+
         <!-- Install result of a self-update (Updater) -->
         <receiver android:name=".UpdateStatusReceiver" android:exported="false" />
 

@@ -13,10 +13,12 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -31,55 +33,104 @@ import kotlin.math.sqrt
  * second Spotify starting would pause the first. Nothing is saved; if this process ends, Android drops the policy
  * and both Spotifys go straight back to the speakers.
  *
- * A mix: the next song plays silently on the other deck for a few seconds while both beats are found. "match" then
- * sets the incoming deck's speed to the playing song's tempo (a small varispeed, at most ~6 %) and delays it so its
- * downbeats land on the playing song's downbeats. "fade" brings it in from low with its bass held back until halfway,
- * then swaps the basses, so the kicks never double up. Once the old song is gone the new one eases back to its own
- * speed over a few seconds.
+ * A mix: the next song plays silently on the other deck while both beats are found (0.05 BPM resolution). "match"
+ * gives it the playing song's tempo (a small varispeed, at most ~6 %) and a delay so its downbeats land on the
+ * playing song's downbeats; "mix" then runs one of the transitions below from that downbeat, timed in bars the way
+ * DJs phrase a mix. During blends the beats are re-measured twice a second as they are heard and the incoming deck's
+ * speed is nudged (a phase lock), so a small tempo error can't drift into a flam. Afterwards the new song eases back
+ * to its own speed.
+ *   blend / quick   the new song rises from low over the first half (8 or 4 bars in all), basses swap on the halfway
+ *                   bar, the old song's highs leave over the last quarter and it is gone on a bar line, optionally
+ *                   through a flanger or phaser, with a reverb wash on its way out
+ *   cut             on the downbeat: new song in, old song out with a short reverb wash (for songs on the same riddim)
+ *   echo            the old song's last half beat echoes away while the new one drops on the downbeat
+ *   rewind          the old song spins back like a record pulled up, the new one drops on the next bar
  *
- * Commands on stdin:                          Events on stdout (each ends with " @<uptime ms>"):
- *   match <from> <to> <bpm from> <bpm to>       ready / error <why>
- *   fade <from> <to> <ms>                       matched <bpm from> <bpm to> <rate> <delay ms> / nomatch <why>
- *   gain <a|b> <0..1> <ms>                      faded <to>
- *   stop                                        lv <a> <b>  (deck levels after gain, 0..1, 8 per second)
- *                                               stopped
+ * Commands on stdin:                                Events on stdout (each ends with " @<uptime ms>"):
+ *   match <from> <to> <bpm from> <bpm to>             ready / error <why>
+ *   mix <from> <to> <style> <bars> <fx>               matched <bpm from> <bpm to> <rate> <delay ms> / nomatch <why>
+ *     style: blend, quick, cut, echo, rewind          mixing <style> <bars> <fx>
+ *     fx: none, flanger, phaser                       faded <to>
+ *   gain <a|b> <0..1> <ms>                            lv <a> <b>   (deck levels after gain, 0..1, 8 per second)
+ *   stop                                              stopped
  */
 object DjEngine {
     private const val SR = 48000
     private const val BLOCK = 480                     // 10 ms; also the beat-envelope step
-    private const val RING = SR * 12                  // frames per deck ring (12 s)
+    private const val RING = SR * 16                  // frames per deck ring (16 s)
     private const val ENV = 3000                      // envelope blocks kept per deck (30 s)
     private const val LAG = SR * 8 / 100              // a deck at normal speed plays 80 ms behind its capture
     private const val SILENT = 150f
+
+    /** A value that follows timed ramps (output-clock frames); before the first ramp it holds `base`. */
+    private class Auto(var base: Double) {
+        private class Seg(val start: Long, val len: Long, val from: Double, val to: Double)
+        private val segs = ArrayList<Seg>()
+        fun set(v: Double) { segs.clear(); base = v }
+        fun ramp(start: Long, len: Long, from: Double, to: Double) { segs.add(Seg(start, max(1, len), from, to)) }
+        fun at(clock: Long): Double {
+            var v = base
+            for (s in segs) {
+                if (clock < s.start) break
+                v = if (clock >= s.start + s.len) s.to else s.from + (s.to - s.from) * (clock - s.start).toDouble() / s.len
+            }
+            return v
+        }
+        /** Fold finished ramps into base so the list stays short. */
+        fun settle(clock: Long) { if (segs.isNotEmpty() && segs.all { clock >= it.start + it.len }) { base = segs.last().to; segs.clear() } }
+    }
 
     private class Deck(val name: String) {
         val ring = ShortArray(RING * 2)
         @Volatile var cap = 0L                        // frames captured
         var pos = -1.0                                // next frame to play (fractional while varispeed)
-        var rate = 1.0
         var held = false                              // beatmatched: keep its delay, don't snap back to 80 ms
-        var rateTarget = 1.0
-        var rateStep = 0.0                            // per frame
-        var x = 0.0                                   // fade position 0..1, gain = sin(x * pi / 2)
-        var xStep = 0.0; var xTarget = 0.0
-        var bass = 1.0                                // low band gain (bass swap)
-        var bassStep = 0.0; var bassTarget = 1.0; var bassAt = Long.MAX_VALUE   // bass ramp starts at out clock bassAt
+        val x = Auto(0.0)                             // fade position 0..1, gain = sin(x * pi / 2)
+        val bass = Auto(1.0)                          // low band (< 180 Hz) gain, for the bass swap
+        val rate = Auto(1.0)                          // playback speed (match, glide back)
+        var corr = 0.0; var integ = 0.0               // phase-lock speed correction while blending
+        var rewindStart = Long.MAX_VALUE; var rewindLen = 1L
+        var fx = 0                                    // 0 none, 1 flanger, 2 phaser
+        val fxWet = Auto(0.0)
+        val reverbSend = Auto(0.0)
+        val echoSend = Auto(0.0)
+        var beatFrames = 0.0                          // capture frames per beat (from the last analysis)
+        // filter / effect state
         val lp = FloatArray(2)
+        val flange = Array(2) { FloatArray(4096) }; var flangeIdx = 0
+        val ap = Array(2) { FloatArray(4) }; val apX = Array(2) { FloatArray(4) }; val phFb = FloatArray(2)
         var level = 0.0
         // beat envelope (filled by the capture thread)
         val envAll = FloatArray(ENV); val envLow = FloatArray(ENV); val rms = FloatArray(ENV)
         @Volatile var envBlocks = 0L
     }
 
-    private class Grid(val beatFrames: Double, val downbeat: Double, val bpm: Double, val score: Double)
+    private class Grid(val beatFrames: Double, val downbeat: Double, val bpm: Double, val score: Double, val phaseBlock: Double)
 
     private val decks = arrayOf(Deck("a"), Deck("b"))
     private val lock = Object()
     @Volatile private var running = true
-    private var outClock = 0L
-    private var fadeTo: Deck? = null
+    @Volatile private var outClock = 0L
     private var policy: Any? = null
     private val lpAlpha = (1 - exp(-2 * PI * 180.0 / SR)).toFloat()
+
+    // the pending / running mix
+    private var t0 = -1L                              // output clock of the matched downbeat
+    private var barOut = SR * 2.0                     // bar length in output frames
+    private var mixFrom: Deck? = null; private var mixTo: Deck? = null
+    private var mixEnd = Long.MAX_VALUE
+    private var lockFrom = Long.MAX_VALUE; private var lockUntil = 0L   // phase lock window
+    private var toRate = 1.0
+
+    // shared effects: echo line and a small Freeverb-style reverb
+    private val echo = Array(2) { FloatArray(SR * 2) }; private var echoIdx = 0; private var echoLen = SR / 2
+    private val combLen = intArrayOf(1214, 1293, 1390, 1476)
+    private val apLen = intArrayOf(605, 480)
+    private val combs = Array(2) { ch -> Array(4) { FloatArray(combLen[it] + ch * 25) } }
+    private val combIdx = Array(2) { IntArray(4) }; private val combStore = Array(2) { FloatArray(4) }
+    private val aps = Array(2) { ch -> Array(2) { FloatArray(apLen[it] + ch * 25) } }
+    private val apIdx = Array(2) { IntArray(2) }
+    private var limiterGain = 1f
 
     private fun out(s: String) = synchronized(System.out) { println("$s @${android.os.SystemClock.uptimeMillis()}"); System.out.flush() }
 
@@ -95,7 +146,7 @@ object DjEngine {
             out("error capture: ${e.cause ?: e}")
             return
         }
-        decks[0].x = 1.0; decks[0].xTarget = 1.0          // deck A starts audible, B silent
+        decks[0].x.set(1.0)                                  // deck A starts audible, B silent
         val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(SR).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
@@ -104,7 +155,10 @@ object DjEngine {
             .build()
         recs.forEach { it.startRecording() }
         track.play()
-        val threads = listOf(Thread { capture(recs[0], decks[0]) }, Thread { capture(recs[1], decks[1]) }, Thread { play(track) })
+        val threads = listOf(
+            Thread { capture(recs[0], decks[0]) }, Thread { capture(recs[1], decks[1]) }, Thread { play(track) },
+            Thread { phaseLock() }
+        )
         threads.forEach { it.priority = Thread.MAX_PRIORITY; it.start() }
         // Commands on their own thread: the main thread runs the looper the focus callbacks arrive on
         Thread {
@@ -189,46 +243,22 @@ object DjEngine {
             "gain" -> synchronized(lock) {
                 val d = deck(c.getOrNull(1)) ?: return
                 val g = (c.getOrNull(2)?.toDoubleOrNull() ?: return).coerceIn(0.0, 1.0)
-                rampX(d, Math.asin(g) * 2 / PI, c.getOrNull(3)?.toLongOrNull() ?: 0)
+                val now = outClock
+                d.x.settle(now)
+                d.x.ramp(now, (c.getOrNull(3)?.toLongOrNull() ?: 0) * SR / 1000, d.x.at(now), Math.asin(g) * 2 / PI)
             }
             "match" -> {
                 val from = deck(c.getOrNull(1)) ?: return
                 val to = deck(c.getOrNull(2)) ?: return
                 match(from, to, c.getOrNull(3)?.toDoubleOrNull() ?: 0.0, c.getOrNull(4)?.toDoubleOrNull() ?: 0.0)
             }
-            "fade" -> synchronized(lock) {
+            "mix" -> synchronized(lock) {
                 val from = deck(c.getOrNull(1)) ?: return
                 val to = deck(c.getOrNull(2)) ?: return
-                val ms = c.getOrNull(3)?.toLongOrNull() ?: 16000
-                val frames = ms * SR / 1000
-                // incoming: highs from low to full over the whole fade, bass held back until halfway then in quickly;
-                // outgoing: full until halfway, its bass out as the new one comes in, then the rest fades away
-                rampX(to, 1.0, ms)
-                to.bass = 0.0; to.bassTarget = 0.0; to.bassStep = 0.0
-                scheduleBass(to, 1.0, outClock + frames / 2, frames / 8)
-                scheduleBass(from, 0.0, outClock + frames / 2, frames / 8)
-                from.xTarget = 0.0
-                from.xStep = 0.0
-                fromFadeStart = outClock + frames / 2; fromFadeFrames = frames / 2; fromDeck = from
-                fadeTo = to
+                mix(from, to, c.getOrNull(3) ?: "blend", c.getOrNull(4)?.toIntOrNull() ?: 8, c.getOrNull(5) ?: "none")
             }
             "stop" -> running = false
         }
-    }
-
-    private var fromDeck: Deck? = null
-    private var fromFadeStart = 0L
-    private var fromFadeFrames = 0L
-
-    private fun rampX(d: Deck, target: Double, ms: Long) {
-        d.xTarget = target
-        val frames = ms * SR / 1000
-        if (frames <= 0) { d.x = target; d.xStep = 0.0 } else d.xStep = (target - d.x) / frames
-    }
-
-    private fun scheduleBass(d: Deck, target: Double, at: Long, frames: Long) {
-        d.bassTarget = target; d.bassAt = at
-        d.bassStep = (target - d.bass) / max(1, frames)
     }
 
     // ---------------- beat analysis ----------------
@@ -262,51 +292,71 @@ object DjEngine {
         }
     }
 
-    /**
-     * Beat grid of a deck from its onset envelope over capture frames [from, to): tempo from the hint (also half /
-     * double and +-1 BPM, Deezer is approximate) or scanned 70-180 BPM without one; phase by comb sum; the downbeat is
-     * the beat of four with the most bass onsets. preferNear favours the reading closest to the other song's tempo.
-     */
-    private fun analyze(d: Deck, from: Long, to: Long, hint: Double, preferNear: Double = 0.0): Grid? {
+    /** Comb score and best phase (in blocks) of an envelope for a beat of pb blocks; phase to 1/8 block. */
+    private fun comb(env: FloatArray, pb: Double): Pair<Double, Double> {
+        val n = env.size
+        var bestPh = 0.0; var bestS = -1.0
+        var ph = 0.0
+        while (ph < pb) {
+            var s = 0.0; var t = ph; var c = 0
+            while (t < n - 1) { val i = t.toInt(); val fr = t - i; s += env[i] * (1 - fr) + env[i + 1] * fr; t += pb; c++ }
+            s /= max(1, c)
+            if (s > bestS) { bestS = s; bestPh = ph }
+            ph += 0.125
+        }
+        return bestS to bestPh
+    }
+
+    private fun envelope(d: Deck, from: Long, to: Long): Pair<Long, FloatArray>? {
         val k0 = max(from / BLOCK, d.envBlocks - ENV + 1)
         val k1 = min(to / BLOCK, d.envBlocks)
         val n = (k1 - k0).toInt()
         if (n < 300) return null
-        val env = FloatArray(n) { d.envAll[((k0 + it) % ENV).toInt()] }
+        return k0 to FloatArray(n) { d.envAll[((k0 + it) % ENV).toInt()] }
+    }
+
+    /**
+     * Beat grid of a deck over capture frames [from, to): tempo from the hint (also half / double, +-1.5 BPM: Deezer is
+     * approximate) or scanned 70-180 BPM, refined to 0.05 BPM; phase by comb sum; the downbeat is the beat of four with
+     * the most bass onsets. preferNear favours the reading closest to the other song's tempo.
+     */
+    private fun analyze(d: Deck, from: Long, to: Long, hint: Double, preferNear: Double = 0.0): Grid? {
+        val (k0, env) = envelope(d, from, to) ?: return null
+        val n = env.size
         val low = FloatArray(n) { d.envLow[((k0 + it) % ENV).toInt()] }
-        val candidates = ArrayList<Double>()
-        if (hint > 0) {
-            for (base in listOf(hint, hint / 2, hint * 2)) if (base in 60.0..190.0) {
-                var b = base - 1.5; while (b <= base + 1.5) { candidates.add(b); b += 0.25 }
-            }
+        fun score(bpm: Double, s: Double): Double {
+            var v = s
+            if (hint > 0 && abs(bpm - hint) < 1.6) v *= 1.1
+            if (preferNear > 0 && abs(ln(bpm / preferNear)) < 0.07) v *= 1.3
+            return v
         }
-        if (candidates.isEmpty()) { var b = 70.0; while (b <= 180.0) { candidates.add(b); b += 0.25 } }
-        var best: Grid? = null
-        for (bpm in candidates) {
-            val pb = 60.0 * 100 / bpm                       // blocks per beat
-            var bestPh = 0.0; var bestS = -1.0
-            var ph = 0.0
-            while (ph < pb) {
-                var s = 0.0; var t = ph; var c = 0
-                while (t < n - 1) { val i = t.toInt(); val fr = t - i; s += env[i] * (1 - fr) + env[i + 1] * fr; t += pb; c++ }
-                s /= max(1, c)
-                if (s > bestS) { bestS = s; bestPh = ph }
-                ph += 0.25
-            }
-            var score = bestS
-            if (hint > 0 && abs(bpm - hint) < 1.6) score *= 1.1
-            if (preferNear > 0 && abs(ln(bpm / preferNear)) < 0.07) score *= 1.3
-            if (best == null || score > best.score) {
-                var bestJ = 0; var bestL = -1.0
-                for (j in 0 until 4) {
-                    var s = 0.0; var t = bestPh + j * pb
-                    while (t < n - 1) { s += low[t.toInt()]; t += 4 * pb }
-                    if (s > bestL) { bestL = s; bestJ = j }
-                }
-                best = Grid(pb * BLOCK, (k0 + bestPh + bestJ * pb) * BLOCK, bpm, score)
-            }
+        val coarse = ArrayList<Double>()
+        if (hint > 0) for (base in listOf(hint, hint / 2, hint * 2)) if (base in 60.0..190.0) {
+            var b = base - 1.5; while (b <= base + 1.5) { coarse.add(b); b += 0.25 }
         }
-        return best
+        if (coarse.isEmpty()) { var b = 70.0; while (b <= 180.0) { coarse.add(b); b += 0.25 } }
+        var bestBpm = 0.0; var bestScore = -1.0
+        for (bpm in coarse) {
+            val (s, _) = comb(env, 6000.0 / bpm)
+            val v = score(bpm, s)
+            if (v > bestScore) { bestScore = v; bestBpm = bpm }
+        }
+        // fine pass around the winner
+        var fine = bestBpm; var fineS = -1.0; var finePh = 0.0
+        var b = bestBpm - 0.3
+        while (b <= bestBpm + 0.3) {
+            val (s, ph) = comb(env, 6000.0 / b)
+            if (s > fineS) { fineS = s; fine = b; finePh = ph }
+            b += 0.05
+        }
+        val pb = 6000.0 / fine
+        var bestJ = 0; var bestL = -1.0
+        for (j in 0 until 4) {
+            var s = 0.0; var t = finePh + j * pb
+            while (t < n - 1) { s += low[t.toInt()]; t += 4 * pb }
+            if (s > bestL) { bestL = s; bestJ = j }
+        }
+        return Grid(pb * BLOCK, (k0 + finePh + bestJ * pb) * BLOCK, fine, bestScore, finePh)
     }
 
     /** First capture frame after `since` where the deck has sound (the new song started), or null. */
@@ -318,109 +368,268 @@ object DjEngine {
 
     /**
      * Beatmatch `to` onto `from`: both grids, a speed for `to` that puts it on `from`'s tempo, and a delay so one of
-     * its downbeats lands on `from`'s next downbeat as heard. The delay leaves room for the faster speed to eat into
-     * the buffer during the fade.
+     * its downbeats lands on `from`'s next downbeat as heard (t0). The delay leaves room for the faster speed to eat
+     * into the buffer during the mix.
      */
     private fun match(from: Deck, to: Deck, bpmFrom: Double, bpmTo: Double) {
         val capF = from.cap; val capT = to.cap
-        val start = soundSince(to, capT - SR * 10) ?: run { out("nomatch silent"); return }
-        if (capT - start < SR * 3) { out("nomatch short"); return }
-        val gF = analyze(from, capF - SR * 12, capF, bpmFrom) ?: run { out("nomatch no-beat-from"); return }
+        val start = soundSince(to, capT - SR * 14) ?: run { out("nomatch silent"); return }
+        if (capT - start < SR * 4) { out("nomatch short"); return }
+        val gF = analyze(from, capF - SR * 14, capF, bpmFrom) ?: run { out("nomatch no-beat-from"); return }
         val gT = analyze(to, start + SR / 4, capT, bpmTo, preferNear = gF.bpm) ?: run { out("nomatch no-beat-to"); return }
         val rate = gT.beatFrames / gF.beatFrames             // > 1: the new song is slower and gets sped up
         val close = abs(ln(rate)) < 0.065
         val r = if (close) rate else 1.0
         synchronized(lock) {
-            // when (in output frames from now) does `from` play its next downbeat, two beats or more ahead
+            val fromRate = from.rate.at(outClock)
             val posF = from.pos
             val barF = 4 * gF.beatFrames
             var dF = gF.downbeat
             while (dF < posF + 2 * gF.beatFrames) dF += barF
-            val inOut = (dF - posF) / from.rate                     // output frames until that downbeat
-            // `to` must play one of its downbeats at that moment: posT = downbeatT - r * inOut
-            val fadeFrames = SR * 16.0
-            val minLag = LAG + max(0.0, (r - 1) * fadeFrames) + SR * 0.05
+            val inOut = (dF - posF) / fromRate                       // output frames until that downbeat
+            val mixFrames = SR * 24.0
+            val minLag = LAG + max(0.0, (r - 1) * mixFrames) + SR * 0.05
             val barT = 4 * gT.beatFrames
             var dT = gT.downbeat
-            // latest downbeat of `to` whose start position leaves at least minLag of buffer
             while (dT + barT - r * inOut <= capT - minLag) dT += barT
             while (dT - r * inOut > capT - minLag) dT -= barT
             val posT = dT - r * inOut
             if (posT < capT - RING + SR) { out("nomatch buffer"); return }
             to.pos = posT
             to.held = true
-            to.rate = r; to.rateTarget = r; to.rateStep = 0.0
-            out("matched ${"%.1f".format(gF.bpm)} ${"%.1f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()}")
+            to.rate.set(r); toRate = r
+            to.corr = 0.0; to.integ = 0.0
+            from.beatFrames = gF.beatFrames; to.beatFrames = gT.beatFrames
+            t0 = outClock + inOut.toLong()
+            barOut = barF / fromRate
+            out("matched ${"%.2f".format(gF.bpm)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()}")
         }
+    }
+
+    /**
+     * Phase lock during blends: twice a second, find where each deck's latest beat falls as heard (its onsets over the
+     * last 4 s at its own tempo) and nudge the incoming deck's speed so its beats sit on the outgoing deck's.
+     */
+    private fun phaseLock() {
+        while (running) {
+            Thread.sleep(500)
+            val from = mixFrom ?: continue; val to = mixTo ?: continue
+            val now = outClock
+            if (now < lockFrom || now > lockUntil || from.beatFrames <= 0 || to.beatFrames <= 0) continue
+            val hF = heardBeat(from) ?: continue
+            val hT = heardBeat(to) ?: continue
+            val beatOut = from.beatFrames / from.rate.at(now)
+            var e = (hT - hF) % beatOut
+            if (e > beatOut / 2) e -= beatOut
+            if (e < -beatOut / 2) e += beatOut
+            val en = e / beatOut                                     // > 0: the new song's beat is late
+            synchronized(lock) {
+                to.integ = (to.integ + 0.004 * en).coerceIn(-0.004, 0.004)
+                to.corr = (0.12 * en + to.integ).coerceIn(-0.008, 0.008)
+            }
+        }
+    }
+
+    /** Output clock at which the deck's most recent beat (by its onsets over the last 4 s) is heard. */
+    private fun heardBeat(d: Deck): Double? {
+        val cap = d.cap
+        val (k0, env) = envelope(d, cap - SR * 4, cap) ?: return null
+        val (_, ph) = comb(env, d.beatFrames / BLOCK)
+        var beat = (k0 + ph) * BLOCK
+        while (beat + d.beatFrames < cap) beat += d.beatFrames
+        val rate = d.rate.at(outClock) * (1 + d.corr)
+        return outClock + (beat - d.pos) / rate
+    }
+
+    // ---------------- transitions ----------------
+
+    /** Schedule one transition from the matched downbeat (or a moment from now without a match). */
+    private fun mix(from: Deck, to: Deck, style: String, barsWanted: Int, fx: String) {
+        val now = outClock
+        var start = if (t0 > now + SR / 20) t0 else now + SR / 5
+        val bar = barOut
+        if (t0 <= now) { while (start < now + SR / 20) start += bar.toLong() }
+        val beat = bar / 4
+        listOf(from, to).forEach { d -> d.x.settle(now); d.bass.settle(now); d.fxWet.settle(now); d.reverbSend.settle(now); d.echoSend.settle(now) }
+        to.x.set(0.0); to.bass.set(1.0)
+        from.fx = when (fx) { "flanger" -> 1; "phaser" -> 2; else -> 0 }
+        mixFrom = from; mixTo = to
+        lockFrom = Long.MAX_VALUE; lockUntil = 0
+        var bars = barsWanted
+        fun at(b: Double) = start + (b * bar).toLong()
+        when (style) {
+            "blend", "quick" -> {
+                if (style == "quick") bars = 4
+                val n = bars.toDouble()
+                // new song: rises from low over the first half, bass held back
+                to.x.ramp(start, (n / 2 * bar).toLong(), 0.0, 1.0)
+                to.bass.set(0.0)
+                // bass swap on the halfway bar, over one beat
+                to.bass.ramp(at(n / 2), beat.toLong(), 0.0, 1.0)
+                from.bass.ramp(at(n / 2), beat.toLong(), 1.0, 0.0)
+                // old song: effect builds through the second half, highs leave over the last quarter, gone on the bar
+                if (from.fx != 0) from.fxWet.ramp(at(n / 2), (n / 2 * bar).toLong(), 0.0, 0.85)
+                from.reverbSend.ramp(at(n * 0.75), (n / 4 * bar).toLong(), 0.0, 0.7)
+                from.x.ramp(at(n * 0.75), (n / 4 * bar).toLong(), 1.0, 0.0)
+                lockFrom = start - SR; lockUntil = at(n)
+                mixEnd = at(n) + SR * 3
+            }
+            "cut" -> {
+                to.x.ramp(start, SR / 100L, 0.0, 1.0)
+                from.reverbSend.ramp(start - beat.toLong(), beat.toLong(), 0.0, 0.8)
+                from.x.ramp(start, (beat / 2).toLong(), 1.0, 0.0)
+                mixEnd = start + SR * 3
+            }
+            "echo" -> {
+                echoLen = min(echo[0].size - 1, (beat * 0.75).toInt())
+                from.echoSend.ramp(start, SR / 100L, 0.0, 1.0)
+                from.echoSend.ramp(start + (beat / 2).toLong(), SR / 100L, 1.0, 0.0)
+                from.x.ramp(start + (beat / 2).toLong(), SR / 50L, 1.0, 0.0)
+                to.x.ramp(start, SR / 100L, 0.0, 1.0)
+                mixEnd = start + (2 * bar).toLong()
+            }
+            "rewind" -> {
+                val len = min(bar, SR * 1.8).toLong()
+                from.rewindStart = start; from.rewindLen = len
+                from.x.ramp(start + len - SR / 10, SR / 10L, 1.0, 0.0)
+                val drop = start + (ceil(len / bar) * bar).toLong()
+                to.x.ramp(drop, SR / 100L, 0.0, 1.0)
+                mixEnd = drop + SR
+            }
+        }
+        out("mixing $style $bars $fx")
     }
 
     // ---------------- output ----------------
 
     private fun sampleAt(d: Deck, pos: Double, ch: Int): Float {
-        val i = floor(pos); val fr = (pos - i).toFloat()
-        val k0 = ((i % RING) * 2 + ch).toInt()
-        val k1 = (((i + 1) % RING) * 2 + ch).toInt()
+        val i = Math.floor(pos).toLong(); val fr = (pos - i).toFloat()
+        val k0 = (((i % RING + RING) % RING) * 2 + ch).toInt()
+        val k1 = ((((i + 1) % RING + RING) % RING) * 2 + ch).toInt()
         return d.ring[k0] * (1 - fr) + d.ring[k1] * fr
     }
 
-    private fun floor(v: Double): Long = Math.floor(v).toLong()
+    /** Flanger (swept 1-5 ms delay with feedback) or phaser (four swept all-pass stages) on one deck. */
+    private fun effect(d: Deck, ch: Int, v: Float, wet: Float, clock: Long): Float {
+        if (d.fx == 0 || wet <= 0f) return v
+        val lfo = (0.5 + 0.5 * sin(2 * PI * clock / (SR * 4.0))).toFloat()      // one sweep per 4 s
+        return if (d.fx == 1) {
+            val buf = d.flange[ch]
+            val delay = (SR * (0.001 + 0.004 * lfo))
+            val rp = d.flangeIdx - delay
+            val i = Math.floor(rp).toInt(); val fr = (rp - i).toFloat()
+            val a = buf[(i and 4095)]; val b = buf[((i + 1) and 4095)]
+            val dl = a * (1 - fr) + b * fr
+            buf[d.flangeIdx and 4095] = v + dl * 0.55f
+            v * (1 - wet * 0.5f) + dl * wet * 0.7f
+        } else {
+            val f = 300.0 * (2000.0 / 300.0).pow(lfo.toDouble())
+            val t = Math.tan(PI * f / SR); val c = ((t - 1) / (t + 1)).toFloat()
+            var x = v + d.phFb[ch] * 0.4f
+            for (s in 0 until 4) {
+                val y = c * x + d.apX[ch][s] - c * d.ap[ch][s]
+                d.apX[ch][s] = x; d.ap[ch][s] = y; x = y
+            }
+            d.phFb[ch] = x
+            v * (1 - wet * 0.5f) + x * wet * 0.6f
+        }
+    }
+
+    private fun reverb(ch: Int, input: Float): Float {
+        var outV = 0f
+        for (k in 0 until 4) {
+            val buf = combs[ch][k]; val i = combIdx[ch][k]
+            val y = buf[i]
+            combStore[ch][k] = y * 0.7f + combStore[ch][k] * 0.3f            // damping
+            buf[i] = input + combStore[ch][k] * 0.84f
+            combIdx[ch][k] = (i + 1) % buf.size
+            outV += y
+        }
+        for (k in 0 until 2) {
+            val buf = aps[ch][k]; val i = apIdx[ch][k]
+            val bo = buf[i]
+            buf[i] = outV + bo * 0.5f
+            outV = bo - outV
+            apIdx[ch][k] = (i + 1) % buf.size
+        }
+        return outV * 0.25f
+    }
 
     private fun play(track: AudioTrack) {
         val outBuf = ShortArray(BLOCK * 2)
         val mix = FloatArray(BLOCK * 2)
+        val rev = FloatArray(BLOCK * 2)
+        val ech = FloatArray(BLOCK * 2)
         while (running) {
-            mix.fill(0f)
+            mix.fill(0f); rev.fill(0f); ech.fill(0f)
             synchronized(lock) {
                 for (d in decks) {
-                    // A deck at normal speed stays 80 ms behind its capture; if it falls far behind or runs into
-                    // the capture (a deck that isn't playing), it is put back there
-                    if (d.pos < 0 || (!d.held && d.cap - d.pos > SR * 4 / 10) || d.pos > d.cap - BLOCK * 2) {
+                    // A deck stays 80 ms behind its capture; if it falls far behind (unless matched) or runs into the
+                    // capture (a deck that isn't playing), it is put back there
+                    if (d.pos < 0 || (!d.held && d.cap - d.pos > SR * 4 / 10) || d.pos > d.cap - BLOCK * 3) {
                         d.pos = (d.cap - LAG).toDouble()
                     }
                     var sum = 0.0
-                    val haveSound = d.cap - d.pos > BLOCK * 2 && d.pos >= 0
+                    val haveSound = d.cap - d.pos > BLOCK * 3 && d.pos >= 0
                     for (i in 0 until BLOCK) {
                         val clock = outClock + i
-                        if (d.xStep != 0.0) {
-                            d.x += d.xStep
-                            if ((d.xStep > 0 && d.x >= d.xTarget) || (d.xStep < 0 && d.x <= d.xTarget)) {
-                                d.x = d.xTarget; d.xStep = 0.0
-                                if (d === fadeTo) {
-                                    fadeTo = null
-                                    // back to its own tempo over 8 s, now that the other song is gone
-                                    if (d.rate != 1.0) { d.rateTarget = 1.0; d.rateStep = (1.0 - d.rate) / (SR * 8.0) }
-                                    out("faded ${d.name}")
-                                }
-                            }
+                        val g = sin(d.x.at(clock) * PI / 2).toFloat()
+                        var rate = d.rate.at(clock) * (1 + d.corr)
+                        var rg = 1f
+                        if (clock >= d.rewindStart) {
+                            val t = (clock - d.rewindStart).toDouble() / d.rewindLen
+                            if (t < 1) { rate = -2.6 * (1 - t).pow(1.3); rg = (1 - 0.4 * t).toFloat() } else d.rewindStart = Long.MAX_VALUE
                         }
-                        if (d === fromDeck && clock >= fromFadeStart) {
-                            val t = (clock - fromFadeStart).toDouble() / fromFadeFrames
-                            d.x = max(0.0, 1.0 - t)
-                            if (t >= 1.0) fromDeck = null
-                        }
-                        if (d.bassStep != 0.0 && clock >= d.bassAt) {
-                            d.bass += d.bassStep
-                            if ((d.bassStep > 0 && d.bass >= d.bassTarget) || (d.bassStep < 0 && d.bass <= d.bassTarget)) { d.bass = d.bassTarget; d.bassStep = 0.0 }
-                        }
-                        if (d.rateStep != 0.0) {
-                            d.rate += d.rateStep
-                            if ((d.rateStep > 0 && d.rate >= d.rateTarget) || (d.rateStep < 0 && d.rate <= d.rateTarget)) { d.rate = d.rateTarget; d.rateStep = 0.0 }
-                        }
-                        val g = sin(d.x * PI / 2).toFloat()
-                        if (haveSound) {
+                        if (haveSound && g > 0f) {
+                            val bassG = d.bass.at(clock).toFloat()
+                            val wet = d.fxWet.at(clock).toFloat()
+                            val rs = d.reverbSend.at(clock).toFloat()
+                            val es = d.echoSend.at(clock).toFloat()
                             for (ch in 0..1) {
                                 val v = sampleAt(d, d.pos, ch)
                                 d.lp[ch] += lpAlpha * (v - d.lp[ch])
-                                val o = (d.lp[ch] * d.bass.toFloat() + (v - d.lp[ch])) * g
+                                var o = d.lp[ch] * bassG + (v - d.lp[ch])
+                                o = effect(d, ch, o, wet, clock) * g * rg
                                 mix[2 * i + ch] += o
+                                rev[2 * i + ch] += o * rs
+                                ech[2 * i + ch] += o * es
                                 sum += (o * o).toDouble()
                             }
-                            d.pos += d.rate
                         }
+                        d.flangeIdx++
+                        if (haveSound) d.pos += rate
                     }
                     d.level = d.level * 0.7 + 0.3 * min(1.0, sqrt(sum / (BLOCK * 2)) / 12000)
                 }
+                // shared echo and reverb, then a soft limiter (two songs at once can go over full scale)
+                for (i in 0 until BLOCK) {
+                    for (ch in 0..1) {
+                        val e = echo[ch]; val k = (echoIdx + echo[0].size - echoLen) % echo[0].size
+                        val wetE = e[k]
+                        e[echoIdx] = ech[2 * i + ch] + wetE * 0.55f
+                        mix[2 * i + ch] += wetE + reverb(ch, rev[2 * i + ch] * 0.5f)
+                    }
+                    echoIdx = (echoIdx + 1) % echo[0].size
+                    val peak = max(abs(mix[2 * i]), abs(mix[2 * i + 1]))
+                    val want = if (peak * limiterGain > 30000f) 30000f / peak else 1f
+                    limiterGain = if (want < limiterGain) want else limiterGain + (1f - limiterGain) * 0.0002f
+                    mix[2 * i] *= limiterGain; mix[2 * i + 1] *= limiterGain
+                }
                 outClock += BLOCK
+                // mix finished: the new song eases back to its own speed, the old deck is reset for its next turn
+                if (outClock >= mixEnd) {
+                    val to = mixTo; val from = mixFrom
+                    mixEnd = Long.MAX_VALUE; lockUntil = 0
+                    if (to != null) {
+                        val r = to.rate.at(outClock) * (1 + to.corr)
+                        to.corr = 0.0; to.integ = 0.0
+                        to.rate.set(r)
+                        if (abs(r - 1) > 0.0005) to.rate.ramp(outClock, SR * 8L, r, 1.0)
+                        out("faded ${to.name}")
+                    }
+                    from?.let { it.x.set(0.0); it.fxWet.set(0.0); it.reverbSend.set(0.0); it.echoSend.set(0.0); it.bass.set(1.0); it.fx = 0; it.held = false }
+                    mixFrom = null; mixTo = null; t0 = -1
+                }
             }
             for (i in outBuf.indices) outBuf[i] = mix[i].coerceIn(-32768f, 32767f).toInt().toShort()
             track.write(outBuf, 0, outBuf.size)
