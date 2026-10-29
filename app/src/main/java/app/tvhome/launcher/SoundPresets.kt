@@ -42,7 +42,7 @@ internal object SoundPresets {
 
     // ---------- Night mode, volume levelling and bass boost (same global output mix, so also on ARC) ----------
     // Night mode squeezes loud bangs down and lifts quiet dialogue; levelling is a gentler version that evens out
-    // adverts and channels. Both are the DynamicsProcessing limiter used as a full-band compressor with make-up gain.
+    // adverts and channels. Both are a two-band compressor in DynamicsProcessing (bass and the rest separately).
     private const val PREF_NIGHT = "sound_night"
     private const val PREF_LEVEL = "sound_level"
     private const val PREF_BASS = "sound_bass"
@@ -71,7 +71,7 @@ internal object SoundPresets {
         applyBass(ctx)
     }
 
-    // One DynamicsProcessing serves Night mode / levelling (its limiter) and the DJ's fades (input gain and a bass
+    // One DynamicsProcessing serves Night mode / levelling (its compressor bands) and the DJ's fades (input gain and a bass
     // band in its pre-EQ): Android hands every DynamicsProcessing on the same session the one shared effect, so
     // two separate ones would fight over it.
     private var djActive = false
@@ -82,7 +82,7 @@ internal object SoundPresets {
         dyn?.let { return it }
         val cfg = android.media.audiofx.DynamicsProcessing.Config.Builder(
             android.media.audiofx.DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2,
-            true, 2, false, 0, false, 0, true
+            true, 2, true, 2, false, 0, true
         ).build()
         val d = android.media.audiofx.DynamicsProcessing(Int.MAX_VALUE, 0, cfg)
         d.setPreEqAllChannelsTo(android.media.audiofx.DynamicsProcessing.Eq(true, true, 2).apply {
@@ -101,13 +101,20 @@ internal object SoundPresets {
             dyn?.release()
             dyn = null
         } else {
-            // attack ms, release ms, ratio, threshold dB, make-up gain dB
-            val l = when {
-                nightOn -> android.media.audiofx.DynamicsProcessing.Limiter(true, true, 0, 5f, 250f, 6f, -30f, 10f)
-                levelOn -> android.media.audiofx.DynamicsProcessing.Limiter(true, true, 0, 20f, 600f, 3f, -22f, 6f)
-                else -> android.media.audiofx.DynamicsProcessing.Limiter(true, false, 0, 1f, 60f, 10f, -2f, 0f)
+            // Two bands split at 150 Hz, so a kick drum or bass line never turns the rest of the song down (a single
+            // full-band compressor made the music "pump" on every bass note). Slow releases so it doesn't breathe.
+            // MbcBand: on, cutoff Hz, attack ms, release ms, ratio, threshold dB, knee dB, gate dB, expander, pre, post
+            fun band(cut: Float, att: Float, rel: Float, ratio: Float, thr: Float, post: Float) =
+                android.media.audiofx.DynamicsProcessing.MbcBand(true, cut, att, rel, ratio, thr, 8f, -90f, 1f, 0f, post)
+            val (low, high) = when {
+                nightOn -> band(150f, 40f, 900f, 2f, -24f, 2f) to band(20000f, 15f, 900f, 3f, -30f, 7f)
+                levelOn -> band(150f, 60f, 1800f, 1.5f, -20f, 1f) to band(20000f, 40f, 1800f, 2f, -24f, 4f)
+                else -> band(150f, 1f, 50f, 1f, 0f, 0f) to band(20000f, 1f, 50f, 1f, 0f, 0f)
             }
-            dynamics().setLimiterAllChannelsTo(l)
+            val d = dynamics()
+            d.setMbcAllChannelsTo(android.media.audiofx.DynamicsProcessing.Mbc(true, true, 2).apply { setBand(0, low); setBand(1, high) })
+            // safety limiter: only catches peaks above -1 dB, no make-up gain
+            d.setLimiterAllChannelsTo(android.media.audiofx.DynamicsProcessing.Limiter(true, nightOn || levelOn, 0, 1f, 80f, 10f, -1f, 0f))
         }
         true
     } catch (e: Exception) {
