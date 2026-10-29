@@ -37,7 +37,7 @@ class DjSearchActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-        recent = loadRecent()
+        recent = DjRecent.load(this)
         local = DjSet.tracksFrom(this, Playlists.ids(this)).distinctBy { it.uri }.sortedBy { it.title.lowercase() }
         val title = TextView(this).apply {
             text = "AI DJ · start from a song"; setTextColor(Color.parseColor("#9CA3AF"))
@@ -109,29 +109,13 @@ class DjSearchActivity : Activity() {
         }.start()
     }
 
-    private fun recentPrefs() = getSharedPreferences("dj_recent", MODE_PRIVATE)
-
-    private fun loadRecent(): List<DjSet.Track> = try {
-        val arr = org.json.JSONArray(recentPrefs().getString("songs", "[]"))
-        (0 until arr.length()).map { arr.getJSONObject(it) }.map { DjSet.Track(it.getString("u"), it.getString("t"), it.optString("a")) }
-    } catch (_: Exception) {
-        emptyList()
-    }
-
-    private fun saveRecent(t: DjSet.Track) {
-        val list = (listOf(t) + loadRecent().filter { it.uri != t.uri }).take(20)
-        val arr = org.json.JSONArray()
-        list.forEach { arr.put(org.json.JSONObject().put("u", it.uri).put("t", it.title).put("a", it.artist)) }
-        recentPrefs().edit().putString("songs", arr.toString()).apply()
-    }
-
     private fun choose(t: DjSet.Track?) {
         t ?: return
         if (DjSet.running) {
             Toast.makeText(this, "Stop the DJ set first (Menu > AI DJ)", Toast.LENGTH_SHORT).show()
             return
         }
-        saveRecent(t)
+        DjRecent.add(this, t)
         DjSet.startFrom(this, t)
         Toast.makeText(this, "AI DJ: starting from ${t.title}", Toast.LENGTH_SHORT).show()
         finish()

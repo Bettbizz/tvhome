@@ -14,11 +14,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * Sound remote for your phone: open http://<TV's address>:8765 on the home Wi-Fi (or add it to the phone's home
- * screen). Volume -/+ and mute press the TV's own volume keys (so the home theatre follows, as with the remote);
- * the rest are the launcher's sound settings: output (TV speakers / home theatre), presets, the Custom equalizer,
- * night mode, volume levelling and bass boost. Started with the accessibility helper; only reachable on the home
- * network.
+ * Sound and AI DJ remote for your phone: open http://<TV's address>:8765 on the home Wi-Fi (or add it to the
+ * phone's home screen). Volume -/+ and mute press the TV's own volume keys (so the home theatre follows, as with the
+ * remote); then the launcher's sound settings (output, presets, Custom equalizer, night mode, levelling, bass boost)
+ * and everything in Menu > AI DJ: what's playing, mix now / different next song / stop, start a set from a
+ * playlist or from one song (recent songs, your playlists and a Spotify search), and genres. Started with the
+ * accessibility helper; only reachable on the home network.
  */
 internal object PhoneRemote {
     private const val TAG = "TvRemote"
@@ -57,6 +58,9 @@ internal object PhoneRemote {
         val (type, body) = when (path) {
             "/api/state" -> "application/json" to state(app).toString()
             "/api/do" -> { act(app, q); "application/json" to """{"ok":true}""" }
+            "/api/dj" -> "application/json" to djState(app).toString()
+            "/api/dj/do" -> { djAct(app, q); "application/json" to """{"ok":true}""" }
+            "/api/search" -> "application/json" to search(app, q["q"] ?: "").toString()
             "/manifest.json" -> "application/json" to MANIFEST
             else -> "text/html; charset=utf-8" to PAGE
         }
@@ -105,12 +109,79 @@ internal object PhoneRemote {
             .put("dj", if (DjSet.running) DjSet.status else "")
     }
 
-    private const val MANIFEST = """{"name":"Bizzfy TV sound","short_name":"TV sound","start_url":"/","display":"standalone","background_color":"#0D1015","theme_color":"#0D1015"}"""
+    // ---------------- AI DJ ----------------
+
+    private fun track(t: DjSet.Track) = JSONObject().put("u", t.uri).put("t", t.title).put("a", t.artist)
+
+    private fun djState(app: Context): JSONObject {
+        val chosen = DjMusic.chosenGenres(app)
+        return JSONObject()
+            .put("running", DjSet.running).put("status", DjSet.status)
+            .put("now", DjSet.current?.let { track(it) }).put("next", DjSet.next?.let { track(it) })
+            .put("playlists", JSONArray(Playlists.ids(app).map { id ->
+                val pl = Playlists.cached(app, id)
+                JSONObject().put("id", id).put("name", pl?.name ?: "Playlist").put("count", pl?.songs?.size ?: 0)
+            }))
+            .put("genres", JSONArray(DjMusic.genres.map { (id, name) -> JSONObject().put("id", id).put("name", name).put("on", id in chosen) }))
+            .put("auto", chosen.isEmpty())
+            .put("recent", JSONArray(DjRecent.load(app).map { track(it) }))
+    }
+
+    /** Your playlists' songs matching the words, and up to 20 from Spotify. */
+    private fun search(app: Context, query: String): JSONObject {
+        val ql = query.trim().lowercase()
+        val local = if (ql.isEmpty()) emptyList() else DjSet.tracksFrom(app, Playlists.ids(app)).distinctBy { it.uri }
+            .filter { it.title.lowercase().contains(ql) || it.artist.lowercase().contains(ql) }.take(30)
+        val spotify = if (ql.length < 2) emptyList() else SpotifyApi.searchTracks(app, query.trim(), 20)
+            .filter { s -> local.none { it.uri == s.uri } }.map { DjSet.Track(it.uri, it.title, it.artist) }
+        return JSONObject().put("local", JSONArray(local.map { track(it) })).put("spotify", JSONArray(spotify.map { track(it) }))
+            .put("spotifyOk", SpotifyApi.lastSearchOk)
+    }
+
+    /** Song lists of the chosen playlists, loading any not fetched yet (up to 15 s). */
+    private fun loaded(app: Context, ids: List<String>): List<DjSet.Track> {
+        val missing = ids.filter { Playlists.cached(app, it) == null }
+        if (missing.isNotEmpty()) {
+            val done = CountDownLatch(missing.size)
+            missing.forEach { id -> main.post { Playlists.load(app, id) { done.countDown() } } }
+            done.await(15, TimeUnit.SECONDS)
+        }
+        return DjSet.tracksFrom(app, ids)
+    }
+
+    private fun djAct(app: Context, q: Map<String, String>) {
+        when (q["a"]) {
+            "mixnow" -> DjSet.mixNow()
+            "skipnext" -> DjSet.skipNext()
+            "stop" -> onMain { DjSet.stop() }
+            "playlist" -> if (!DjSet.running) {
+                val ids = Playlists.ids(app)
+                val which = if (q["id"] == "all") ids else ids.filter { it == q["id"] }
+                val tracks = loaded(app, which)
+                val name = if (q["id"] == "all") "all playlists" else Playlists.cached(app, which.firstOrNull() ?: "")?.name ?: "your playlist"
+                if (tracks.size >= 2) onMain { DjSet.start(app, name, tracks, app.packageName) }
+            }
+            "song" -> if (!DjSet.running) {
+                val t = DjSet.Track(q["u"] ?: return, q["t"] ?: "", q["ar"] ?: "")
+                DjRecent.add(app, t)
+                onMain { DjSet.startFrom(app, t) }
+            }
+            "genre" -> {
+                val id = q["id"]?.toLongOrNull() ?: return
+                val set = DjMusic.chosenGenres(app).toMutableSet()
+                if (q["on"] == "1") set.add(id) else set.remove(id)
+                DjMusic.setGenres(app, set)
+            }
+            "genreauto" -> DjMusic.setGenres(app, emptySet())
+        }
+    }
+
+    private const val MANIFEST = """{"name":"Bizzfy TV remote","short_name":"TV remote","start_url":"/","display":"standalone","background_color":"#0D1015","theme_color":"#0D1015"}"""
 
     private val PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#0D1015"><meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="manifest" href="/manifest.json"><title>TV sound</title>
+<link rel="manifest" href="/manifest.json"><title>TV remote</title>
 <style>
 :root{--bg:#0D1015;--card:#161A21;--line:#232833;--text:#D1D5DB;--dim:#7B8494;--acc:#3E8E7E}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -127,8 +198,14 @@ button:active{transform:scale(.97)}
 .band span{width:64px;color:var(--dim);font-size:14px}.band b{width:56px;text-align:center}
 .band button{flex:0 0 52px;padding:10px 0;font-size:20px}
 #dj{color:var(--dim);font-size:13px;margin:-6px 0 12px}
+.song{display:block;width:100%;text-align:left;margin:6px 0;padding:12px}
+.song small{display:block;color:var(--dim);font-size:13px;margin-top:2px}
+input{width:100%;background:#1E242D;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:16px}
+.np{font-size:15px;margin:4px 0}.np b{display:block;font-size:17px;color:#fff}
+.sub{font-size:12px;letter-spacing:.12em;color:var(--dim);margin:14px 0 4px;text-transform:uppercase}
 </style></head><body>
-<h1>BIZZFY TV · SOUND</h1><div id="dj"></div>
+<h1>BIZZFY TV · REMOTE</h1><div id="dj"></div>
+<div class="card"><div class="lbl">AI DJ</div><div id="djbox"></div></div>
 <div class="card vol"><div class="lbl">Volume</div><div class="row">
 <button onclick="go('voldown',{i:1})">−</button><button onclick="go('mute')" style="font-size:16px">Mute</button><button onclick="go('volup',{i:1})">+</button></div>
 <div class="row" style="margin-top:10px"><button onclick="go('voldown',{i:5})" style="font-size:16px">−5</button><button onclick="go('volup',{i:5})" style="font-size:16px">+5</button></div></div>
@@ -144,7 +221,7 @@ async function go(a,o){await fetch('/api/do?a='+a+'&'+q(o));setTimeout(load,350)
 function b(label,on,fn){const x=document.createElement('button');x.textContent=label;if(on)x.className='on';x.onclick=fn;return x}
 function fill(id,items){const e=document.getElementById(id);e.innerHTML='';items.forEach(i=>e.appendChild(i))}
 async function load(){try{S=await (await fetch('/api/state')).json()}catch(e){return}
-document.getElementById('dj').textContent=S.dj?('AI DJ · '+S.dj):'';
+
 fill('out',[b('TV speakers',S.output=='tv',()=>go('output',{to:'tv'})),b('Home theatre',S.output=='arc',()=>go('output',{to:'arc'}))]);
 fill('presets',S.presets.map((n,i)=>b(n,i==S.preset,()=>go('preset',{i}))));
 const eq=document.getElementById('eq');eq.innerHTML='';
@@ -153,6 +230,48 @@ r.innerHTML='<span>'+n+'</span>';const m=b('−',0,()=>go('eq',{i,v:Math.max(-12
 const p=b('+',0,()=>go('eq',{i,v:Math.min(12,v+1)}));r.append(m,val,p);eq.appendChild(r)});
 fill('dyn',[b('Night mode',S.night,()=>go('night',{on:S.night?0:1})),b('Levelling',S.level,()=>go('level',{on:S.level?0:1}))]);
 fill('bass',S.bassNames.map((n,i)=>b(n,i==S.bass,()=>go('bass',{i}))))}
-load();setInterval(load,4000);
+
+let D=null,sq='',st=null,R=null;
+async function dj(a,o){await fetch('/api/dj/do?a='+a+'&'+q(o));setTimeout(loadDj,800)}
+function song(t,label){const x=document.createElement('button');x.className='song';
+const n=document.createElement('div');n.textContent=(label||'')+t.t;const s=document.createElement('small');s.textContent=t.a;x.append(n,s);
+x.onclick=()=>{if(confirm('Start the AI DJ from "'+t.t+'"?'))dj('song',{u:t.u,t:t.t,ar:t.a})};return x}
+function sub(t){const d=document.createElement('div');d.className='sub';d.textContent=t;return d}
+async function loadDj(){try{D=await (await fetch('/api/dj')).json()}catch(e){return}
+const box=document.getElementById('djbox');const keep=document.getElementById('sq');const had=keep&&document.activeElement===keep;
+box.innerHTML='';
+if(D.running){
+ const np=document.createElement('div');np.className='np';
+ const a=document.createElement('b');a.textContent=D.now?D.now.t:'Starting…';const a2=document.createElement('div');a2.textContent=D.now?D.now.a:'';
+ const n=document.createElement('div');n.style.color='var(--dim)';n.style.marginTop='8px';n.textContent='Next: '+(D.next?D.next.t+' — '+D.next.a:'choosing…');
+ np.append(a,a2,n);box.appendChild(np);
+ const r=document.createElement('div');r.className='row';r.style.marginTop='12px';
+ r.append(b('Mix now',0,()=>dj('mixnow')),b('Different next',0,()=>dj('skipnext')),b('Stop DJ',0,()=>{if(confirm('Stop the AI DJ?'))dj('stop')}));box.appendChild(r);
+}else{
+ box.appendChild(sub('Start from a playlist'));
+ const r=document.createElement('div');r.className='row';
+ if(D.playlists.length>1)r.appendChild(b('All playlists',0,()=>dj('playlist',{id:'all'})));
+ D.playlists.forEach(p=>r.appendChild(b(p.name+(p.count?' ('+p.count+')':''),0,()=>dj('playlist',{id:p.id}))));box.appendChild(r);
+ box.appendChild(sub('Start from a song'));
+ const i=document.createElement('input');i.id='sq';i.placeholder='Search your playlists and Spotify';i.value=sq;
+ i.oninput=()=>{sq=i.value;R=null;renderRes();clearTimeout(st);st=setTimeout(search,600)};box.appendChild(i);
+ const res=document.createElement('div');res.id='res';box.appendChild(res);
+ if(had){i.focus();i.setSelectionRange(sq.length,sq.length)}
+ renderRes();
+}
+box.appendChild(sub('Genres'));
+const g=document.createElement('div');g.className='row';
+g.appendChild(b('Auto',D.auto,()=>dj('genreauto')));
+D.genres.forEach(x=>g.appendChild(b(x.name,x.on,()=>dj('genre',{id:x.id,on:x.on?0:1}))));box.appendChild(g)}
+async function search(){if(!sq.trim()){R=null;renderRes();return}const t=sq;const j=await (await fetch('/api/search?q='+encodeURIComponent(t))).json();if(t===sq){R=j;renderRes()}}
+function renderRes(){const res=document.getElementById('res');if(!res)return;res.innerHTML='';
+if(!sq.trim()){if(D&&D.recent.length){res.appendChild(sub('Recent'));D.recent.forEach(t=>res.appendChild(song(t,'◷ ')))}return}
+const rec=D.recent.filter(t=>(t.t+' '+t.a).toLowerCase().includes(sq.toLowerCase()));
+if(rec.length){res.appendChild(sub('Recent'));rec.forEach(t=>res.appendChild(song(t,'◷ ')))}
+if(!R){res.appendChild(sub('Searching…'));return}
+if(R.local.length){res.appendChild(sub('Your playlists'));R.local.forEach(t=>res.appendChild(song(t)))}
+res.appendChild(sub(R.spotifyOk?'Spotify':'Spotify search failed'));R.spotify.forEach(t=>res.appendChild(song(t,'♪ ')))}
+load();loadDj();setInterval(load,4000);
+setInterval(()=>{const i=document.getElementById('sq');if(!(i&&document.activeElement===i)&&!sq)loadDj()},5000);
 </script></body></html>"""
 }
