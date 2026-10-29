@@ -15,7 +15,7 @@ import kotlin.math.sin
 
 /**
  * Screensaver face "DJ decks" (option 4): the analog clock face doubled, one dial per AI DJ deck, in the clock's own
- * dim greys on black. On each dial the thick hand is how far through its song the deck is (a full turn is the whole
+ * dim greys on black, with the date and the time (as on the digital clock face) above them. On each dial the thick hand is how far through its song the deck is (a full turn is the whole
  * song) and the thin coloured hand sweeps once per bar at the song's tempo. Under it: song, artist, BPM and time
  * left. A deck fading out dims and the one fading in brightens; a thin crossfader sits between them. With no DJ set
  * running, the left dial shows what's playing and the right one waits.
@@ -43,6 +43,8 @@ class DjScreenView(ctx: Context) : View(ctx) {
     private val artistP = text("#6B7280", 19f)
     private val infoP = text("#5B6472", 16f, track = 0.12f)
     private val nextP = text("#4B5563", 16f, track = 0.15f)
+    // the digital clock face's time: bold, dim grey
+    private val timeP = text("#4B5563", 64f, bold = true)
     private val fader = paint("#262B33") { strokeWidth = dp(3f) }
 
     private val frame = object : Runnable {
@@ -71,10 +73,11 @@ class DjScreenView(ctx: Context) : View(ctx) {
 
         // date on top, like the clock faces
         val date = android.text.format.DateFormat.getLongDateFormat(context).format(java.util.Date()).uppercase()
-        cv.drawText(if (dj) "$date  ·  AI DJ" else date, w / 2, h * 0.12f, kicker)
+        cv.drawText(if (dj) "$date  ·  AI DJ" else date, w / 2, h * 0.08f, kicker)
+        cv.drawText(android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date()), w / 2, h * 0.08f + timeP.textSize * 1.05f, timeP)
 
-        val r = min(w * 0.17f, h * 0.27f)
-        val cy = h * 0.42f
+        val r = min(w * 0.16f, h * 0.24f)
+        val cy = h * 0.49f
         val centers = listOf(w * 0.29f, w * 0.71f)
         for (i in 0..1) drawDeck(cv, shows[i], i, centers[i], cy, r, w * 0.36f)
 
@@ -88,7 +91,7 @@ class DjScreenView(ctx: Context) : View(ctx) {
             dj -> ""
             else -> "AI DJ IS OFF  ·  MENU › AI DJ"
         }
-        if (foot.isNotEmpty()) cv.drawText(TextUtils.ellipsize(foot, nextP, w * 0.6f, TextUtils.TruncateAt.END).toString(), w / 2, h * 0.93f, nextP)
+        if (foot.isNotEmpty()) cv.drawText(TextUtils.ellipsize(foot, nextP, w * 0.6f, TextUtils.TruncateAt.END).toString(), w / 2, h * 0.95f, nextP)
     }
 
     private fun drawDeck(cv: Canvas, s: Show, i: Int, cx: Float, cy: Float, r: Float, textW: Float) {
