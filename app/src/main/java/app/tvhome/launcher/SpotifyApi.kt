@@ -158,16 +158,27 @@ internal object SpotifyApi {
 
     /** Songs on an album, with popularity when Spotify gives it (looked up in batches of 50). */
     fun albumTracks(ctx: Context, album: Album): List<Song> {
-        val (code, text) = call(ctx, "main", "GET", "/albums/${album.id}/tracks?limit=50")
-        if (code != 200) return emptyList()
-        val arr = JSONObject(text).getJSONArray("items")
+        // pages of 10 (the development-mode limit), up to 40 songs
         val albumObj = JSONObject().put("name", album.name).put("id", album.id)
-        val list = (0 until arr.length()).map { song(arr.getJSONObject(it), albumObj) }
-        val ids = list.joinToString(",") { it.uri.substringAfterLast(":") }
-        val (c2, t2) = call(ctx, "main", "GET", "/tracks?ids=$ids")
-        if (c2 != 200) return list
-        val full = JSONObject(t2).getJSONArray("tracks")
-        val pop = (0 until full.length()).mapNotNull { full.optJSONObject(it) }.associate { it.optString("uri") to it.optInt("popularity", -1) }
+        val list = ArrayList<Song>()
+        var offset = 0
+        while (offset < 40) {
+            val (code, text) = call(ctx, "main", "GET", "/albums/${album.id}/tracks?limit=10&offset=$offset")
+            if (code != 200) { Log.w(TAG, "album tracks: $code ${text.take(200)}"); break }
+            val arr = JSONObject(text).getJSONArray("items")
+            (0 until arr.length()).forEach { list.add(song(arr.getJSONObject(it), albumObj)) }
+            if (arr.length() < 10) break
+            offset += 10
+        }
+        if (list.isEmpty()) return list
+        // popularity, 10 ids per request; if Spotify refuses, the album order is kept
+        val pop = HashMap<String, Int>()
+        for (chunk in list.chunked(10)) {
+            val (c2, t2) = call(ctx, "main", "GET", "/tracks?ids=${chunk.joinToString(",") { it.uri.substringAfterLast(":") }}")
+            if (c2 != 200) { Log.w(TAG, "popularity: $c2 ${t2.take(200)}"); break }
+            val full = JSONObject(t2).getJSONArray("tracks")
+            (0 until full.length()).mapNotNull { full.optJSONObject(it) }.forEach { pop[it.optString("uri")] = it.optInt("popularity", -1) }
+        }
         return list.map { Song(it.uri, it.title, it.artist, it.album, it.albumId, pop[it.uri] ?: -1) }
     }
 
