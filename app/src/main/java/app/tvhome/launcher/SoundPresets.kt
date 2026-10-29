@@ -71,30 +71,71 @@ internal object SoundPresets {
         applyBass(ctx)
     }
 
+    // One DynamicsProcessing serves Night mode / levelling (its limiter) and the DJ's fades (input gain and a bass
+    // band in its pre-EQ): Android hands every DynamicsProcessing on the same session the one shared effect, so
+    // two separate ones would fight over it.
+    private var djActive = false
+    private var nightOn = false
+    private var levelOn = false
+
+    private fun dynamics(): android.media.audiofx.DynamicsProcessing {
+        dyn?.let { return it }
+        val cfg = android.media.audiofx.DynamicsProcessing.Config.Builder(
+            android.media.audiofx.DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2,
+            true, 2, false, 0, false, 0, true
+        ).build()
+        val d = android.media.audiofx.DynamicsProcessing(Int.MAX_VALUE, 0, cfg)
+        d.setPreEqAllChannelsTo(android.media.audiofx.DynamicsProcessing.Eq(true, true, 2).apply {
+            setBand(0, android.media.audiofx.DynamicsProcessing.EqBand(true, 150f, 0f))
+            setBand(1, android.media.audiofx.DynamicsProcessing.EqBand(true, 20000f, 0f))
+        })
+        d.enabled = true
+        dyn = d
+        return d
+    }
+
     private fun applyDynamics(ctx: Context): Boolean = try {
-        val night = nightMode(ctx)
-        if (!night && !levelling(ctx)) {
+        nightOn = nightMode(ctx)
+        levelOn = levelling(ctx)
+        if (!nightOn && !levelOn && !djActive) {
             dyn?.release()
             dyn = null
         } else {
-            val d = dyn ?: android.media.audiofx.DynamicsProcessing(
-                Int.MAX_VALUE, 0,
-                android.media.audiofx.DynamicsProcessing.Config.Builder(
-                    android.media.audiofx.DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2,
-                    false, 0, false, 0, false, 0, true
-                ).build()
-            ).also { dyn = it }
             // attack ms, release ms, ratio, threshold dB, make-up gain dB
-            val l = if (night) android.media.audiofx.DynamicsProcessing.Limiter(true, true, 0, 5f, 250f, 6f, -30f, 10f)
-            else android.media.audiofx.DynamicsProcessing.Limiter(true, true, 0, 20f, 600f, 3f, -22f, 6f)
-            d.setLimiterAllChannelsTo(l)
-            d.enabled = true
+            val l = when {
+                nightOn -> android.media.audiofx.DynamicsProcessing.Limiter(true, true, 0, 5f, 250f, 6f, -30f, 10f)
+                levelOn -> android.media.audiofx.DynamicsProcessing.Limiter(true, true, 0, 20f, 600f, 3f, -22f, 6f)
+                else -> android.media.audiofx.DynamicsProcessing.Limiter(true, false, 0, 1f, 60f, 10f, -2f, 0f)
+            }
+            dynamics().setLimiterAllChannelsTo(l)
         }
         true
     } catch (e: Exception) {
         Log.w("TvHome", "night mode: $e")
         dyn = null
         false
+    }
+
+    /** DJ transitions: take over the shared stage for a mix (begin), ramp it (gain / bass, dB), then hand it back. */
+    fun djBegin(ctx: Context): Boolean {
+        djActive = true
+        return applyDynamics(ctx) && dyn != null
+    }
+
+    fun djLevels(gainDb: Float, bassDb: Float) {
+        try {
+            val d = dyn ?: return
+            d.setInputGainAllChannelsTo(gainDb)
+            d.setPreEqBandAllChannelsTo(0, android.media.audiofx.DynamicsProcessing.EqBand(true, 150f, bassDb))
+        } catch (e: Exception) {
+            Log.w("TvHome", "dj levels: $e")
+        }
+    }
+
+    fun djEnd(ctx: Context) {
+        djLevels(0f, 0f)
+        djActive = false
+        applyDynamics(ctx)
     }
 
     private fun applyBass(ctx: Context) {

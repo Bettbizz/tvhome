@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Sound presets: Equalizer on the global output mix -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- DJ: follows the beat of what's playing through a Visualizer on the output mix -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Netflix / YouTube remote buttons: the firmware swallows them, so their presses are read from its log
          (granted with adb pm grant, not at install) -->
     <uses-permission
