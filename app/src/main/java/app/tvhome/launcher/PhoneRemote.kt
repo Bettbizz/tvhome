@@ -27,7 +27,32 @@ internal object PhoneRemote {
     @Volatile private var server: ServerSocket? = null
     private val main = Handler(Looper.getMainLooper())
 
+    // Volume as the TV last reported it. With the sound on the home theatre (ARC) the level lives there; the TV's
+    // volume service (VnAudioService.broadcastArcVolume) passes each report on as a VOLUME_CHANGED broadcast.
+    @Volatile private var volume = -1
+    @Volatile private var muted = false
+    private var listening = false
+
+    private fun listenForVolume(app: Context) {
+        if (listening) return
+        listening = true
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: android.content.Intent) {
+                val v = i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1)
+                val stream = i.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1)
+                if (i.hasExtra("android.media.EXTRA_STREAM_VOLUME_MUTED")) muted = i.getBooleanExtra("android.media.EXTRA_STREAM_VOLUME_MUTED", false)
+                Log.i(TAG, "volume broadcast ${i.action} stream=$stream value=$v extras=${i.extras?.keySet()}")
+                if (v >= 0 && (stream == 3 || stream == -1)) { volume = v; if (i.action == android.media.AudioManager.VOLUME_CHANGED_ACTION && v > 0) muted = false }
+            }
+        }
+        val f = android.content.IntentFilter().apply {
+            addAction("android.media.VOLUME_CHANGED_ACTION"); addAction("android.media.STREAM_MUTE_CHANGED_ACTION")
+        }
+        app.registerReceiver(r, f)
+    }
+
     fun start(ctx: Context) {
+        listenForVolume(ctx.applicationContext)
         if (server != null) return
         val app = ctx.applicationContext
         Thread {
@@ -108,6 +133,7 @@ internal object PhoneRemote {
             .put("bassNames", JSONArray(SoundPresets.bassNames)).put("bass", SoundPresets.bassLevel(app))
             .put("output", when (arc) { true -> "arc"; false -> "tv"; else -> "" })
             .put("dj", if (DjSet.running) DjSet.status else "")
+            .put("volume", volume).put("muted", muted)
     }
 
     /** The two decks as the DJ screensaver draws them (DjScreenView), for the phone's Decks panel. */
@@ -237,7 +263,8 @@ input{width:100%;background:#1E242D;color:var(--text);border:1px solid var(--lin
 <div class="row" style="margin-bottom:14px"><button id="decksBtn" onclick="toggleDecks()">Show decks</button></div>
 <div class="card" id="decksCard" style="display:none;background:#000;padding:10px 6px"><canvas id="decks" style="width:100%;display:block"></canvas></div>
 <div class="card"><div class="lbl">AI DJ</div><div id="banner"></div><div id="djbox"></div></div>
-<div class="card vol"><div class="lbl">Volume</div><div class="row">
+<div class="card vol"><div class="lbl">Volume</div>
+<div id="vollevel" style="font-size:44px;font-weight:700;text-align:center;margin:-4px 0 10px">—</div><div class="row">
 <button onclick="go('voldown',{i:1})">−</button><button onclick="go('mute')" style="font-size:16px">Mute</button><button onclick="go('volup',{i:1})">+</button></div>
 <div class="row" style="margin-top:10px"><button onclick="go('voldown',{i:5})" style="font-size:16px">−5</button><button onclick="go('volup',{i:5})" style="font-size:16px">+5</button></div></div>
 <div class="card"><div class="lbl">Output</div><div class="row" id="out"></div></div>
@@ -248,10 +275,11 @@ input{width:100%;background:#1E242D;color:var(--text);border:1px solid var(--lin
 <script>
 let S=null;
 function q(o){return Object.entries(o||{}).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&')}
-async function go(a,o){await fetch('/api/do?a='+a+'&'+q(o));setTimeout(load,350)}
+async function go(a,o){await fetch('/api/do?a='+a+'&'+q(o));setTimeout(load,350);setTimeout(load,1200)}
 function b(label,on,fn){const x=document.createElement('button');x.textContent=label;if(on)x.className='on';x.onclick=fn;return x}
 function fill(id,items){const e=document.getElementById(id);e.innerHTML='';items.forEach(i=>e.appendChild(i))}
 async function load(){try{S=await (await fetch('/api/state')).json()}catch(e){return}
+document.getElementById('vollevel').textContent=S.volume>=0?(S.muted?S.volume+' · muted':S.volume):'—';
 
 fill('out',[b('TV speakers',S.output=='tv',()=>go('output',{to:'tv'})),b('Home theatre',S.output=='arc',()=>go('output',{to:'arc'}))]);
 fill('presets',S.presets.map((n,i)=>b(n,i==S.preset,()=>go('preset',{i}))));
