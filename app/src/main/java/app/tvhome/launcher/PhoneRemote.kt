@@ -194,6 +194,11 @@ h1{font-size:13px;letter-spacing:.3em;color:var(--dim);font-weight:500;margin:4p
 button{flex:1;min-width:64px;background:#1E242D;color:var(--text);border:1px solid var(--line);border-radius:12px;padding:14px 10px;font-size:16px}
 button.on{background:var(--acc);border-color:var(--acc);color:#fff}
 button:active{transform:scale(.97)}
+/* every text stays inside its box: long names wrap (even mid-word), nothing scrolls sideways */
+html,body{overflow-x:hidden;max-width:100%}
+button,.card,.np,.np *,#banner,.song div,.song small,.sub,.lbl,#dj{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.3}
+.row>button{flex:1 1 0;min-width:84px}
+.card{overflow:hidden}
 .vol button{font-size:30px;padding:18px 0}
 .band{display:flex;align-items:center;gap:10px;margin:8px 0}
 .band span{width:64px;color:var(--dim);font-size:14px}.band b{width:56px;text-align:center}
