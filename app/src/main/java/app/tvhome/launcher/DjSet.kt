@@ -257,6 +257,9 @@ internal object DjSet {
             SpotifyApi.searchTracks(a, "artist:\"$artist\"", 20).filter { s -> pool.none { it.uri == s.uri } }
                 .forEach { pool.add(Track(it.uri, it.title, it.artist)) }
         }
+        // a playlist set starts with a song in the chosen genres (when any were chosen and one is known)
+        if (seed == null) pool.firstOrNull { DjMusic.info(a, it, fetch = false)?.let { i -> DjMusic.fits(a, it) && i.genreId > 0 } == true }
+            ?.let { pool.remove(it); pool.add(0, it) }
         val first = pool.first()
         lookup(first)
         played.add(first.uri)
@@ -290,7 +293,7 @@ internal object DjSet {
             try {
                 val known = t.riddim
                 val r = known ?: DjRiddim.riddimOf(a, t)
-                if (r != null && known == null && r !in riddimsDone) {
+                if (r != null && known == null && r !in riddimsDone && DjMusic.riddimsAllowed(a)) {
                     t.riddim = r
                     riddimsDone.add(r)
                     val mates = DjRiddim.mates(a, r, setOf(t.title), (3..5).random())

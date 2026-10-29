@@ -237,6 +237,7 @@ internal object TvMenus {
             items.add(OverlayPanel.Item("⇄", "Mix now", "Go into the next song at the next bar") { DjSet.mixNow(); panel.hide() })
             items.add(OverlayPanel.Item("↻", "Different next song", "Pick another one to mix into") { DjSet.skipNext(); ui { self() } })
             items.add(OverlayPanel.Item("■", "Stop DJ", "Spotify carries on as normal") { DjSet.stop(); panel.hide() })
+            items.add(OverlayPanel.Item("♫", "Genres", DjMusic.genresLabel(ctx)) { showDjGenres(ctx, panel, ui, self) })
         } else {
             val ids = Playlists.ids(ctx)
             fun startWith(name: String, which: List<String>) {
@@ -252,6 +253,7 @@ internal object TvMenus {
                 }
                 panel.hide()
             }
+            items.add(OverlayPanel.Item("♫", "Genres", DjMusic.genresLabel(ctx)) { showDjGenres(ctx, panel, ui, self) })
             items.add(OverlayPanel.Item("🔎", "Start from a song…", "Pick one from your playlists or search Spotify") {
                 panel.hide()
                 ctx.startActivity(android.content.Intent(ctx, DjSearchActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -265,6 +267,22 @@ internal object TvMenus {
             }
         }
         panel.show("dj", "AI DJ", items, back = back)
+    }
+
+    /** Which genres DJ sets play: Auto (stay in the genre that's playing) or the ones you tick. Takes effect at once. */
+    fun showDjGenres(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, back: () -> Unit, focus: Int = 0) {
+        val chosen = DjMusic.chosenGenres(ctx).toMutableSet()
+        val items = ArrayList<OverlayPanel.Item>()
+        items.add(OverlayPanel.Item("A", "Auto", if (chosen.isEmpty()) "● Stays in the genre that's playing" else "Stay in the genre that's playing") {
+            DjMusic.setGenres(ctx, emptySet()); showDjGenres(ctx, panel, ui, back, 0)
+        })
+        DjMusic.genres.forEachIndexed { i, (id, name) ->
+            items.add(OverlayPanel.Item(if (id in chosen) "●" else "○", name, if (id in chosen) "Playing · OK to leave out" else "OK to add") {
+                if (!chosen.remove(id)) chosen.add(id)
+                DjMusic.setGenres(ctx, chosen); showDjGenres(ctx, panel, ui, back, i + 1)
+            })
+        }
+        panel.show("djgenres", "AI DJ genres", items, selectedIndex = focus, back = back)
     }
 
     /** Favourite playlists; OK opens one's song list. topPkg: the app to come back to after Spotify starts a song. */

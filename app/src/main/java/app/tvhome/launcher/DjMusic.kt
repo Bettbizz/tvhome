@@ -80,34 +80,78 @@ internal object DjMusic {
     /** The energy the set aims for at song n: warms up over the first songs, then rises and falls gently. */
     fun energyTarget(n: Int): Double = (0.45 + 0.3 * (1 - Math.exp(-n / 4.0)) + 0.12 * sin(n / 3.0)).coerceIn(0.3, 0.9)
 
+    // ---------------- genres ----------------
+
+    /** Deezer's genres (ids from api.deezer.com/genre). Dancehall is filed under Reggae, most Kenyan music under African. */
+    val genres = listOf(
+        144L to "Reggae & dancehall", 2L to "African music", 116L to "Rap / Hip hop", 165L to "R&B", 132L to "Pop",
+        169L to "Soul & funk", 113L to "Dance", 106L to "Electro", 197L to "Latin", 75L to "Brazilian", 152L to "Rock",
+        85L to "Alternative", 466L to "Folk", 84L to "Country", 153L to "Blues", 129L to "Jazz", 98L to "Classical",
+        464L to "Metal"
+    )
+    const val REGGAE = 144L
+
+    /** The genres you chose for DJ sets; empty means Auto (stay in the genre that's playing). */
+    fun chosenGenres(ctx: Context): Set<Long> =
+        prefs(ctx).getString("_genres", "")!!.split(",").mapNotNull { it.toLongOrNull() }.toSet()
+
+    fun setGenres(ctx: Context, ids: Set<Long>) = prefs(ctx).edit().putString("_genres", ids.joinToString(",")).apply()
+
+    fun genresLabel(ctx: Context): String {
+        val ids = chosenGenres(ctx)
+        return if (ids.isEmpty()) "Auto · stays in the genre that's playing"
+        else genres.filter { it.first in ids }.joinToString(", ") { it.second }
+    }
+
     /**
-     * Best next song after `cur` from `left` (all with info looked up where possible), for song number n of the set.
-     * Lower score is better; a little randomness among the best three keeps sets from repeating.
+     * Best next song after `cur` from `left` (with Deezer data where it is already cached), for song number n of the
+     * set. Genre first: only your chosen genres, or in Auto the genre now playing; the set leaves it only when no song
+     * of it is left (songs not looked up yet stay in, at a cost). Then tempo, energy and relevance; lower is better,
+     * with a little randomness among the best three so sets don't repeat.
      */
     fun pick(ctx: Context, cur: DjSet.Track?, left: List<DjSet.Track>, n: Int): DjSet.Track? {
         if (left.isEmpty()) return null
         val ci = cur?.let { info(ctx, it) }
+        val chosen = chosenGenres(ctx)
+        val wanted: Set<Long> = if (chosen.isNotEmpty()) chosen else ci?.genreId?.takeIf { it > 0 }?.let { setOf(it) } ?: emptySet()
+        val infos = left.associateWith { info(ctx, it, fetch = false) }   // not looked up yet: neutral (filled in the background)
+        val pool = if (wanted.isEmpty()) left else {
+            val inGenre = left.filter { (infos[it]?.genreId ?: 0) in wanted }
+            val unknown = left.filter { (infos[it]?.genreId ?: 0) == 0L }
+            (inGenre + unknown).ifEmpty { left }
+        }
         val rel = ci?.let { relatedTo(it.artistId) } ?: emptySet()
         val target = energyTarget(n)
-        val scored = left.map { t ->
-            val i = info(ctx, t, fetch = false)      // songs not looked up yet just score neutral (filled in the background)
+        val scored = pool.map { t ->
+            val i = infos[t]
             var s = 0.0
+            // genre: songs whose genre isn't known yet only when nothing better is there
+            if (wanted.isNotEmpty() && (i?.genreId ?: 0) !in wanted) s += 1.5
             // tempo: a gap the beatmatch can absorb (under ~6 %) costs little, beyond that a lot
             s += if (ci != null && ci.bpm > 0 && i != null && i.bpm > 0) {
                 val g = tempoGap(ci.bpm, i.bpm); if (g < 0.06) g * 8 else 0.5 + g * 10
             } else 0.6
             // energy: close to where the set should be now
             s += 1.2 * abs((i?.energy ?: 0.5) - target)
-            // relevance: same genre, related artist; same artist twice running is avoided
+            // relevance: related artist; same artist twice running is avoided
             if (ci != null && i != null) {
-                if (ci.genreId > 0 && ci.genreId == i.genreId) s -= 0.25
                 if (i.artistId in rel) s -= 0.3
                 if (ci.artistId > 0 && ci.artistId == i.artistId) s += 0.6
             }
             t to s
         }.sortedBy { it.second }
-        // variety: any of the best three that score nearly as well as the best
         val best = scored.first().second
         return scored.take(3).filter { it.second <= best + 0.15 }.random().first
+    }
+
+    /** Whether a riddim run fits the genres you chose (riddims are reggae / dancehall). */
+    fun riddimsAllowed(ctx: Context) = chosenGenres(ctx).let { it.isEmpty() || REGGAE in it }
+
+    /** Whether a song fits the chosen genres (Auto: anything; not looked up yet: yes). */
+    fun fits(ctx: Context, t: DjSet.Track): Boolean {
+        val chosen = chosenGenres(ctx)
+        if (chosen.isEmpty()) return true
+        val g = info(ctx, t, fetch = false)?.genreId ?: 0
+        return g == 0L || g in chosen
     }
 }
