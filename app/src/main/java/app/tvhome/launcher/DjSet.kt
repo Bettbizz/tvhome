@@ -30,7 +30,7 @@ import kotlin.math.roundToInt
 internal object DjSet {
     private const val TAG = "TvDj"
     private const val SPOTIFY = "com.spotify.tv.android"
-    private const val PREROLL_MS = 10_000L                   // the next song plays silently this long so its beat can be found
+    private const val PREROLL_MS = 8_000L                    // the next song plays silently this long so its beat can be found
 
     class Track(val uri: String, val title: String, val artist: String) {
         var bpm: Double? = null      // null: not looked up yet; 0: unknown
@@ -53,6 +53,9 @@ internal object DjSet {
         var gain = 0f
         var level = 0f
         var mixAtMs = 0L             // when this song hands over to the next (chosen when it starts)
+        var chorusEndMs = 0L         // > 0: the handover is a blend over the chorus from mixAtMs to here
+        @Volatile var choruses: List<DjLyrics.Chorus>? = null   // null: not looked up yet
+        var lookingUp = false
     }
 
     private enum class State { IDLE, STARTING_NEXT, MATCHING, MIXING }
@@ -79,6 +82,7 @@ internal object DjSet {
     private val riddimsDone = HashSet<String>()
     @Volatile private var riddimChecked: String? = null        // uri of the song whose riddim has been looked up
     private var mixLen = 0L                                     // ms the engine's transition takes (for the faders)
+    private var mixStartAt = 0L                                 // uptime when it starts (later than the command for a chorus)
 
     private var dadb: Dadb? = null
     private var stream: AdbShellStream? = null
@@ -276,7 +280,10 @@ internal object DjSet {
     private fun startOn(d: Deck, t: Track): Boolean {
         val a = app ?: return false
         val ok = SpotifyApi.play(a, d.api, d.device ?: return false, t.uri, 0)
-        if (ok) { d.track = t; d.progressMs = 0; d.durationMs = 0; d.progressAt = SystemClock.uptimeMillis(); d.playing = true; d.mixAtMs = 0 }
+        if (ok) {
+            d.track = t; d.progressMs = 0; d.durationMs = 0; d.progressAt = SystemClock.uptimeMillis(); d.playing = true
+            d.mixAtMs = 0; d.chorusEndMs = 0; d.choruses = null; d.lookingUp = false
+        }
         return ok
     }
 
@@ -319,12 +326,30 @@ internal object DjSet {
     }
 
     /**
-     * Where this song hands over: about a minute in (50-80 s inside a riddim run), or 40-75 % through; always at least
-     * 35 s before its end, so no song plays out.
+     * Where this song hands over. Four times in five, over one of its choruses (from the synced lyrics): usually the
+     * second, sometimes the third or another; the next song rises through that chorus and the old one is gone when it
+     * ends. Otherwise, or without known choruses: about a minute in (50-80 s inside a riddim run), or 40-75 % through.
+     * Always at least 35 s before the end, so no song plays out.
      */
     private fun chooseMixPoint(d: Deck) {
         val dur = d.durationMs
         if (dur <= 0) return
+        val progress = d.progressMs + (SystemClock.uptimeMillis() - d.progressAt)
+        val all = d.choruses ?: emptyList()
+        val usable = all.withIndex().filter { (_, c) ->
+            c.startMs >= 40_000 && c.endMs <= dur - 10_000 && c.startMs >= progress + PREROLL_MS + 8_000
+        }
+        if (usable.isNotEmpty() && Math.random() < 0.8) {
+            // second chorus most often, then the third, then any other
+            val weights = usable.map { (i, _) -> when (i) { 1 -> 0.55; 2 -> 0.25; else -> 0.2 / all.size } }
+            var pick = Math.random() * weights.sum()
+            var chosen = usable.last().value
+            for ((k, w) in weights.withIndex()) { pick -= w; if (pick <= 0) { chosen = usable[k].value; break } }
+            d.mixAtMs = chosen.startMs; d.chorusEndMs = chosen.endMs
+            Log.i(TAG, "${d.track?.title}: hands over in the chorus ${chosen.startMs / 1000}-${chosen.endMs / 1000} s")
+            return
+        }
+        d.chorusEndMs = 0
         val inRun = next?.riddim != null && next?.riddim == d.track?.riddim
         val r = Math.random()
         var at = when {
@@ -357,11 +382,21 @@ internal object DjSet {
             State.IDLE -> {
                 // wait (up to 15 s into the song) for its riddim check, so a riddim run can start right after it
                 if (next == null && (riddimChecked == cur.track?.uri || cur.progressMs > 15_000)) pickNext()
-                if (cur.mixAtMs == 0L && next != null) chooseMixPoint(cur)
+                // its choruses, looked up once its length is known
+                val track = cur.track
+                if (cur.choruses == null && !cur.lookingUp && track != null && cur.durationMs > 0) {
+                    cur.lookingUp = true
+                    val a = app; val dur = cur.durationMs; val deck = cur
+                    if (a != null) Thread { val c = DjLyrics.choruses(a, track, dur); if (deck.track === track) deck.choruses = c }.start()
+                }
                 val progress = cur.progressMs + (now - cur.progressAt)
-                val due = cur.mixAtMs > 0 && progress >= cur.mixAtMs - PREROLL_MS
+                if (cur.mixAtMs == 0L && next != null && (cur.choruses != null || progress > 15_000)) chooseMixPoint(cur)
+                // a chorus handover needs the next song ready (found its beat) before the chorus starts
+                val lead = PREROLL_MS + if (cur.chorusEndMs > 0) 5_000 else 0
+                val due = cur.mixAtMs > 0 && progress >= cur.mixAtMs - lead
                 val late = cur.durationMs > 0 && cur.durationMs - progress < 30_000
                 if (next != null && cur.playing && (mixNow || due || late) && progress > 15_000) {
+                    if (mixNow || late) cur.chorusEndMs = 0          // not waiting for a chorus
                     mixNow = false
                     val n = next!!
                     lookup(n)
@@ -404,7 +439,9 @@ internal object DjSet {
         val matchedOk = matched != null && (rate != 1.0 || abs(ln(bpmTo / bpm)) < 0.01)
         val sameRiddim = other.track?.riddim != null && other.track?.riddim == cur.track?.riddim
         val r = Math.random()
+        val chorus = cur.chorusEndMs > 0
         val style = when {
+            chorus -> "blend"
             // (no rewinds: they sounded odd in a set)
             !matchedOk -> if (r < 0.6) "echo" else "cut"
             sameRiddim -> if (r < 0.5) "cut" else if (r < 0.85) "quick" else "blend"
@@ -412,13 +449,24 @@ internal object DjSet {
         }
         // blends last 8-20 s: the bar count (4, 8 or 16) closest to ~14 s at this tempo
         val barSec = 240.0 / bpm
-        val bars = listOf(4, 8, 16).minByOrNull { abs(it * barSec - 14) } ?: 8
+        var bars = listOf(4, 8, 16).minByOrNull { abs(it * barSec - 14) } ?: 8
+        var inMs = 0L
+        if (chorus) {
+            // over the chorus: start at its first line, last as many bars as it does
+            val progress = cur.progressMs + (SystemClock.uptimeMillis() - cur.progressAt)
+            inMs = (cur.mixAtMs - progress).coerceAtLeast(0)
+            bars = ((cur.chorusEndMs - cur.mixAtMs) / 1000.0 / barSec).roundToInt().coerceIn(4, 24)
+        }
         val fx = if (style == "blend" || style == "quick") listOf("none", "none", "flanger", "phaser").random() else "none"
-        send("mix ${cur.name} ${other.name} $style $bars $fx")
-        mixLen = when (style) { "blend" -> (bars * barSec * 1000).toLong(); "quick" -> (4 * barSec * 1000).toLong(); else -> 3000L }
+        send("mix ${cur.name} ${other.name} $style $bars $fx $inMs")
+        mixStartAt = SystemClock.uptimeMillis() + inMs
+        mixLen = inMs + when (style) {
+            "blend" -> (bars * barSec * 1000).toLong(); "quick" -> (4 * barSec * 1000).toLong(); "cut" -> (2 * barSec * 1000).toLong()
+            else -> (3 * barSec * 1000).toLong()
+        }
         setState(State.MIXING)
-        Log.i(TAG, "mix ${cur.track?.title} -> ${other.track?.title}: $style $bars bars $fx (${matched ?: "no match"})")
-        say(when (style) { "cut" -> "Cut to"; "echo" -> "Echo out into"; else -> "Mixing into" } + " ${other.track?.title}")
+        Log.i(TAG, "mix ${cur.track?.title} -> ${other.track?.title}: $style $bars bars $fx in $inMs ms${if (chorus) " (chorus)" else ""} (${matched ?: "no match"})")
+        say((if (chorus) "In the chorus: mixing into" else when (style) { "echo" -> "Echo out into"; else -> "Mixing into" }) + " ${other.track?.title}")
     }
 
     private fun finishMix() {
@@ -433,11 +481,13 @@ internal object DjSet {
         decks[live].track?.let { checkRiddim(it) }
     }
 
-    /** The screensaver's faders follow the engine's transition (approximately). */
+    /** The screensaver's faders follow the engine's blend (approximately): new one up over it all, old one down from a quarter in. */
     private fun animateGains() {
-        val t = if (state == State.MIXING) ((SystemClock.uptimeMillis() - stateSince).toFloat() / mixLen.coerceAtLeast(1)).coerceIn(0f, 1f) else 0f
-        decks[live].gain = if (state == State.MIXING) (1f - ((t - 0.75f) * 4).coerceIn(0f, 1f)) else 1f
-        decks[1 - live].gain = if (state == State.MIXING) Math.sin((t * 2).coerceAtMost(1f) * Math.PI / 2).toFloat() else 0f
+        val len = (mixLen - (mixStartAt - stateSince)).coerceAtLeast(1)
+        val t = if (state == State.MIXING) ((SystemClock.uptimeMillis() - mixStartAt).toFloat() / len).coerceIn(0f, 1f) else 0f
+        val down = 1f - ((t - 0.25f) / 0.75f).coerceIn(0f, 1f)
+        decks[live].gain = if (state == State.MIXING) Math.sin(down * Math.PI / 2).toFloat() else 1f
+        decks[1 - live].gain = if (state == State.MIXING) Math.sin(t * Math.PI / 2).toFloat() else 0f
     }
 
     private fun bpmText(t: Track?) = t?.bpm?.takeIf { it > 0 }?.let { "${DjMusic.fold(it).roundToInt()} BPM" } ?: "? BPM"

@@ -39,16 +39,16 @@ import kotlin.math.sqrt
  * DJs phrase a mix. During blends the beats are re-measured twice a second as they are heard and the incoming deck's
  * speed is nudged (a phase lock), so a small tempo error can't drift into a flam. Afterwards the new song eases back
  * to its own speed.
- *   blend / quick   the new song rises from low over the first half (8 or 4 bars in all), basses swap on the halfway
- *                   bar, the old song's highs leave over the last quarter and it is gone on a bar line, optionally
- *                   through a flanger or phaser, with a reverb wash on its way out
- *   cut             on the downbeat: new song in, old song out with a short reverb wash (for songs on the same riddim)
- *   echo            the old song's last half beat echoes away while the new one drops on the downbeat
+ *   blend / quick   the new song rises slowly over the whole blend (any number of bars, e.g. one chorus; quick = 4)
+ *                   while the old one eases down from a quarter of the way in; basses swap over the halfway bar; the
+ *                   old song can go through a flanger or phaser, with a gentle reverb wash on its way out
+ *   cut             a short two-bar blend (for songs on the same riddim)
+ *   echo            the old song echoes away and slides down over a beat while the new one rises over two bars
  *   rewind          the old song spins back like a record pulled up, the new one drops on the next bar
  *
  * Commands on stdin:                                Events on stdout (each ends with " @<uptime ms>"):
  *   match <from> <to> <bpm from> <bpm to>             ready / error <why>
- *   mix <from> <to> <style> <bars> <fx>               matched <bpm from> <bpm to> <rate> <delay ms> / nomatch <why>
+ *   mix <from> <to> <style> <bars> <fx> [in ms]       matched <bpm from> <bpm to> <rate> <delay ms> / nomatch <why>
  *     style: blend, quick, cut, echo, rewind          mixing <style> <bars> <fx>
  *     fx: none, flanger, phaser                       faded <to>
  *   gain <a|b> <0..1> <ms>                            lv <a> <b>   (deck levels after gain, 0..1, 8 per second)
@@ -255,7 +255,8 @@ object DjEngine {
             "mix" -> synchronized(lock) {
                 val from = deck(c.getOrNull(1)) ?: return
                 val to = deck(c.getOrNull(2)) ?: return
-                mix(from, to, c.getOrNull(3) ?: "blend", c.getOrNull(4)?.toIntOrNull() ?: 8, c.getOrNull(5) ?: "none")
+                mix(from, to, c.getOrNull(3) ?: "blend", c.getOrNull(4)?.toIntOrNull() ?: 8, c.getOrNull(5) ?: "none",
+                    c.getOrNull(6)?.toLongOrNull() ?: 0)
             }
             "stop" -> running = false
         }
@@ -443,12 +444,20 @@ object DjEngine {
 
     // ---------------- transitions ----------------
 
-    /** Schedule one transition from the matched downbeat (or a moment from now without a match). */
-    private fun mix(from: Deck, to: Deck, style: String, barsWanted: Int, fx: String) {
+    /**
+     * Schedule one transition from the matched downbeat (or a moment from now without a match). inMs > 0: start at
+     * the matched downbeat nearest to the moment the outgoing song reaches inMs further than what was just captured
+     * (e.g. the first line of a chorus), so the blend runs over that chorus.
+     */
+    private fun mix(from: Deck, to: Deck, style: String, barsWanted: Int, fx: String, inMs: Long) {
         val now = outClock
         var start = if (t0 > now + SR / 20) t0 else now + SR / 5
         val bar = barOut
         if (t0 <= now) { while (start < now + SR / 20) start += bar.toLong() }
+        if (inMs > 0) {
+            val heard = now + ((from.cap + inMs * SR / 1000 - from.pos) / from.rate.at(now)).toLong()
+            if (t0 > 0) { while (start + bar / 2 < heard) start += bar.toLong() } else start = max(start, heard)
+        }
         val beat = bar / 4
         listOf(from, to).forEach { d -> d.x.settle(now); d.bass.settle(now); d.fxWet.settle(now); d.reverbSend.settle(now); d.echoSend.settle(now) }
         to.x.set(0.0); to.bass.set(1.0)
@@ -458,35 +467,34 @@ object DjEngine {
         var bars = barsWanted
         fun at(b: Double) = start + (b * bar).toLong()
         when (style) {
-            "blend", "quick" -> {
+            "blend", "quick", "cut" -> {
+                // No sudden starts or stops: the new song rises slowly over the whole blend while the old one eases
+                // down from a quarter of the way in to the end (equal-power curves, so the loudness stays even).
+                // A "cut" (songs on the same riddim) is a short two-bar version.
                 if (style == "quick") bars = 4
+                if (style == "cut") bars = 2
                 val n = bars.toDouble()
-                // new song: rises from low over the first half, bass held back
-                to.x.ramp(start, (n / 2 * bar).toLong(), 0.0, 1.0)
+                to.x.ramp(start, (n * bar).toLong(), 0.0, 1.0)
+                from.x.ramp(at(n * 0.25), (n * 0.75 * bar).toLong(), 1.0, 0.0)
+                // bass swap on the halfway bar, over a whole bar
                 to.bass.set(0.0)
-                // bass swap on the halfway bar, over one beat
-                to.bass.ramp(at(n / 2), beat.toLong(), 0.0, 1.0)
-                from.bass.ramp(at(n / 2), beat.toLong(), 1.0, 0.0)
-                // old song: effect builds through the second half, highs leave over the last quarter, gone on the bar
+                to.bass.ramp(at(n / 2), bar.toLong(), 0.0, 1.0)
+                from.bass.ramp(at(n / 2), bar.toLong(), 1.0, 0.0)
+                // effect builds on the old song through the second half, with a gentle reverb wash at the end
                 if (from.fx != 0) from.fxWet.ramp(at(n / 2), (n / 2 * bar).toLong(), 0.0, 0.85)
-                from.reverbSend.ramp(at(n * 0.75), (n / 4 * bar).toLong(), 0.0, 0.7)
-                from.x.ramp(at(n * 0.75), (n / 4 * bar).toLong(), 1.0, 0.0)
+                from.reverbSend.ramp(at(n / 2), (n / 2 * bar).toLong(), 0.0, 0.45)
                 lockFrom = start - SR; lockUntil = at(n)
                 mixEnd = at(n) + SR * 3
             }
-            "cut" -> {
-                to.x.ramp(start, SR / 100L, 0.0, 1.0)
-                from.reverbSend.ramp(start - beat.toLong(), beat.toLong(), 0.0, 0.8)
-                from.x.ramp(start, (beat / 2).toLong(), 1.0, 0.0)
-                mixEnd = start + SR * 3
-            }
             "echo" -> {
+                // the old song's last half beat goes into the echo and its volume slides away over a beat while
+                // the echoes fade; the new song rises over two bars
                 echoLen = min(echo[0].size - 1, (beat * 0.75).toInt())
-                from.echoSend.ramp(start, SR / 100L, 0.0, 1.0)
-                from.echoSend.ramp(start + (beat / 2).toLong(), SR / 100L, 1.0, 0.0)
-                from.x.ramp(start + (beat / 2).toLong(), SR / 50L, 1.0, 0.0)
-                to.x.ramp(start, SR / 100L, 0.0, 1.0)
-                mixEnd = start + (2 * bar).toLong()
+                from.echoSend.ramp(start, SR / 50L, 0.0, 1.0)
+                from.echoSend.ramp(start + (beat / 2).toLong(), (beat / 2).toLong(), 1.0, 0.0)
+                from.x.ramp(start, beat.toLong(), 1.0, 0.0)
+                to.x.ramp(start, (2 * bar).toLong(), 0.0, 1.0)
+                mixEnd = start + (3 * bar).toLong()
             }
             "rewind" -> {
                 val len = min(bar, SR * 1.8).toLong()
