@@ -59,6 +59,7 @@ class InputSwitchService : AccessibilityService() {
         MusicWatcher.start(this)
         MusicWatcher.addListener(musicListener)
         Tapper.attach(this)
+        SoundPresets.restore(this)
         lastInteraction = SystemClock.uptimeMillis()
         mainHandler.postDelayed(screensaverCheck, 30_000)
     }
@@ -563,6 +564,11 @@ class InputSwitchService : AccessibilityService() {
             return true
         }
         if (event.keyCode == KeyEvent.KEYCODE_HOME) return handleHome(event)
+        // Red button: next sound preset (speakers and home theatre)
+        if (event.keyCode == KeyEvent.KEYCODE_PROG_RED) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) SoundPresets.cycle(this)
+            return true
+        }
         val p = panel
         if (p != null && p.isShowing) {
             if (event.keyCode == KeyEvent.KEYCODE_MENU) {
