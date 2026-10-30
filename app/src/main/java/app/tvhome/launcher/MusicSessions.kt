@@ -207,7 +207,8 @@ class MusicCmdReceiver : BroadcastReceiver() {
         intent.getStringExtra("djAuth")?.let { SpotifyApi.save(ctx, it) }
         // AI DJ voice drops: --es voiceKey <ElevenLabs API key> (or "" to remove it)
         if (intent.hasExtra("voiceTest")) DjVoice.test(ctx)
-        if (intent.hasExtra("djRestart")) DjSet.restart(ctx)        // adb: MusicCmdReceiver --es djRestart 1
+        if (intent.hasExtra("djRestart")) DjSet.restart(ctx)
+        intent.getStringExtra("voiceOver")?.toDoubleOrNull()?.let { DjSet.setVoiceOverDb(ctx, it.coerceIn(0.0, 15.0)) }        // adb: MusicCmdReceiver --es djRestart 1
         // AI DJ brain service: --es brainUrl https://<space>.hf.space --es brainKey <key>
         if (intent.hasExtra("brainUrl") || intent.hasExtra("brainKey")) {
             DjBrain.set(ctx, intent.getStringExtra("brainUrl"), intent.getStringExtra("brainKey"))

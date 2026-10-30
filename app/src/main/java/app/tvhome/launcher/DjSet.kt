@@ -97,6 +97,7 @@ internal object DjSet {
     @Volatile private var pendingDrop: List<java.io.File>? = null   // voice pieces ready for the coming mix                                 // uptime when it starts (later than the command for a chorus)
 
     private var seedUri: String? = null
+    private const val VOICE_OVER_DB = 6.0
     private var dadb: Dadb? = null
     private var stream: AdbShellStream? = null
 
@@ -690,12 +691,30 @@ internal object DjSet {
             val toDown = untilBeat(true).let { if (it < 300) it + (240000 / decks[live].beatBpm.coerceAtLeast(60.0)).toLong() else it }
             send("duck 0.9 ${(toDown - 50).coerceIn(250, 600)}")   // a gentle 10 % dip: the music stays full under the voice
             main.postDelayed({
-                DjVoice.play(files, gapMs = { untilBeat(false).coerceAtLeast(120) }) {
+                playVoice(files, gapMs = { untilBeat(false).coerceAtLeast(120) }) {
                     main.postDelayed({ send("duck 1 900") }, untilBeat(false))
                 }
             }, toDown)
         }, delayMs)
     }
+
+    @Volatile private var voiceDone: (() -> Unit)? = null
+
+    /**
+     * The drop's pieces one after another, mixed in by the engine at VOICE_OVER_DB above the music (measured as it
+     * plays; both levels are in the log). A piece the engine doesn't finish within 15 s is skipped.
+     */
+    private fun playVoice(files: List<java.io.File>, gapMs: () -> Long, done: () -> Unit) {
+        if (files.isEmpty() || !running) return done()
+        val next: () -> Unit = { main.postDelayed({ playVoice(files.drop(1), gapMs, done) }, if (files.size > 1) gapMs() else 0) }
+        voiceDone = next
+        send("voice ${files.first().path} ${app?.let { voiceOverDb(it) } ?: VOICE_OVER_DB}")
+        main.postDelayed({ if (voiceDone === next) { voiceDone = null; next() } }, 15_000)
+    }
+
+    /** How far the voice sits above the music, in dB (adb: MusicCmdReceiver --es voiceOver <dB>). */
+    fun voiceOverDb(ctx: Context) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).getFloat("voice_over", VOICE_OVER_DB.toFloat()).toDouble()
+    fun setVoiceOverDb(ctx: Context, db: Double) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).edit().putFloat("voice_over", db.toFloat()).apply()
 
     private fun finishMix() {
         val a = app ?: return
@@ -730,6 +749,7 @@ internal object DjSet {
     private fun setState(s: State) { state = s; stateSince = SystemClock.uptimeMillis() }
 
     private fun onEvent(line: String) {
+        if (line == "voiceend" || line.startsWith("voicefail")) { voiceDone?.let { voiceDone = null; main.post(it) }; return }
         if (!running) return
         when {
             line.startsWith("needup") -> if (state == State.MATCHING) {

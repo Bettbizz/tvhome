@@ -302,7 +302,89 @@ object DjEngine {
                 master.settle(now)
                 master.ramp(now, (c.getOrNull(2)?.toLongOrNull() ?: 300) * SR / 1000, master.at(now), g)
             }
+            // the DJ's voice: voice <mp3 path> <dB above the music>
+            "voice" -> c.getOrNull(1)?.let { voice(it, c.getOrNull(2)?.toDoubleOrNull() ?: 6.0) }
             "stop" -> running = false
+        }
+    }
+
+    // ---------------- the DJ's voice ----------------
+
+    @Volatile private var voiceBuf: FloatArray? = null     // mono, at SR, already at its level
+    private var voicePos = 0
+    @Volatile private var musicPow = 0.0                   // the mix's loudness (mean square, ~3 s average), before the voice
+
+    /**
+     * One piece of a voice drop, mixed into the output (so it goes through the same limiter as the music and keeps
+     * its place above it): its speech level (pauses left out) is set `overDb` above the music's level right now.
+     * Both levels are reported ("voice ... music <dBFS> voice <dBFS> -> gain <dB>"), then "voiceend" when it's done.
+     */
+    private fun voice(path: String, overDb: Double) {
+        Thread {
+            try {
+                val pcm = decode(path) ?: run { out("voicefail $path"); return@Thread }
+                val w = SR / 20
+                val pw = DoubleArray(pcm.size / w) { k -> var s = 0.0; for (i in k * w until (k + 1) * w) s += pcm[i] * pcm[i]; s / w }
+                val top = pw.maxOrNull() ?: 0.0
+                val speech = pw.filter { it > top * 1e-3 }.average()
+                fun dbfs(pow: Double) = 10 * kotlin.math.log10(max(pow, 1e-9) / (32768.0 * 32768.0))
+                val music = dbfs(musicPow).let { if (it < -45) -20.0 else it }
+                val spoken = dbfs(speech)
+                val gainDb = music + overDb - spoken
+                val g = 10.0.pow(gainDb / 20).toFloat()
+                for (i in pcm.indices) pcm[i] *= g
+                out("voice ${path.substringAfterLast('/')} music ${"%.1f".format(music)} dBFS voice ${"%.1f".format(spoken)} dBFS -> gain ${"%.1f".format(gainDb)} dB, ${pcm.size * 1000L / SR} ms")
+                voicePos = 0; voiceBuf = pcm
+            } catch (e: Throwable) {
+                out("voicefail $e")
+            }
+        }.start()
+    }
+
+    /** An audio file decoded to mono floats (16-bit scale) at SR. */
+    private fun decode(path: String): FloatArray? {
+        val ex = android.media.MediaExtractor()
+        ex.setDataSource(path)
+        val ti = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+            ?: run { ex.release(); return null }
+        ex.selectTrack(ti)
+        val fmt = ex.getTrackFormat(ti)
+        var rate = fmt.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+        var chans = fmt.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+        val codec = android.media.MediaCodec.createDecoderByType(fmt.getString(android.media.MediaFormat.KEY_MIME)!!)
+        codec.configure(fmt, null, null, 0); codec.start()
+        var buf = FloatArray(SR * 8); var n = 0
+        val info = android.media.MediaCodec.BufferInfo()
+        var inDone = false; var outDone = false; var spins = 0
+        while (!outDone && spins++ < 20000) {
+            if (!inDone) {
+                val i = codec.dequeueInputBuffer(5000)
+                if (i >= 0) {
+                    val size = ex.readSampleData(codec.getInputBuffer(i)!!, 0)
+                    if (size < 0) { codec.queueInputBuffer(i, 0, 0, 0, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM); inDone = true }
+                    else { codec.queueInputBuffer(i, 0, size, ex.sampleTime, 0); ex.advance() }
+                }
+            }
+            val o = codec.dequeueOutputBuffer(info, 5000)
+            if (o == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                rate = codec.outputFormat.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+                chans = codec.outputFormat.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+            } else if (o >= 0) {
+                val sb = codec.getOutputBuffer(o)!!.order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                val frames = sb.remaining() / chans
+                if (n + frames > buf.size) buf = buf.copyOf(max(buf.size * 2, n + frames))
+                for (k in 0 until frames) { var s = 0f; for (c in 0 until chans) s += sb.get(); buf[n++] = s / chans }
+                codec.releaseOutputBuffer(o, false)
+                if (info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outDone = true
+            }
+        }
+        codec.stop(); codec.release(); ex.release()
+        if (n < rate / 10) return null
+        val len = (n.toLong() * SR / rate).toInt()
+        return FloatArray(len) {
+            val x = it * rate.toDouble() / SR; val i = x.toInt(); val f = (x - i).toFloat()
+            val a = buf[min(i, n - 1)]; val b = buf[min(i + 1, n - 1)]
+            a + (b - a) * f
         }
     }
 
@@ -812,6 +894,13 @@ object DjEngine {
                     echoIdx = (echoIdx + 1) % echo[0].size
                     val mg = master.at(outClock + i).toFloat()
                     mix[2 * i] *= mg; mix[2 * i + 1] *= mg
+                    // the music's level (for setting the voice's), then the voice on top
+                    musicPow += ((mix[2 * i] * mix[2 * i] + mix[2 * i + 1] * mix[2 * i + 1]) / 2.0 - musicPow) / (SR * 3.0)
+                    val vb = voiceBuf
+                    if (vb != null) {
+                        val v = vb[voicePos]; mix[2 * i] += v; mix[2 * i + 1] += v
+                        if (++voicePos >= vb.size) { voiceBuf = null; out("voiceend") }
+                    }
                     val peak = max(abs(mix[2 * i]), abs(mix[2 * i + 1]))
                     val want = if (peak * limiterGain > 30000f) 30000f / peak else 1f
                     limiterGain = if (want < limiterGain) want else limiterGain + (1f - limiterGain) * 0.0002f
