@@ -41,8 +41,8 @@ import kotlin.math.sqrt
  * Only further off its own speed is a deck time-stretched (WSOLA, key lock). During blends the beats are re-measured twice a second as they are heard and the incoming deck's
  * speed is nudged (a phase lock, gliding to each correction over ~0.5 s), so a small tempo error can't drift into a flam. Afterwards the new song eases back
  * to its own speed.
- *   blend / quick   the new song rises slowly over the whole blend (any number of bars, e.g. one chorus; quick = 4)
- *                   while the old one eases down from a quarter of the way in; basses swap over the halfway bar; the
+ *   blend / quick   the new song rises over the first 60 % of the blend (any number of bars, e.g. one chorus;
+ *                   quick = 8) while the old one stays full until halfway, then eases out; basses swap over the halfway bar; the
  *                   old song can go through a flanger or phaser, with a gentle reverb wash on its way out
  *   cut             a short two-bar blend (for songs on the same riddim)
  *   echo            the old song at full volume to the downbeat, its last half beat echoing away underneath while
@@ -717,14 +717,14 @@ object DjEngine {
         fun at(b: Double) = start + (b * bar).toLong()
         when (style) {
             "blend", "quick", "cut" -> {
-                // No sudden starts or stops: the new song rises slowly over the whole blend while the old one eases
-                // down from a quarter of the way in to the end (equal-power curves, so the loudness stays even).
-                // A "cut" (songs on the same riddim) is a short two-bar version.
-                if (style == "quick") bars = 4
+                // No sudden starts or stops, and both songs are heard together for a while, as in a real mix: the
+                // new song rises over the first 60 % while the old one stays at full volume until halfway, then
+                // eases out over the second half (equal-power curves). A "cut" is a short two-bar version.
+                if (style == "quick") bars = 8
                 if (style == "cut") bars = 2
                 val n = bars.toDouble()
-                to.x.ramp(start, (n * bar).toLong(), 0.0, 1.0)
-                from.x.ramp(at(n * 0.25), (n * 0.75 * bar).toLong(), 1.0, 0.0)
+                to.x.ramp(start, (n * 0.6 * bar).toLong(), 0.0, 1.0)
+                from.x.ramp(at(n * 0.5), (n * 0.5 * bar).toLong(), 1.0, 0.0)
                 // bass swap on the halfway bar, over a whole bar
                 to.bass.set(0.0)
                 to.bass.ramp(at(n / 2), bar.toLong(), 0.0, 1.0)

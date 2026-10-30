@@ -730,18 +730,18 @@ internal object DjSet {
             Math.random() < 0.05 -> "echo"
             chorus -> "blend"
             !matchedOk -> "cut"                       // beats can't line up: keep the overlap short (two bars)
-            sameRiddim -> if (r < 0.5) "cut" else if (r < 0.85) "quick" else "blend"
-            else -> if (r < 0.6) "blend" else if (r < 0.9) "quick" else "cut"
+            sameRiddim -> if (r < 0.3) "cut" else if (r < 0.7) "quick" else "blend"
+            else -> if (r < 0.7) "blend" else "quick"
         }
-        // blends last 8-20 s: the bar count (4, 8 or 16) closest to ~14 s at this tempo
+        // blends last ~20-30 s: the bar count (8, 16 or 32) closest to ~24 s at this tempo
         val barSec = 240.0 / bpm
-        var bars = listOf(4, 8, 16).minByOrNull { abs(it * barSec - 14) } ?: 8
+        var bars = listOf(8, 16, 32).minByOrNull { abs(it * barSec - 24) } ?: 16
         var inMs = 0L
         if (chorus) {
             // over the chorus: start at its first line, last as many bars as it does
             val progress = cur.progressMs + (SystemClock.uptimeMillis() - cur.progressAt)
             inMs = (cur.mixAtMs - progress).coerceAtLeast(0)
-            bars = ((cur.chorusEndMs - cur.mixAtMs) / 1000.0 / barSec).roundToInt().coerceIn(4, 24)
+            bars = ((cur.chorusEndMs - cur.mixAtMs) / 1000.0 / barSec).roundToInt().coerceIn(8, 24)
         }
         val fx = if (style == "blend" || style == "quick") listOf("none", "none", "flanger", "phaser").random() else "none"
         send("mix ${cur.name} ${other.name} $style $bars $fx $inMs")
@@ -749,7 +749,7 @@ internal object DjSet {
         playDrop(inMs + 600)
         lastStyle = style
         mixLen = inMs + when (style) {
-            "blend" -> (bars * barSec * 1000).toLong(); "quick" -> (4 * barSec * 1000).toLong(); "cut" -> (2 * barSec * 1000).toLong()
+            "blend" -> (bars * barSec * 1000).toLong(); "quick" -> (8 * barSec * 1000).toLong(); "cut" -> (2 * barSec * 1000).toLong()
             else -> (3 * barSec * 1000).toLong()
         }
         setState(State.MIXING)
