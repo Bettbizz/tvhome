@@ -215,8 +215,7 @@ async def analyze(request: Request, x_key: str = Header(default="")):
 import gradio as gr
 
 with gr.Blocks(title="Bizzfy DJ brain") as demo:
-    gr.Markdown("### Bizzfy DJ brain
-Song analysis for the Bizzfy TV AI DJ is running. The TV talks to `/analyze`.")
+    gr.Markdown("### Bizzfy DJ brain\n\nSong analysis for the Bizzfy TV AI DJ is running. The TV talks to `/analyze`.")
 
 app = gr.mount_gradio_app(app, demo, path="/")
 
