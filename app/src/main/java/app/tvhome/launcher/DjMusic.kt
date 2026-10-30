@@ -137,6 +137,15 @@ internal object DjMusic {
         return id.takeIf { g -> g > 0 && genres.any { it.first == g } }
     }
 
+    /** The song itself is reggae of some kind (worker thread: it may look the style up). */
+    fun isReggae(ctx: Context, t: DjSet.Track) = t.riddim != null || info(ctx, t, fetch = false)?.genreId == REGGAE ||
+        DjStyle.of(ctx, t, fetch = true)?.kind != null
+
+    /** The reggae genre a song on a riddim belongs to. */
+    fun reggaeGenreOf(ctx: Context, t: DjSet.Track) = when (DjStyle.of(ctx, t, fetch = false)?.kind) {
+        "dancehall" -> DANCEHALL; "roots" -> ROOTS; else -> SOFT_RIDDIM
+    }
+
     /** A song in one of the styles: dancehall and roots go by the artist's tags when known, soft riddim by being on a riddim. */
     private fun inStyle(ctx: Context, t: DjSet.Track, id: Long): Boolean {
         val kind = DjStyle.of(ctx, t, fetch = false)?.kind

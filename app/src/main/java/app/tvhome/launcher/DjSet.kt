@@ -498,15 +498,19 @@ internal object DjSet {
                 val want = if (mix) RIDDIM_SONGS - 1 else (3..5).random()
                 var r: String? = known
                 var mates: List<Track> = emptyList()
-                if (known == null && DjMusic.riddimsAllowed(a)) {
+                // the song decides as well as the genre setting: a reggae song looks for its riddim whatever is selected
+                val allowed = DjMusic.riddimsAllowed(a) || DjMusic.isReggae(a, t)
+                if (known == null && allowed) {
                     // the riddim name with the most songs (counted on Deezer), then its songs on Spotify
                     r = DjRiddim.riddimsOf(a, t).filter { it !in riddimsDone }.take(3).maxByOrNull { DjRiddim.songCount(a, it) }
                     mates = r?.let { DjRiddim.mates(a, it, setOf(t.title), want) } ?: emptyList()
                     Log.i(TAG, "riddim run for ${t.title}: $r (${mates.size} songs)")
                 }
-                if (r != null && known == null && r !in riddimsDone && DjMusic.riddimsAllowed(a)) {
+                if (r != null && known == null && r !in riddimsDone && allowed) {
                     t.riddim = r
                     riddimsDone.add(r)
+                    // on a riddim: the genre follows, so the set, the menu and the picker all agree
+                    if (!DjMusic.reggaeChosen(a)) DjMusic.setGenres(a, setOf(DjMusic.reggaeGenreOf(a, t)))
                     // a set started from a song on a riddim becomes a riddim mix: that riddim (5 songs), then the next
                     if (mix) { riddimMix = true; say("Riddim mix: $r") }
                     mates.forEach { it.riddim = r }
