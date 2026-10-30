@@ -102,6 +102,11 @@ internal object DjSet {
     @Volatile private var pendingDrop: List<java.io.File>? = null   // voice pieces ready for the coming mix                                 // uptime when it starts (later than the command for a chorus)
 
     private var seedUri: String? = null
+    // tempo is held, as DJs do: the set stays at one tempo and steps up (2-3 BPM) only after TEMPO_HOLD_MS at it
+    private var tempoStepAt = 0L
+    private const val TEMPO_HOLD_MS = 10 * 60_000L
+    /** How far above the tempo playing the next song may be: a step up once the tempo has been held long enough. */
+    private fun maxUp() = if (SystemClock.uptimeMillis() - tempoStepAt >= TEMPO_HOLD_MS) 3.0 else 0.5
     private const val VOICE_OVER_DB = 6.0
     private var dadb: Dadb? = null
     private var stream: AdbShellStream? = null
@@ -130,6 +135,7 @@ internal object DjSet {
         decks.forEach { it.track = null; it.device = null; it.playing = false; it.mixAtMs = 0 }
         decks[0].gain = 1f; decks[1].gain = 0f
         live = 0; next = null; state = State.IDLE; mixNow = false; songNo = 0
+        tempoStepAt = SystemClock.uptimeMillis()
         val t = HandlerThread("djset").apply { start() }
         thread = t
         h = Handler(t.looper)
@@ -512,7 +518,7 @@ internal object DjSet {
             val t = riddimQueue.removeFirst()
             if (t.riddim != null && t.riddim == current?.riddim) { next = t; return }
             val b = DjMusic.info(a, t, fetch = false)?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
-            if (now0 == null || b == null || (b - now0 <= 2.0 && b >= now0 / 1.03)) { next = t; return }
+            if (now0 == null || b == null || (b - now0 <= maxUp() && b >= now0 / 1.03)) { next = t; return }
             Log.i(TAG, "riddim run: skip ${t.title} (${"%.1f".format(b)} BPM vs ${"%.1f".format(now0)})")
         }
         // a riddim mix whose next riddim didn't fit the tempo: look for another riddim while this song plays on
@@ -530,7 +536,7 @@ internal object DjSet {
         }
         // the tempo you hear now (measured, after any speed change), else the song's own BPM
         val tempoNow = decks[live].beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: cur?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
-        next = DjMusic.pick(a, cur, left, songNo + 1, playedKeys, tempoNow)
+        next = DjMusic.pick(a, cur, left, songNo + 1, playedKeys, tempoNow, maxUp())
         Log.i(TAG, "next after ${describe(cur)}: ${describe(next)} (arc ${"%.2f".format(DjMusic.energyTarget(songNo + 1))})")
     }
 
@@ -561,10 +567,9 @@ internal object DjSet {
     }
 
     /**
-     * Where this song hands over. Four times in five, over one of its choruses (from the synced lyrics): usually the
-     * second, sometimes the third or another; the next song rises through that chorus and the old one is gone when it
-     * ends. Otherwise, or without known choruses: about a minute in (50-80 s inside a riddim run), or 40-75 % through.
-     * Always at least 35 s before the end, so no song plays out.
+     * Where this song hands over: about a minute in, the pace of the DJ mixes analysed (a change every ~66 s, most
+     * between 50 and 90 s). Over a chorus (from the synced lyrics) when one starts 45-90 s in; the next song rises
+     * through it and the old one is gone when it ends. Otherwise at 50-90 s. Always at least 35 s before the end.
      */
     private fun chooseMixPoint(d: Deck) {
         val dur = d.durationMs
@@ -572,27 +577,17 @@ internal object DjSet {
         val progress = d.progressMs + (SystemClock.uptimeMillis() - d.progressAt)
         val all = d.choruses ?: emptyList()
         val usable = all.withIndex().filter { (_, c) ->
-            c.startMs >= 40_000 && c.endMs <= dur - 10_000 && c.startMs >= progress + PREROLL_MS + 8_000
+            c.startMs in 45_000..90_000 && c.endMs <= dur - 10_000 && c.startMs >= progress + PREROLL_MS + 8_000
         }
-        if (usable.isNotEmpty() && Math.random() < 0.8) {
-            // second chorus most often, then the third, then any other
-            val weights = usable.map { (i, _) -> when (i) { 1 -> 0.55; 2 -> 0.25; else -> 0.2 / all.size } }
-            var pick = Math.random() * weights.sum()
-            var chosen = usable.last().value
-            for ((k, w) in weights.withIndex()) { pick -= w; if (pick <= 0) { chosen = usable[k].value; break } }
+        if (usable.isNotEmpty()) {
+            val chosen = usable.first().value
             d.mixAtMs = chosen.startMs; d.chorusEndMs = chosen.endMs
             Log.i(TAG, "${d.track?.title}: hands over in the chorus ${chosen.startMs / 1000}-${chosen.endMs / 1000} s")
             return
         }
         d.chorusEndMs = 0
         val inRun = next?.riddim != null && next?.riddim == d.track?.riddim
-        val r = Math.random()
-        var at = when {
-            inRun -> (50_000..80_000).random().toLong()
-            r < 0.35 -> (60_000..95_000).random().toLong()
-            r < 0.7 -> (dur * (0.4 + Math.random() * 0.2)).toLong()
-            else -> (dur * (0.6 + Math.random() * 0.15)).toLong()
-        }
+        var at = (if (inRun) 50_000..80_000 else 50_000..90_000).random().toLong()
         at = at.coerceAtMost(dur - 35_000).coerceAtLeast(PREROLL_MS + 20_000)
         d.mixAtMs = at
         Log.i(TAG, "${d.track?.title}: hands over at ${at / 1000} s of ${dur / 1000} s")
@@ -661,6 +656,7 @@ internal object DjSet {
                     val n = next!!
                     lookup(n)
                     markPlayed(n)
+                    if (faster && nextBpm > heardNow + 1.0) { tempoStepAt = now; Log.i(TAG, "tempo steps up to ${"%.1f".format(nextBpm)}, held from now") }
                     if (startOn(other, n)) { setState(State.STARTING_NEXT); prepareDrop(cur.track, n) } else next = null
                 }
                 status = "Now: ${cur.track?.title} · ${bpmText(cur.track)}  →  Next: ${next?.title ?: "choosing…"} · ${bpmText(next)}"
