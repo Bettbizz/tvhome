@@ -135,12 +135,14 @@ internal object DjMusic {
     fun pick(ctx: Context, cur: DjSet.Track?, left: List<DjSet.Track>, n: Int, recentKeys: List<String> = emptyList(),
              tempoNow: Double = 0.0): DjSet.Track? {
         if (left.isEmpty()) return null
-        // tempo first, strictly: songs whose own BPM is within 1 BPM of the tempo playing now (half / double time is
-        // the same groove), so the beatmatch only nudges by ~1 %; wider only when no song that close is left
+        // tempo first, strictly, and tempo only goes up: the next song is at most 2 BPM faster than what's playing
+        // (the playing song is then sped up to it) or slightly slower (it's then sped up, 3 % at most); closest first,
+        // a wider window only when no song that close is left
         val tempoPool = if (tempoNow <= 0) left else {
             val withBpm = left.mapNotNull { t -> info(ctx, t, fetch = false)?.bpm?.takeIf { it > 0 }?.let { t to fold(it) } }
             val now = fold(tempoNow)
-            listOf(1.0, 2.0, 3.0).asSequence().map { tol -> withBpm.filter { Math.abs(it.second - now) <= tol }.map { it.first } }
+            listOf(1.0, 2.0, 3.0).asSequence()
+                .map { tol -> withBpm.filter { val d = it.second - now; d <= minOf(tol, 2.0) && it.second >= now / 1.03 && Math.abs(d) <= tol }.map { it.first } }
                 .firstOrNull { it.isNotEmpty() }?.also { p -> if (p.isNotEmpty()) Log.i(TAG, "tempo ${"%.1f".format(now)}: ${p.size} songs within reach") }
                 ?: left
         }

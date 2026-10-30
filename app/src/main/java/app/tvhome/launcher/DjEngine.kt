@@ -56,6 +56,7 @@ import kotlin.math.sqrt
  *   gain <a|b> <0..1> <ms>                            lv <a> <b>   (deck levels after gain, 0..1, 8 per second)
  *   hint <a|b> <bpm>   the song's BPM if known        beat <a|b> <bpm as heard> <ms to its next downbeat> (every 2 s)
  *   duck <0..1> <ms>   whole-mix level (under the DJ's voice)
+ *   speed <a|b> <x> <ms>  speed a deck up gradually     needup <speed deck A needs> <bpm A> <bpm B>  (B is faster)
  *   stop                                              stopped
  */
 object DjEngine {
@@ -285,6 +286,16 @@ object DjEngine {
                     c.getOrNull(6)?.toLongOrNull() ?: 0)
             }
             "hint" -> deck(c.getOrNull(1))?.let { it.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0; it.beatFrames = 0.0 }
+            // speed a deck up (or set its speed) gradually: speed <a|b> <factor> <ms>; key lock keeps its pitch
+            "speed" -> synchronized(lock) {
+                val d = deck(c.getOrNull(1)) ?: return
+                val f = (c.getOrNull(2)?.toDoubleOrNull() ?: return).coerceIn(1.0, 1.06)
+                val now = outClock
+                val cur = d.rate.at(now) * (1 + d.corr)
+                d.corr = 0.0; d.integ = 0.0
+                d.rate.set(cur)
+                d.rate.ramp(now, (c.getOrNull(3)?.toLongOrNull() ?: 12000) * SR / 1000, cur, maxOf(cur, f))
+            }
             "duck" -> synchronized(lock) {
                 val g = (c.getOrNull(1)?.toDoubleOrNull() ?: 1.0).coerceIn(0.0, 1.0)
                 val now = outClock
@@ -429,8 +440,14 @@ object DjEngine {
         // slowed down since its own mix): A's beat in output frames is gF.beatFrames / A's speed
         val fromSpeed = from.rate.at(outClock) * (1 + from.corr)
         val rate = gT.beatFrames / gF.beatFrames * fromSpeed  // > 1: the new song is slower and gets sped up
-        val close = abs(ln(rate)) < 0.03                       // stretch by 3 % at most; further apart, no beatmatch
-        val r = if (close) rate else 1.0
+        // Tempo only goes up: the new song is never slowed. Faster than what's playing -> the playing song is sped up
+        // to it first ("needup <speed for deck A>", see "speed"), then matching again finds the two equal.
+        if (rate < 0.9995) {
+            val need = fromSpeed / rate
+            if (need <= 1.06) { out("needup ${"%.5f".format(need)} ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)}"); return }
+        }
+        val close = rate >= 0.9995 && ln(rate) < 0.03             // speed up by 3 % at most; further apart, no beatmatch
+        val r = if (close) maxOf(1.0, rate) else 1.0
         synchronized(lock) {
             val fromRate = from.rate.at(outClock)
             val posF = from.pos
@@ -800,17 +817,15 @@ object DjEngine {
                     mix[2 * i] *= limiterGain; mix[2 * i + 1] *= limiterGain
                 }
                 outClock += BLOCK
-                // mix finished: the new song drifts back to its own tempo over ~20 s (key lock keeps its pitch, so the
-                // drift isn't heard); staying matched would drag the whole set to the first song's tempo. The old deck
-                // is reset for its next turn
+                // mix finished: the new song stays on the tempo it was matched to (tempo only ever holds or goes up:
+                // nothing is slowed down); the old deck is reset for its next turn
                 if (outClock >= mixEnd) {
                     val to = mixTo; val from = mixFrom
                     mixEnd = Long.MAX_VALUE; lockUntil = 0
                     if (to != null) {
                         val r = to.rate.at(outClock) * (1 + to.corr)
                         to.corr = 0.0; to.integ = 0.0
-                        to.rate.set(r)
-                        if (abs(r - 1) > 0.0005) to.rate.ramp(outClock, SR * 20L, r, 1.0)
+                        to.rate.set(maxOf(1.0, r))                 // never below its own speed
                         out("faded ${to.name}")
                     }
                     from?.let { it.x.set(0.0); it.fxWet.set(0.0); it.reverbSend.set(0.0); it.echoSend.set(0.0); it.bass.set(1.0); it.fx = 0; it.held = false }

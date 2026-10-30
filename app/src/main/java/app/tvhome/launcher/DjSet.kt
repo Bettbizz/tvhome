@@ -30,7 +30,8 @@ import kotlin.math.roundToInt
 internal object DjSet {
     private const val TAG = "TvDj"
     private const val SPOTIFY = "com.spotify.tv.android"
-    private const val PREROLL_MS = 8_000L                    // the next song plays silently this long so its beat can be found
+    private const val PREROLL_MS = 8_000L
+    private const val SPEED_UP_MS = 12_000L                  // how gradually the playing song speeds up to a faster next one                    // the next song plays silently this long so its beat can be found
 
     class Track(val uri: String, val title: String, val artist: String) {
         var bpm: Double? = null      // null: not looked up yet; 0: unknown
@@ -62,7 +63,7 @@ internal object DjSet {
         var lookingUp = false
     }
 
-    private enum class State { IDLE, STARTING_NEXT, MATCHING, MIXING }
+    private enum class State { IDLE, STARTING_NEXT, MATCHING, SPEEDING_UP, MIXING }
 
     private val decks = arrayOf(Deck("a", "main"), Deck("b", "hidden"))
     private var live = 0                                        // index of the deck you hear
@@ -408,7 +409,7 @@ internal object DjSet {
         while (riddimQueue.isNotEmpty()) {
             val t = riddimQueue.removeFirst()
             val b = DjMusic.info(a, t, fetch = false)?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
-            if (now0 == null || b == null || Math.abs(b - now0) <= 2.0) { next = t; return }
+            if (now0 == null || b == null || (b - now0 <= 2.0 && b >= now0 / 1.03)) { next = t; return }
             Log.i(TAG, "riddim run: skip ${t.title} (${"%.1f".format(b)} BPM vs ${"%.1f".format(now0)})")
         }
         val cur = current
@@ -515,7 +516,11 @@ internal object DjSet {
                 val progress = cur.progressMs + (now - cur.progressAt)
                 if (cur.mixAtMs == 0L && next != null && (cur.choruses != null || progress > 15_000)) chooseMixPoint(cur)
                 // a chorus handover needs the next song ready (found its beat) before the chorus starts
-                val lead = PREROLL_MS + if (cur.chorusEndMs > 0) 5_000 else 0
+                // ...and when the next song is faster, the playing song first speeds up to it (SPEED_UP_MS) too
+                val heardNow = cur.beatBpm.takeIf { it > 0 } ?: cur.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
+                val nextBpm = next?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
+                val faster = heardNow > 0 && nextBpm > heardNow + 0.3
+                val lead = PREROLL_MS + (if (cur.chorusEndMs > 0) 5_000 else 0) + (if (faster) SPEED_UP_MS else 0)
                 val due = cur.mixAtMs > 0 && progress >= cur.mixAtMs - lead
                 val late = cur.durationMs > 0 && cur.durationMs - progress < 30_000
                 if (next != null && cur.playing && (mixNow || due || late) && progress > 15_000) {
@@ -540,6 +545,11 @@ internal object DjSet {
                 }
             }
             State.MATCHING -> if (now - stateSince > 6000) startMix(null)
+            // the playing song is being sped up to the next one's tempo; then match again (they're equal now)
+            State.SPEEDING_UP -> if (now - stateSince > SPEED_UP_MS + 800) {
+                send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0}")
+                setState(State.MATCHING)
+            }
             State.MIXING -> if (now - stateSince > mixLen + 20_000) finishMix()
         }
         animateGains()
@@ -684,6 +694,13 @@ internal object DjSet {
     private fun onEvent(line: String) {
         if (!running) return
         when {
+            line.startsWith("needup") -> if (state == State.MATCHING) {
+                // the next song is faster: speed the playing song up to it gradually (never slow the new one down)
+                val w = line.split(" ")
+                send("speed ${decks[live].name} ${w.getOrNull(1)} $SPEED_UP_MS")
+                Log.i(TAG, "speeding up ${current?.title} from ${w.getOrNull(2)} to ${w.getOrNull(3)} BPM")
+                setState(State.SPEEDING_UP)
+            }
             line.startsWith("matched") || line.startsWith("nomatch") -> if (state == State.MATCHING) startMix(if (line.startsWith("matched")) line else null)
             line.startsWith("faded") -> if (state == State.MIXING) finishMix()
             line.startsWith("error") -> Log.w(TAG, line)

@@ -61,8 +61,9 @@ internal object DjRiddim {
             score += if (energy != null && e != null) 3.0 * Math.abs(e - energy) else 0.5
             // tempo first: a riddim more than 2 BPM away from what's playing is a poor follow-up
             score += if (bpm != null && b != null) {
-                val gap = Math.abs(DjMusic.fold(b) - DjMusic.fold(bpm))
-                if (gap <= 2.0) gap * 0.15 else 1.5 + gap * 0.2
+                val d = DjMusic.fold(b) - DjMusic.fold(bpm)
+                // up to 2 BPM faster, or a little slower (sped up): fine; else a poor follow-up (tempo only goes up)
+                if (d <= 2.0 && DjMusic.fold(b) >= DjMusic.fold(bpm) / 1.03) Math.abs(d) * 0.15 else 1.5 + Math.abs(d) * 0.2
             } else 0.8
             Log.i(TAG, "next riddim candidate $name: energy ${e?.let { "%.2f".format(it) }}, ${b?.toInt()} BPM, score ${"%.2f".format(score)}")
             if (score < bestScore) { bestScore = score; best = name to songs }
