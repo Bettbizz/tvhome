@@ -81,6 +81,7 @@ internal object DjSet {
     private var stateSince = 0L
     private var mixNow = false
     private var songNo = 0
+    private val playedKeys = ArrayList<String>()                // keys of the songs played, for harmonic mixing
     // riddim runs; a riddim mix (set started from a song on a riddim) plays 5 songs per riddim, riddim after riddim
     private const val RIDDIM_SONGS = 5
     @Volatile private var riddimMix = false
@@ -114,7 +115,7 @@ internal object DjSet {
         app = ctx.applicationContext
         running = true
         pool.clear(); pool.addAll(tracks)
-        played.clear(); riddimQueue.clear(); riddimsDone.clear(); riddimChecked = null
+        played.clear(); riddimQueue.clear(); riddimsDone.clear(); riddimChecked = null; playedKeys.clear()
         riddimMix = false; nextRiddim = null; findingRiddim = false
         seedUri = seed?.uri
         decks.forEach { it.track = null; it.device = null; it.playing = false; it.mixAtMs = 0 }
@@ -342,7 +343,7 @@ internal object DjSet {
     private fun describe(t: Track?): String {
         val a = app ?: return ""
         t ?: return "-"
-        return "${t.title} (${t.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it).roundToInt() } ?: "?"} BPM, energy ${DjEnergy.of(a, t.uri)?.let { "%.2f".format(it) } ?: "?"})"
+        return "${t.title} (${t.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it).roundToInt() } ?: "?"} BPM, energy ${DjEnergy.of(a, t.uri)?.let { "%.2f".format(it) } ?: "?"}, key ${DjEnergy.keyOf(a, t.uri) ?: "?"})"
     }
 
     /** In the background: is the song on a riddim we haven't juggled yet? Then queue that riddim's popular songs. */
@@ -387,7 +388,7 @@ internal object DjSet {
         val cur = current
         var left = pool.filter { it.uri !in played && it.uri != cur?.uri }
         if (left.isEmpty()) { played.clear(); cur?.let { played.add(it.uri) }; left = pool.filter { it.uri != cur?.uri } }
-        next = DjMusic.pick(a, cur, left, songNo + 1)
+        next = DjMusic.pick(a, cur, left, songNo + 1, playedKeys)
         Log.i(TAG, "next after ${describe(cur)}: ${describe(next)} (arc ${"%.2f".format(DjMusic.energyTarget(songNo + 1))})")
     }
 
@@ -608,6 +609,7 @@ internal object DjSet {
         live = 1 - live
         next = null
         songNo++
+        decks[live].track?.let { t -> DjEnergy.keyOf(a, t.uri)?.let { playedKeys.add(it) } }
         old.device?.let { SpotifyApi.pause(a, old.api, it) }
         old.playing = false
         setState(State.IDLE)

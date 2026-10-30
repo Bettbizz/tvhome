@@ -89,6 +89,16 @@ internal object DjMusic {
         return (warm + waves + breather).coerceIn(0.35, 0.85)
     }
 
+    /**
+     * Steps between two keys on the Camelot wheel: 0 same key, 1 a neighbour (number +-1) or the relative
+     * major / minor (same number), 2 a two-step "energy boost", 3 or more anything further.
+     */
+    fun keySteps(a: String, b: String): Int {
+        val na = a.dropLast(1).toIntOrNull() ?: return 3; val nb = b.dropLast(1).toIntOrNull() ?: return 3
+        val d = Math.abs(na - nb).let { minOf(it, 12 - it) }
+        return if (a.last() == b.last()) d else d + 1
+    }
+
     /** Measured energy (DjEnergy, from the song's sound) or, failing that, the old guess from BPM and loudness. */
     private fun energyOf(ctx: Context, t: DjSet.Track, i: Info?): Pair<Double, Boolean> =
         DjEnergy.of(ctx, t.uri)?.let { it to true } ?: ((i?.energy ?: 0.5) to false)
@@ -122,7 +132,7 @@ internal object DjMusic {
      * of it is left (songs not looked up yet stay in, at a cost). Then tempo, energy and relevance; lower is better,
      * with a little randomness among the best three so sets don't repeat.
      */
-    fun pick(ctx: Context, cur: DjSet.Track?, left: List<DjSet.Track>, n: Int): DjSet.Track? {
+    fun pick(ctx: Context, cur: DjSet.Track?, left: List<DjSet.Track>, n: Int, recentKeys: List<String> = emptyList()): DjSet.Track? {
         if (left.isEmpty()) return null
         val ci = cur?.let { info(ctx, it) }
         val chosen = chosenGenres(ctx)
@@ -150,6 +160,14 @@ internal object DjMusic {
             // energy next: measured songs close to the target step win; songs not measured yet only by the guess
             val (e, measured) = energyOf(ctx, t, i)
             s += if (measured) 3.0 * abs(e - target) + (if (abs(e - target) > 0.15) 0.6 else 0.0) else 0.35 + 1.0 * abs(e - target)
+            // key: neighbours on the Camelot wheel mix in harmony; the same key a fourth time running is avoided so
+            // the set keeps moving
+            val ck = cur?.let { DjEnergy.keyOf(ctx, it.uri) }; val tk = DjEnergy.keyOf(ctx, t.uri)
+            if (ck != null && tk != null) {
+                val steps = keySteps(ck, tk)
+                s += when (steps) { 0 -> 0.0; 1 -> 0.12; 2 -> 0.45; else -> 1.0 }
+                if (steps == 0 && recentKeys.size >= 3 && recentKeys.takeLast(3).all { it == ck }) s += 0.35
+            } else s += 0.3
             // relevance: related artist; same artist twice running is avoided
             if (ci != null && i != null) {
                 if (i.artistId in rel) s -= 0.3

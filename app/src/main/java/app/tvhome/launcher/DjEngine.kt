@@ -36,7 +36,8 @@ import kotlin.math.sqrt
  * A mix: the next song plays silently on the other deck while both beats are found (0.05 BPM resolution). "match"
  * gives it the playing song's tempo (a small varispeed, at most ~6 %) and a delay so its downbeats land on the
  * playing song's downbeats; "mix" then runs one of the transitions below from that downbeat, timed in bars the way
- * DJs phrase a mix. During blends the beats are re-measured twice a second as they are heard and the incoming deck's
+ * DJs phrase a mix. Key lock: while a deck plays off its own speed it is time-stretched (WSOLA) instead of
+ * resampled, so its pitch never moves, only its tempo. During blends the beats are re-measured twice a second as they are heard and the incoming deck's
  * speed is nudged (a phase lock), so a small tempo error can't drift into a flam. Afterwards the new song eases back
  * to its own speed.
  *   blend / quick   the new song rises slowly over the whole blend (any number of bars, e.g. one chorus; quick = 4)
@@ -64,6 +65,10 @@ object DjEngine {
     private const val ENV = 3000                      // envelope blocks kept per deck (30 s)
     private const val LAG = SR * 8 / 100              // a deck at normal speed plays 80 ms behind its capture
     private const val SILENT = 150f
+    private const val WS_N = 1024                     // key lock slice (21 ms), hop half of it, search +-4 ms
+    private const val WS_HOP = WS_N / 2
+    private const val WS_SEARCH = 192
+    private val hann = FloatArray(WS_N) { (0.5 - 0.5 * Math.cos(2 * Math.PI * it / WS_N)).toFloat() }
 
     /** A value that follows timed ramps (output-clock frames); before the first ramp it holds `base`. */
     private class Auto(var base: Double) {
@@ -99,6 +104,11 @@ object DjEngine {
         val echoSend = Auto(0.0)
         var beatFrames = 0.0                          // capture frames per beat (from the last analysis)
         var hint = 0.0                                // BPM of its song from Deezer (0: unknown), see "hint"
+        // key lock (WSOLA time-stretch): overlapping windowed slices of the ring, each placed where it best continues
+        // the previous one, so the tempo changes and the pitch doesn't
+        val ws = Wsola()
+        var stretching = false
+        var leaveFade = 0                             // samples left of the crossfade back to plain playback
         // filter / effect state
         val lp = FloatArray(2)
         val flange = Array(2) { FloatArray(4096) }; var flangeIdx = 0
@@ -107,6 +117,15 @@ object DjEngine {
         // beat envelope (filled by the capture thread)
         val envAll = FloatArray(ENV); val envLow = FloatArray(ENV); val rms = FloatArray(ENV)
         @Volatile var envBlocks = 0L
+    }
+
+    private class Wsola {
+        val acc = FloatArray(WS_N * 2)
+        val out = FloatArray(WS_HOP * 2)
+        var outIdx = WS_HOP                           // next sample of `out` to hand out (WS_HOP = empty)
+        var prevStart = 0L
+        var started = false
+        fun reset() { acc.fill(0f); outIdx = WS_HOP; started = false }
     }
 
     private class Grid(val beatFrames: Double, val downbeat: Double, val bpm: Double, val score: Double, val phaseBlock: Double)
@@ -557,6 +576,48 @@ object DjEngine {
 
     // ---------------- output ----------------
 
+    private fun ringAt(d: Deck, i: Long, ch: Int): Float = d.ring[(((i % RING) + RING) % RING * 2 + ch).toInt()].toFloat()
+
+    /** Add one windowed slice starting at input frame `start` into the deck's WSOLA accumulator. */
+    private fun addSlice(d: Deck, start: Long) {
+        val w = d.ws
+        for (k in 0 until WS_N) {
+            val g = hann[k]
+            w.acc[2 * k] += ringAt(d, start + k, 0) * g
+            w.acc[2 * k + 1] += ringAt(d, start + k, 1) * g
+        }
+    }
+
+    /**
+     * Next hop of key-locked audio for a deck: the slice for this hop starts near `nominal` (where the deck is in its
+     * song now), moved by up to +-4 ms to where it best matches what naturally follows the previous slice.
+     */
+    private fun wsolaHop(d: Deck, nominal: Long) {
+        val w = d.ws
+        if (!w.started) { addSlice(d, nominal - WS_HOP); w.prevStart = nominal - WS_HOP; w.started = true }
+        val target = w.prevStart + WS_HOP
+        var bestD = 0; var best = Float.NEGATIVE_INFINITY
+        var off = -WS_SEARCH
+        while (off <= WS_SEARCH) {
+            var c = 0f
+            var k = 0
+            while (k < WS_HOP) {
+                val s = nominal + off + k
+                c += (ringAt(d, s, 0) + ringAt(d, s, 1)) * (ringAt(d, target + k, 0) + ringAt(d, target + k, 1))
+                k += 4
+            }
+            if (c > best) { best = c; bestD = off }
+            off += 2
+        }
+        val start = nominal + bestD
+        addSlice(d, start)
+        w.prevStart = start
+        System.arraycopy(w.acc, 0, w.out, 0, WS_HOP * 2)
+        System.arraycopy(w.acc, WS_HOP * 2, w.acc, 0, WS_HOP * 2)
+        java.util.Arrays.fill(w.acc, WS_HOP * 2, WS_N * 2, 0f)
+        w.outIdx = 0
+    }
+
     private fun sampleAt(d: Deck, pos: Double, ch: Int): Float {
         val i = Math.floor(pos).toLong(); val fr = (pos - i).toFloat()
         val k0 = (((i % RING + RING) % RING) * 2 + ch).toInt()
@@ -635,13 +696,30 @@ object DjEngine {
                             val t = (clock - d.rewindStart).toDouble() / d.rewindLen
                             if (t < 1) { rate = -2.6 * (1 - t).pow(1.3); rg = (1 - 0.4 * t).toFloat() } else d.rewindStart = Long.MAX_VALUE
                         }
+                        // key lock: off its own speed (and not spinning back) the deck is time-stretched, not resampled
+                        val stretch = haveSound && rate > 0 && abs(rate - 1) > 0.0005
+                        if (stretch != d.stretching) {
+                            if (stretch) d.ws.reset() else d.leaveFade = WS_HOP
+                            d.stretching = stretch
+                        }
+                        val useWs = d.stretching || d.leaveFade > 0
+                        var wl = 0f; var wr = 0f
+                        if (useWs && haveSound) {
+                            if (d.ws.outIdx >= WS_HOP) wsolaHop(d, Math.floor(d.pos).toLong())
+                            wl = d.ws.out[2 * d.ws.outIdx]; wr = d.ws.out[2 * d.ws.outIdx + 1]; d.ws.outIdx++
+                        }
                         if (haveSound && g > 0f) {
                             val bassG = d.bass.at(clock).toFloat()
                             val wet = d.fxWet.at(clock).toFloat()
                             val rs = d.reverbSend.at(clock).toFloat()
                             val es = d.echoSend.at(clock).toFloat()
                             for (ch in 0..1) {
-                                val v = sampleAt(d, d.pos, ch)
+                                val direct = if (d.stretching) 0f else sampleAt(d, d.pos, ch)
+                                val v = when {
+                                    d.stretching -> if (ch == 0) wl else wr
+                                    d.leaveFade > 0 -> { val f = d.leaveFade.toFloat() / WS_HOP; (if (ch == 0) wl else wr) * f + direct * (1 - f) }
+                                    else -> direct
+                                }
                                 d.lp[ch] += lpAlpha * (v - d.lp[ch])
                                 var o = d.lp[ch] * bassG + (v - d.lp[ch])
                                 o = effect(d, ch, o, wet, clock) * g * rg
@@ -652,6 +730,7 @@ object DjEngine {
                             }
                         }
                         d.flangeIdx++
+                        if (d.leaveFade > 0 && !d.stretching) { d.leaveFade--; if (d.leaveFade == 0) d.ws.reset() }
                         if (haveSound) d.pos += rate
                     }
                     d.level = d.level * 0.7 + 0.3 * min(1.0, sqrt(sum / (BLOCK * 2)) / 12000)
