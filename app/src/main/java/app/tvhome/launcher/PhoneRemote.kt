@@ -166,13 +166,7 @@ internal object PhoneRemote {
             val head = if (data != null) "200 OK" else "404 Not Found"
             val body = data ?: ByteArray(0)
             val out = c.getOutputStream()
-            out.write("HTTP/1.1 $head
-Content-Type: $type
-Content-Length: ${body.size}
-Cache-Control: no-store
-Connection: close
-
-".toByteArray())
+            out.write("HTTP/1.1 $head\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
             out.write(body); out.flush()
             return
         }
