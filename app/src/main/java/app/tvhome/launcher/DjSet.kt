@@ -134,6 +134,21 @@ internal object DjSet {
     private fun tempoOf(d: Deck): Double = d.beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) }
         ?: d.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }?.let { if (it < 90) it * 2 else it } ?: 113.0
 
+    /**
+     * How long a clean blend lasts in each genre, from the overlaps measured in the DJ mixes: about 10 bars everywhere
+     * (R&B 31 s, riddims 28-30 s, Genge and Bongo 27 s, a mixed set 23 s); Amapiano has its own (amapianoBars).
+     */
+    private fun blendSeconds(t: Track?): Double {
+        val a = app ?: return 25.0
+        val ids = DjMusic.chosenGenres(a).toMutableSet()
+        t?.let { DjMusic.info(a, it, fetch = false)?.genreId }?.let { ids.add(it) }
+        return when {
+            t?.riddim != null || DjMusic.reggaeChosen(a) || DjMusic.REGGAE in ids || 165L in ids || 169L in ids -> 30.0
+            -2L in ids || -3L in ids -> 27.0
+            else -> 25.0
+        }
+    }
+
     /** An Amapiano blend: whole 8-bar phrases, as close to 100 s as the tempo allows (48 bars at 113 BPM). */
     private fun amapianoBars(d: Deck): Int = maxOf(16, (100.0 / (240.0 / tempoOf(d)) / 8).roundToInt() * 8)
 
@@ -797,37 +812,26 @@ internal object DjSet {
         if (w != null) { cur.track?.measured = bpm; other.track?.measured = bpmTo }
         // the engine only varispeeds when the tempos are within reach; rate 1 with different tempos means no match
         val matchedOk = matched != null && (rate != 1.0 || abs(ln(bpmTo / bpm)) < 0.01)
-        val sameRiddim = other.track?.riddim != null && other.track?.riddim == cur.track?.riddim
-        val r = Math.random()
         val chorus = cur.chorusEndMs > 0
-        // Amapiano (chosen, or both songs): a long clean blend on the beat, no echo, reverb or effects
-        val smooth = matchedOk && other.track?.let { amapiano(cur.track, it) } == true
-        // riddims, the same way but shorter: ~30 s, the overlap in the riddim mixes analysed (10-11 bars)
-        val riddimBlend = matchedOk && !smooth && cur.track?.riddim != null && other.track?.riddim != null
-        // echo-outs one changeover in twenty (any kind, chorus ones too); no rewinds (they sounded odd in a set)
+        // Every genre mixes the same way when the beats line up: a clean blend on the beat, only its length differs
+        // (blendSeconds). When they can't line up, a short cut (a long blend would clash); an echo-out one time in twenty
         val style = when {
-            smooth || riddimBlend -> "blend"
+            matchedOk -> "blend"
             Math.random() < 0.05 -> "echo"
-            chorus -> "blend"
-            !matchedOk -> "cut"                       // beats can't line up: keep the overlap short (two bars)
-            sameRiddim -> if (r < 0.3) "cut" else if (r < 0.7) "quick" else "blend"
-            else -> if (r < 0.7) "blend" else "quick"
+            else -> "cut"
         }
-        // blends last ~20-30 s: the bar count (8, 16 or 32) closest to ~24 s at this tempo
         val barSec = 240.0 / bpm
-        var bars = listOf(8, 16, 32).minByOrNull { abs(it * barSec - 24) } ?: 16
+        var bars = 8
         var inMs = 0L
-        // Amapiano: ~100 s (48 bars at 113 BPM), in whole 8-bar phrases
-        if (smooth) bars = amapianoBars(cur)
-        if (riddimBlend) bars = maxOf(8, (30.0 / barSec / 4).roundToInt() * 4)
-        if (chorus && !smooth && !riddimBlend) {
-            // over the chorus: start at its first line, last as many bars as it does
+        if (matchedOk) bars = if (other.track?.let { amapiano(cur.track, it) } == true) amapianoBars(cur)
+            else maxOf(8, (blendSeconds(cur.track) / barSec / 4).roundToInt() * 4)
+        else if (chorus) {
+            // over the chorus: start at its first line
             val progress = cur.progressMs + (SystemClock.uptimeMillis() - cur.progressAt)
             inMs = (cur.mixAtMs - progress).coerceAtLeast(0)
-            bars = ((cur.chorusEndMs - cur.mixAtMs) / 1000.0 / barSec).roundToInt().coerceIn(8, 24)
         }
-        // Amapiano and riddims: clean blends with an outro tail (echo out, filter out, or both) in the old song's last moments
-        val fx = if (smooth || riddimBlend) listOf("clean-echo", "clean-echo", "clean-filter", "clean-dub").random() else if (style == "blend" || style == "quick") listOf("none", "none", "flanger", "phaser").random() else "none"
+        // clean blends end with an outro tail (echo out, filter out, or both) in the old song's last moments
+        val fx = if (matchedOk) listOf("clean-echo", "clean-echo", "clean-filter", "clean-dub").random() else "none"
         send("mix ${cur.name} ${other.name} $style $bars $fx $inMs")
         mixStartAt = SystemClock.uptimeMillis() + inMs
         playDrop(inMs + 600)
