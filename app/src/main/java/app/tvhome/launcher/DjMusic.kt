@@ -135,6 +135,16 @@ internal object DjMusic {
     fun pick(ctx: Context, cur: DjSet.Track?, left: List<DjSet.Track>, n: Int, recentKeys: List<String> = emptyList(),
              tempoNow: Double = 0.0): DjSet.Track? {
         if (left.isEmpty()) return null
+        // genres you chose are a rule, applied before anything else: only songs in them (a song Deezer has no genre
+        // for counts as reggae when its artist is tagged dancehall / roots); the tempo window then works within them.
+        // Only if none of your genres is left at all does the set play on with what there is
+        val chosen0 = chosenGenres(ctx)
+        val inChosen = if (chosen0.isEmpty()) left else left.filter { t ->
+            val g = info(ctx, t, fetch = false)?.genreId ?: 0
+            g in chosen0 || (g == 0L && REGGAE in chosen0 && DjStyle.of(ctx, t, fetch = false)?.kind != null)
+        }
+        if (chosen0.isNotEmpty()) Log.i(TAG, "genres: ${inChosen.size} of ${left.size} songs left are in your genres")
+        @Suppress("NAME_SHADOWING") val left = inChosen.ifEmpty { left }
         // tempo first, strictly, and tempo only goes up: the next song is at most 2 BPM faster than what's playing
         // (the playing song is then sped up to it) or slightly slower (it's then sped up, 3 % at most); closest first,
         // a wider window only when no song that close is left
