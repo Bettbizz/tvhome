@@ -68,7 +68,7 @@ internal object DjSet {
         var lookingUp = false
     }
 
-    private enum class State { IDLE, STARTING_NEXT, MATCHING, SPEEDING_UP, MIXING }
+    private enum class State { IDLE, SPEEDING_FIRST, STARTING_NEXT, MATCHING, SPEEDING_UP, MIXING }
 
     private val decks = arrayOf(Deck("a", "main"), Deck("b", "hidden"))
     private var live = 0                                        // index of the deck you hear
@@ -760,6 +760,7 @@ internal object DjSet {
                 val late = cur.durationMs > 0 && cur.durationMs - progress < 30_000
                 if (next != null && cur.playing && (mixNow || due || late) && progress > 15_000) {
                     if (mixNow || late) cur.chorusEndMs = 0          // not waiting for a chorus
+                    val urgent = mixNow || late
                     mixNow = false
                     val n = next!!
                     lookup(n)
@@ -773,9 +774,21 @@ internal object DjSet {
                             Log.i(TAG, "tempo now held at ${"%.1f".format(nextBpm)}")
                         }
                     }
-                    if (startOn(other, n)) { setState(State.STARTING_NEXT); prepareDrop(cur.track, n) } else next = null
+                    // a faster next song waits: the playing song climbs to its tempo first, then it starts from
+                    // the top (started now, it would play silently through the climb and come in halfway through)
+                    if (faster && !urgent && cur.beatBpm > 0) {
+                        speedingUpMs = speedUpMs(heardNow, nextBpm)
+                        send("speedto ${cur.name} ${"%.2f".format(java.util.Locale.US, cur.beatBpm * nextBpm / heardNow)} $speedingUpMs")
+                        Log.i(TAG, "speeding up ${cur.track?.title} from ${"%.2f".format(heardNow)} to ${"%.2f".format(nextBpm)} BPM over ${speedingUpMs / 1000} s, then ${n.title}")
+                        setState(State.SPEEDING_FIRST)
+                    } else if (startOn(other, n)) { setState(State.STARTING_NEXT); prepareDrop(cur.track, n) } else next = null
                 }
                 status = "Now: ${cur.track?.title} · ${bpmText(cur.track)}  →  Next: ${next?.title ?: "choosing…"} · ${bpmText(next)}"
+            }
+            State.SPEEDING_FIRST -> if (now - stateSince > speedingUpMs + 800) {
+                val n = next
+                if (n != null && startOn(other, n)) { setState(State.STARTING_NEXT); prepareDrop(cur.track, n) }
+                else { next = null; setState(State.IDLE) }
             }
             State.STARTING_NEXT -> {
                 refresh(other, 1_000)
@@ -791,8 +804,14 @@ internal object DjSet {
             State.MATCHING -> if (now - stateSince > 6000) startMix(null)
             // the playing song is being sped up to the next one's tempo; then match again (they're equal now)
             State.SPEEDING_UP -> if (now - stateSince > speedingUpMs + 800) {
-                send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0}")
-                setState(State.MATCHING)
+                val n = next
+                if (speedingUpMs > 8_000 && n != null && startOn(other, n)) {
+                    // a long climb found only once the song had started: it played through it, so from the top again
+                    setState(State.STARTING_NEXT)
+                } else {
+                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0}")
+                    setState(State.MATCHING)
+                }
             }
             State.MIXING -> if (now - stateSince > mixLen + 20_000) finishMix()
         }
@@ -908,7 +927,7 @@ internal object DjSet {
      * ear to notice (2 BPM over 40 s); at least 20 s, at most 60 s.
      */
     private fun speedUpMs(fromBpm: Double, toBpm: Double) =
-        ((toBpm - fromBpm).coerceAtLeast(0.0) / SPEED_UP_BPM_PER_S * 1000).toLong().coerceIn(20_000, 60_000)
+        ((toBpm - fromBpm).coerceAtLeast(0.0) / SPEED_UP_BPM_PER_S * 1000).toLong().coerceIn(4_000, 60_000)
 
     /** A short voice drop now, over the music, to try the drop level (Menu > AI DJ > Drop level, or the phone). */
     fun testDrop() {

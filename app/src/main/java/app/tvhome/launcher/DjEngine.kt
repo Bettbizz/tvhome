@@ -333,6 +333,17 @@ object DjEngine {
                 d.rate.set(cur)
                 d.rate.ramp(now, (c.getOrNull(3)?.toLongOrNull() ?: 12000) * SR / 1000, cur, maxOf(cur, f))
             }
+            // the same to a tempo as heard: speedto <a|b> <bpm> <ms>
+            "speedto" -> synchronized(lock) {
+                val d = deck(c.getOrNull(1)) ?: return
+                if (d.beatFrames <= 0) return
+                val f = ((c.getOrNull(2)?.toDoubleOrNull() ?: return) / (60.0 * SR / d.beatFrames)).coerceIn(1.0, 1.06)
+                val now = outClock
+                val cur = d.rate.at(now) * (1 + d.corr)
+                d.corr = 0.0; d.corrT = 0.0; d.integ = 0.0
+                d.rate.set(cur)
+                d.rate.ramp(now, (c.getOrNull(3)?.toLongOrNull() ?: 12000) * SR / 1000, cur, maxOf(cur, f))
+            }
             "duck" -> synchronized(lock) {
                 val g = (c.getOrNull(1)?.toDoubleOrNull() ?: 1.0).coerceIn(0.0, 1.0)
                 val now = outClock
