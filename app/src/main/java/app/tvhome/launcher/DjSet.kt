@@ -614,7 +614,7 @@ internal object DjSet {
         main.postDelayed({
             if (!running) return@postDelayed
             val toDown = untilBeat(true).let { if (it < 300) it + (240000 / decks[live].beatBpm.coerceAtLeast(60.0)).toLong() else it }
-            send("duck 0.4 ${(toDown - 50).coerceIn(250, 600)}")
+            send("duck 0.9 ${(toDown - 50).coerceIn(250, 600)}")   // a gentle 10 % dip: the music stays full under the voice
             main.postDelayed({
                 DjVoice.play(files, gapMs = { untilBeat(false).coerceAtLeast(120) }) {
                     main.postDelayed({ send("duck 1 900") }, untilBeat(false))

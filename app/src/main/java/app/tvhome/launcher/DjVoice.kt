@@ -19,7 +19,7 @@ import java.util.Calendar
  * piece is recorded once and kept (files/voice), so fixed lines, song and riddim names and times are free when they
  * come back. New recordings use the cheaper Flash model and stop near the free allowance (9,000 characters a month),
  * after which only saved pieces are used. DjSet decides when (about one mix in three, every new riddim run) and
- * dips the music under the voice (DjEngine "duck").
+ * dips the music about 10 % under the voice (DjEngine "duck"), so it never sounds like a silent gap.
  */
 internal object DjVoice {
     private const val TAG = "TvDj"
