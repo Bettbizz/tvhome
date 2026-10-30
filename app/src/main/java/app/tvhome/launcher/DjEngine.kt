@@ -424,7 +424,8 @@ object DjEngine {
      * then take the processor from the sound. The engine runs as root, so it may.
      */
     private fun realtime(prio: Int) {
-        try { Runtime.getRuntime().exec(arrayOf("chrt", "-f", "-p", "$prio", "${android.os.Process.myTid()}")).waitFor() } catch (_: Throwable) {}
+        // toybox chrt: -p <thread> <priority>
+        try { Runtime.getRuntime().exec(arrayOf("/system/bin/chrt", "-f", "-p", "${android.os.Process.myTid()}", "$prio")).waitFor() } catch (_: Throwable) {}
     }
 
     private fun capture(rec: AudioRecord, d: Deck) {
