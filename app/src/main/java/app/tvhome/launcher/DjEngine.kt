@@ -321,7 +321,8 @@ object DjEngine {
     }
 
     private fun envelope(d: Deck, from: Long, to: Long): Pair<Long, FloatArray>? {
-        val k0 = max(from / BLOCK, d.envBlocks - ENV + 1)
+        // never before the first block captured (a deck just started has less history than asked for)
+        val k0 = maxOf(from / BLOCK, d.envBlocks - ENV + 1, 0L)
         val k1 = min(to / BLOCK, d.envBlocks)
         val n = (k1 - k0).toInt()
         if (n < 300) return null
@@ -424,22 +425,28 @@ object DjEngine {
      * last 4 s at its own tempo) and nudge the incoming deck's speed so its beats sit on the outgoing deck's.
      */
     private fun phaseLock() {
-        while (running) {
-            Thread.sleep(500)
-            val from = mixFrom ?: continue; val to = mixTo ?: continue
-            val now = outClock
-            if (now < lockFrom || now > lockUntil || from.beatFrames <= 0 || to.beatFrames <= 0) continue
-            val hF = heardBeat(from) ?: continue
-            val hT = heardBeat(to) ?: continue
-            val beatOut = from.beatFrames / from.rate.at(now)
-            var e = (hT - hF) % beatOut
-            if (e > beatOut / 2) e -= beatOut
-            if (e < -beatOut / 2) e += beatOut
-            val en = e / beatOut                                     // > 0: the new song's beat is late
-            synchronized(lock) {
-                to.integ = (to.integ + 0.004 * en).coerceIn(-0.004, 0.004)
-                to.corr = (0.12 * en + to.integ).coerceIn(-0.008, 0.008)
-            }
+        while (running) try {
+            phaseLockOnce()
+        } catch (e: Throwable) {
+            out("error lock: $e")                                // a measurement must never stop the set
+        }
+    }
+
+    private fun phaseLockOnce() {
+        Thread.sleep(500)
+        val from = mixFrom ?: return; val to = mixTo ?: return
+        val now = outClock
+        if (now < lockFrom || now > lockUntil || from.beatFrames <= 0 || to.beatFrames <= 0) return
+        val hF = heardBeat(from) ?: return
+        val hT = heardBeat(to) ?: return
+        val beatOut = from.beatFrames / from.rate.at(now)
+        var e = (hT - hF) % beatOut
+        if (e > beatOut / 2) e -= beatOut
+        if (e < -beatOut / 2) e += beatOut
+        val en = e / beatOut                                     // > 0: the new song's beat is late
+        synchronized(lock) {
+            to.integ = (to.integ + 0.004 * en).coerceIn(-0.004, 0.004)
+            to.corr = (0.12 * en + to.integ).coerceIn(-0.008, 0.008)
         }
     }
 
@@ -451,7 +458,7 @@ object DjEngine {
     private fun beatReport() {
         while (running) {
             Thread.sleep(2000)
-            for (d in decks) {
+            for (d in decks) try {
                 val cap = d.cap
                 if (d.level < 0.01 && d.x.at(outClock) <= 0.0) continue
                 val g = analyze(d, cap - SR * 8, cap, d.hint) ?: continue
@@ -462,6 +469,8 @@ object DjEngine {
                 while (db < d.pos) db += bar
                 val ms = ((db - d.pos) / rate * 1000 / SR).toLong()
                 out("beat ${d.name} ${"%.2f".format(g.bpm * rate)} $ms")
+            } catch (e: Throwable) {
+                out("error beat ${d.name}: $e")                 // a measurement must never stop the set
             }
         }
     }
