@@ -165,6 +165,17 @@ object DjEngine {
     fun main(args: Array<String>) {
         val uids = args.mapNotNull { it.toIntOrNull() }
         if (uids.size != 2) { out("error need two uids"); return }
+        // one engine at a time: an older one still running (its DJ gone, e.g. the app was updated) is stopped first,
+        // or the two would both play
+        val pidFile = java.io.File("/data/local/tmp/djengine.pid")
+        try {
+            pidFile.readText().trim().toIntOrNull()?.let { old ->
+                if (old != android.os.Process.myPid() && java.io.File("/proc/$old/cmdline").readText().contains("DjEngine")) {
+                    android.os.Process.killProcess(old); Thread.sleep(300)
+                }
+            }
+        } catch (_: Throwable) {}
+        try { pidFile.writeText(android.os.Process.myPid().toString()) } catch (_: Throwable) {}
         Looper.prepareMainLooper()
         val recs: List<AudioRecord>
         try {
@@ -190,12 +201,21 @@ object DjEngine {
         )
         // the sound comes first: capture and playback at top priority, the measuring threads low so they never starve it
         threads.forEachIndexed { i, t -> t.priority = if (i < 3) Thread.MAX_PRIORITY else Thread.MIN_PRIORITY; t.start() }
+        // the DJ pings every 10 s: an engine that hears nothing for 30 s has lost its DJ and ends itself
+        lastInput = android.os.SystemClock.uptimeMillis()
+        Thread {
+            while (true) {
+                Thread.sleep(5000)
+                if (android.os.SystemClock.uptimeMillis() - lastInput > 30_000) { out("stopped (no DJ)"); System.exit(0) }
+            }
+        }.apply { isDaemon = true }.start()
         // Commands on their own thread: the main thread runs the looper the focus callbacks arrive on
         Thread {
             try {
                 val input = BufferedReader(InputStreamReader(System.`in`))
                 while (running) {
                     val line = input.readLine() ?: break
+                    lastInput = android.os.SystemClock.uptimeMillis()
                     command(line.trim().split(" "))
                 }
             } catch (_: Throwable) {
@@ -832,6 +852,7 @@ object DjEngine {
     // ---------------- the mix for the phone (PhoneRemote /live.aac) ----------------
 
     @Volatile private var outTrack: AudioTrack? = null
+    @Volatile private var lastInput = 0L                    // uptime of the last command from the DJ (incl. "ping")
     private val tapQ = java.util.concurrent.ArrayBlockingQueue<ShortArray>(300)     // 3 s of 10 ms blocks
     @Volatile private var tapOn = false
 

@@ -232,6 +232,11 @@ internal object DjSet {
             val d = TvSystem.openDadb(a)
             val s = d.openShell("su 0 sh -c 'CLASSPATH=$apk exec app_process /system/bin app.tvhome.launcher.DjEngine $uidA $uidB'")
             dadb = d; stream = s
+            // the engine ends itself if it hears nothing from the DJ for 30 s (so it can't outlive a set): a ping
+            // every 10 s from its own timer, whatever the set is busy with, for as long as this engine is ours
+            Thread {
+                while (stream === s) { send("ping"); Thread.sleep(10_000) }
+            }.apply { isDaemon = true }.start()
             val ready = java.util.concurrent.ArrayBlockingQueue<String>(1)
             Thread {
                 val buf = StringBuilder()
