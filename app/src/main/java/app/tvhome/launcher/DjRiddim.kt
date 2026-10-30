@@ -61,14 +61,14 @@ internal object DjRiddim {
 
     private fun norm(s: String) = s.lowercase().substringBefore(" - ").substringBefore(" (").replace(Regex("[^a-z0-9]"), "")
 
-    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    internal fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     /** A Deezer API call (JSON, or null). */
-    private fun deezer(path: String): JSONObject? = try {
+    internal fun deezer(path: String): JSONObject? = try {
         JSONObject(URL("https://api.deezer.com$path").readText()).takeIf { !it.has("error") }
     } catch (e: Exception) { Log.w(TAG, "deezer $path: $e"); null }
 
-    private fun items(o: JSONObject?): List<JSONObject> = o?.optJSONArray("data")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList()
+    internal fun items(o: JSONObject?): List<JSONObject> = o?.optJSONArray("data")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList()
 
     // ---------------- which riddim a song is on ----------------
 

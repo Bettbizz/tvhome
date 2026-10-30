@@ -6,12 +6,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Backs up the launcher's settings (favourites, playlists, pinned channels/matches, per-app profiles, resume, ARC
+ * Backs up the launcher's settings (favourites, pinned channels/matches, per-app profiles, resume, ARC
  * choice…) to a single file in Download, and restores them. Lets a reinstall or wipe keep your setup. The file is
  * written/read through the adb shell (Android blocks direct writes to shared storage).
  */
 internal object Backup {
-    private val stores = listOf("tvhome", "playlists", "catalog", "profiles")
+    private val stores = listOf("tvhome", "catalog", "profiles")
     const val PATH = "/sdcard/Download/bizzfy-settings.json"
 
     /** Build the backup JSON for all stores. */

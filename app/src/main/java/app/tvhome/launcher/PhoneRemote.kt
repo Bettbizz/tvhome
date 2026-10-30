@@ -338,10 +338,6 @@ internal object PhoneRemote {
             .put("msg", if (System.currentTimeMillis() - DjSet.lastMessageAt < 90_000) DjSet.lastMessage else "")
             .put("now", DjSet.current?.let { track(it) }).put("next", DjSet.next?.let { track(it) })
             .put("last", DjSet.lastSong(app)?.let { track(it) })
-            .put("playlists", JSONArray(Playlists.ids(app).map { id ->
-                val pl = Playlists.cached(app, id)
-                JSONObject().put("id", id).put("name", pl?.name ?: "Playlist").put("count", pl?.songs?.size ?: 0)
-            }))
             .put("genres", JSONArray(DjMusic.genres.map { (id, name) -> JSONObject().put("id", id).put("name", name).put("on", id in chosen) }))
             .put("auto", chosen.isEmpty())
             .put("recent", JSONArray(DjRecent.load(app).map { track(it) }))
@@ -351,26 +347,12 @@ internal object PhoneRemote {
             .put("brainDown", DjBrain.unreachableAt > 0 && System.currentTimeMillis() - DjBrain.unreachableAt < 600_000)
     }
 
-    /** Your playlists' songs matching the words, and up to 20 from Spotify. */
+    /** Up to 20 songs from Spotify search. */
     private fun search(app: Context, query: String): JSONObject {
-        val ql = query.trim().lowercase()
-        val local = if (ql.isEmpty()) emptyList() else DjSet.tracksFrom(app, Playlists.ids(app)).distinctBy { it.uri }
-            .filter { it.title.lowercase().contains(ql) || it.artist.lowercase().contains(ql) }.take(30)
-        val spotify = if (ql.length < 2) emptyList() else SpotifyApi.searchTracks(app, query.trim(), 20)
-            .filter { s -> local.none { it.uri == s.uri } }.map { DjSet.Track(it.uri, it.title, it.artist) }
-        return JSONObject().put("local", JSONArray(local.map { track(it) })).put("spotify", JSONArray(spotify.map { track(it) }))
+        val spotify = if (query.trim().length < 2) emptyList() else SpotifyApi.searchTracks(app, query.trim(), 20)
+            .map { DjSet.Track(it.uri, it.title, it.artist) }
+        return JSONObject().put("local", JSONArray()).put("spotify", JSONArray(spotify.map { track(it) }))
             .put("spotifyOk", SpotifyApi.lastSearchOk)
-    }
-
-    /** Song lists of the chosen playlists, loading any not fetched yet (up to 15 s). */
-    private fun loaded(app: Context, ids: List<String>): List<DjSet.Track> {
-        val missing = ids.filter { Playlists.cached(app, it) == null }
-        if (missing.isNotEmpty()) {
-            val done = CountDownLatch(missing.size)
-            missing.forEach { id -> main.post { Playlists.load(app, id) { done.countDown() } } }
-            done.await(15, TimeUnit.SECONDS)
-        }
-        return DjSet.tracksFrom(app, ids)
     }
 
     private fun djAct(app: Context, q: Map<String, String>) {
@@ -379,13 +361,6 @@ internal object PhoneRemote {
             "skipnext" -> DjSet.skipNext()
             "stop" -> onMain { DjSet.stop() }
             "restart" -> onMain { DjSet.restart(app) }
-            "playlist" -> if (!DjSet.running) {
-                val ids = Playlists.ids(app)
-                val which = if (q["id"] == "all") ids else ids.filter { it == q["id"] }
-                val tracks = loaded(app, which)
-                val name = if (q["id"] == "all") "all playlists" else Playlists.cached(app, which.firstOrNull() ?: "")?.name ?: "your playlist"
-                if (tracks.size >= 2) onMain { DjSet.start(app, name, tracks, app.packageName) }
-            }
             "song" -> if (!DjSet.running) {
                 val t = DjSet.Track(q["u"] ?: return, q["t"] ?: "", q["ar"] ?: "")
                 DjRecent.add(app, t)

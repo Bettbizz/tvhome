@@ -132,16 +132,9 @@ internal object TvMenus {
                 })
             }
         }
-        if (Playlists.ids(ctx).isNotEmpty()) {
-            items.add(OverlayPanel.Item("☰", "Playlists", "Your Spotify playlists and their songs") {
-                showPlaylists(ctx, panel, topPkg, ui, back)
-            })
-        }
-        if (Playlists.ids(ctx).isNotEmpty() || DjSet.running) {
-            items.add(OverlayPanel.Item("🎧", "AI DJ", if (DjSet.running) DjSet.status.ifEmpty { "Playing a DJ set" } else "Mixes your playlists like a DJ") {
-                showDj(ctx, panel, topPkg, ui, back)
-            })
-        }
+        items.add(OverlayPanel.Item("🎧", "AI DJ", if (DjSet.running) DjSet.status.ifEmpty { "Playing a DJ set" } else "Mixes songs like a DJ, from one you pick") {
+            showDj(ctx, panel, topPkg, ui, back)
+        })
         if (wl) {
             val video = WatchListen.videoPkg(ctx)
             if (topPkg != video) {
@@ -227,7 +220,7 @@ internal object TvMenus {
         }
     }
 
-    /** AI DJ: start a set from the playlists, or control the one playing (see DjSet). */
+    /** AI DJ: start a set from a song, or control the one playing (see DjSet). */
     fun showDj(ctx: Context, panel: OverlayPanel, topPkg: String?, ui: (() -> Unit) -> Unit, back: (() -> Unit)? = null) {
         val self = { showDj(ctx, panel, topPkg, ui, back) }
         val items = ArrayList<OverlayPanel.Item>()
@@ -246,34 +239,13 @@ internal object TvMenus {
             DjSet.lastSong(ctx)?.let { last ->
                 items.add(OverlayPanel.Item("↺", "Restart AI DJ", "From ${last.title} · both decks start afresh") { DjSet.restart(ctx); panel.hide() })
             }
-            val ids = Playlists.ids(ctx)
-            fun startWith(name: String, which: List<String>) {
-                // make sure every chosen playlist's song list is loaded, then start
-                var waiting = which.count { Playlists.cached(ctx, it) == null }
-                val go = {
-                    val tracks = DjSet.tracksFrom(ctx, which)
-                    if (tracks.size < 2) Toast.makeText(ctx, "That playlist needs at least two songs", Toast.LENGTH_SHORT).show()
-                    else DjSet.start(ctx, name, tracks, topPkg ?: ctx.packageName)
-                }
-                if (waiting == 0) go() else which.filter { Playlists.cached(ctx, it) == null }.forEach { id ->
-                    Playlists.load(ctx, id) { ui { if (--waiting == 0) go() } }
-                }
-                panel.hide()
-            }
             items.add(OverlayPanel.Item("♫", "Genres", DjMusic.genresLabel(ctx)) { showDjGenres(ctx, panel, ui, self) })
             items.add(voiceItem(ctx, self))
             items.add(analysisItem(ctx, self))
-            items.add(OverlayPanel.Item("🔎", "Start from a song…", "Pick one from your playlists or search Spotify") {
+            items.add(OverlayPanel.Item("🔎", "Start from a song…", "Search Spotify; the set grows from it") {
                 panel.hide()
                 ctx.startActivity(android.content.Intent(ctx, DjSearchActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             })
-            if (ids.size > 1) items.add(OverlayPanel.Item("🎧", "All playlists", "One set from all your playlists") { startWith("all playlists", ids) })
-            ids.forEach { id ->
-                val pl = Playlists.cached(ctx, id)
-                items.add(OverlayPanel.Item("♫", pl?.name ?: "Playlist", pl?.let { "${it.songs.size} songs · start a DJ set" } ?: "Start a DJ set") {
-                    startWith(pl?.name ?: "your playlist", listOf(id))
-                })
-            }
         }
         panel.show("dj", "AI DJ", items, back = back)
     }
@@ -321,82 +293,6 @@ internal object TvMenus {
             })
         }
         panel.show("djgenres", "AI DJ genres", items, selectedIndex = focus, back = back)
-    }
-
-    /** Favourite playlists; OK opens one's song list. topPkg: the app to come back to after Spotify starts a song. */
-    fun showPlaylists(
-        ctx: Context, panel: OverlayPanel, topPkg: String?, ui: (() -> Unit) -> Unit, back: (() -> Unit)? = null
-    ) {
-        val self = { showPlaylists(ctx, panel, topPkg, ui, back) }
-        val ids = Playlists.ids(ctx)
-        val items = ArrayList<OverlayPanel.Item>()
-        // Shuffle across all playlists: pick a random one and shuffle-play it (Spotify can't mix playlists itself)
-        if (ids.size > 1) {
-            items.add(OverlayPanel.Item("🔀", "Shuffle all playlists", "Random songs from all of them") {
-                val id = ids.random()
-                SpotifyPlay.playShuffled(ctx, "spotify:playlist:$id", topPkg)
-                Toast.makeText(ctx, "Shuffling ${Playlists.cached(ctx, id)?.name ?: "your music"}", Toast.LENGTH_SHORT).show()
-            })
-        }
-        val base = items.size
-        ids.forEach { id ->
-            val pl = Playlists.cached(ctx, id)
-            items.add(OverlayPanel.Item("♫", pl?.name ?: "Playlist", pl?.let { "${it.songs.size} songs · ◀ ▶ shuffle" } ?: "Loading…",
-                onAdjust = { _ ->
-                    SpotifyPlay.playShuffled(ctx, "spotify:playlist:$id", topPkg)
-                    Toast.makeText(ctx, "Shuffling ${Playlists.cached(ctx, id)?.name ?: "playlist"}", Toast.LENGTH_SHORT).show()
-                    null
-                },
-                onClick = { showSongs(ctx, panel, id, topPkg, ui, self) }))
-        }
-        if (items.isEmpty()) items.add(OverlayPanel.Item("–", "No playlists yet"))
-        panel.show("playlists", "Playlists", items, back = back)
-        // Fill in names and song counts for playlists not fetched yet
-        for ((i, id) in ids.withIndex()) {
-            if (Playlists.cached(ctx, id) != null) continue
-            Playlists.load(ctx, id) { pl ->
-                ui {
-                    if (panel.isShowingKind("playlists")) {
-                        panel.setDetail(base + i, pl?.let { "${it.name} · ${it.songs.size} songs · ◀ ▶ shuffle" } ?: "Couldn't load. Check the internet")
-                    }
-                }
-            }
-        }
-    }
-
-    /** A playlist's songs in small rows: Play all first, then each song (OK plays it in Spotify). */
-    fun showSongs(
-        ctx: Context, panel: OverlayPanel, id: String, topPkg: String?, ui: (() -> Unit) -> Unit, back: () -> Unit
-    ) {
-        fun render(pl: Playlists.Playlist) {
-            val current = MusicWatcher.latest?.title
-            val items = ArrayList<OverlayPanel.Item>()
-            items.add(OverlayPanel.Item("▶", "Play ${pl.name}", "${pl.songs.size} songs · in order") {
-                MusicSessions.setShuffle(ctx, false)
-                SpotifyPlay.play(ctx, "spotify:playlist:${pl.id}", topPkg)
-            })
-            items.add(OverlayPanel.Item("🔀", "Shuffle ${pl.name}", "Random order") {
-                SpotifyPlay.playShuffled(ctx, "spotify:playlist:${pl.id}", topPkg)
-            })
-            var playingIndex = 0
-            pl.songs.forEachIndexed { i, s ->
-                val now = current != null && s.title == current
-                if (now) playingIndex = items.size
-                items.add(OverlayPanel.Item(if (now) "♪" else "${i + 1}", s.title, s.artist) {
-                    SpotifyPlay.play(ctx, s.uri, topPkg)
-                })
-            }
-            panel.show("songs", pl.name, items, selectedIndex = playingIndex, back = back, compact = true)
-        }
-        val cached = Playlists.cached(ctx, id)
-        if (cached != null) render(cached) else panel.show("songs", "Playlist", listOf(OverlayPanel.Item("…", "Loading songs…")), back = back)
-        // Refresh from Spotify (songs get added); redraw only if the list changed
-        Playlists.load(ctx, id) { pl ->
-            ui {
-                if (pl != null && panel.isShowingKind("songs") &&
-                    (cached == null || cached.songs.map { it.uri } != pl.songs.map { it.uri })) render(pl)
-            }
-        }
     }
 
     /**

@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 /**
  * AI DJ (Menu > AI DJ): plays a set on two decks and mixes each song into the next, in a riddim-mixtape style.
  * Deck A is the normal Spotify (main account), deck B the hidden copy (DjDeck, second account); both are driven
- * through Spotify Connect (SpotifyApi). The set starts from your playlists or from one song you choose.
+ * through Spotify Connect (SpotifyApi). The set starts from one song you choose and grows from it (DjSource): no playlists.
  *
  * Each song gets its own changeover point, anywhere from about a minute in to three quarters through; no song plays
  * to its end. Ten seconds before it, the next song starts silently on the free deck, DjEngine beatmatches it, and the
@@ -119,15 +119,10 @@ internal object DjSet {
     private var dadb: Dadb? = null
     private var stream: AdbShellStream? = null
 
-    /** A set from these songs (a playlist, or all of them), starting with a random one. */
-    fun start(ctx: Context, name: String, tracks: List<Track>, @Suppress("UNUSED_PARAMETER") backTo: String?) =
-        begin(ctx, name, tracks.distinctBy { it.uri }.shuffled(), null)
-
-    /** A set that starts with one song you chose and grows from it (its riddim, its artist, your playlists). */
+    /** A set that starts with one song you chose and grows from it (its riddim, its artist, related artists). */
     fun startFrom(ctx: Context, seed: Track) {
         val a = ctx.applicationContext
-        val rest = tracksFrom(a, Playlists.ids(a)).filter { it.uri != seed.uri }.shuffled()
-        begin(a, seed.title, listOf(seed) + rest, seed)
+        begin(a, seed.title, listOf(seed), seed)
     }
 
     private fun begin(ctx: Context, name: String, tracks: List<Track>, seed: Track?) {
@@ -356,9 +351,6 @@ internal object DjSet {
             SpotifyApi.searchTracks(a, "artist:\"$artist\"", 20).filter { s -> pool.none { it.uri == s.uri } }
                 .forEach { pool.add(Track(it.uri, it.title, it.artist)) }
         }
-        // a playlist set starts with a song in the chosen genres (when any were chosen and one is known)
-        if (seed == null) pool.firstOrNull { DjMusic.info(a, it, fetch = false)?.let { i -> DjMusic.fits(a, it) && i.genreId > 0 } == true }
-            ?.let { pool.remove(it); pool.add(0, it) }
         val first = pool.first()
         lookup(first)
         markPlayed(first)
@@ -379,6 +371,8 @@ internal object DjSet {
         // whatever it can't answer, the TV works out itself: Deezer data, then each song's energy from its preview,
         // songs with a tempo close to what's playing first, so picking never waits on the network
         brainWarned = false
+        usedArtists.clear(); usedArtists.add(DjSource.norm(DjSource.lead(first.artist))); growing = false
+        grow()
         Thread {
             if (DjBrain.useBrain(a)) {
                 if (!DjBrain.prefill(a, listOf(first) + pool.toList())) brainUnreachable()
@@ -502,6 +496,7 @@ internal object DjSet {
 
     private fun pickNext() {
         val a = app ?: return
+        grow()
         // riddim mix: when this riddim's songs are used up, the next riddim (found in the background) takes over
         if (riddimQueue.isEmpty() && riddimMix) {
             nextRiddim?.let { (name, songs) ->
@@ -513,7 +508,7 @@ internal object DjSet {
         }
         if (riddimMix && riddimQueue.size <= 2) findNextRiddim()
         // a riddim mix stays on riddim albums: while the next riddim is still being found, the song plays on; only
-        // with under 75 s of it left does a song from your playlists step in
+        // with under 75 s of it left does one of the set's other songs step in
         if (riddimMix && riddimQueue.isEmpty()) {
             val d = decks[live]
             val left = if (d.durationMs > 0) d.durationMs - (d.progressMs + SystemClock.uptimeMillis() - d.progressAt) else Long.MAX_VALUE
@@ -522,7 +517,7 @@ internal object DjSet {
                 waitingForRiddim = true
                 return
             }
-            Log.i(TAG, "riddim mix: no riddim found in time, one song from the playlists")
+            Log.i(TAG, "riddim mix: no riddim found in time, one song from the set's other songs")
         }
         waitingForRiddim = false
         // songs on the riddim that's playing share its instrumental, so its tempo: they always follow (a gap between
@@ -922,8 +917,51 @@ internal object DjSet {
         }
     }
 
-    /** Tracks of the saved playlists (all of them, or one). */
-    fun tracksFrom(ctx: Context, ids: List<String>): List<Track> =
-        ids.mapNotNull { Playlists.cached(ctx, it) }.flatMap { pl -> pl.songs.map { Track(it.uri, it.title, it.artist) } }
-            .filter { it.uri.startsWith("spotify:track:") }
+    // ---------------- where the songs come from ----------------
+
+    private const val POOL_MIN = 20                             // unplayed songs kept ready
+    private val usedArtists = HashSet<String>()                 // artists whose songs were added (normalised)
+    @Volatile private var growing = false
+
+    /**
+     * Keeps POOL_MIN unplayed songs ready: artists Deezer relates to the one playing (and the first song's), not
+     * used yet, five of each one's songs from Spotify search; then analysed like the rest. In the background.
+     */
+    private fun grow() {
+        val a = app ?: return
+        if (growing || !running) return
+        val have = ArrayList(pool)
+        if (have.count { !wasPlayed(it) } >= POOL_MIN) return
+        val from = listOfNotNull(current, have.firstOrNull()).map { DjSource.lead(it.artist) }.filter { it.isNotBlank() }.distinct()
+        if (from.isEmpty()) return
+        growing = true
+        Thread {
+            val added = ArrayList<Track>()
+            try {
+                for (artist in from) {
+                    for (r in DjSource.related(a, artist)) {
+                        if (added.size >= 15 || !running) break
+                        if (!usedArtists.add(DjSource.norm(r))) continue
+                        SpotifyApi.searchTracks(a, "artist:\"$r\"", 10)
+                            .filter { DjSource.norm(DjSource.lead(it.artist)) == DjSource.norm(r) }
+                            .map { Track(it.uri, it.title, it.artist) }
+                            .filter { s -> have.none { it.uri == s.uri } && added.none { it.uri == s.uri } && !wasPlayed(s) }
+                            .take(5).let { added.addAll(it) }
+                        Thread.sleep(1500)                              // gently: Spotify's allowance is small
+                    }
+                }
+                if (added.isNotEmpty() && running) {
+                    Log.i(TAG, "songs: +${added.size} from artists related to ${from.joinToString()}")
+                    h?.post { pool.addAll(added) }
+                    if (DjBrain.useBrain(a)) {
+                        DjBrain.prefill(a, added); DjStyle.fill(a, added)
+                        for (t in added) { t.bpm = null; lookup(t) }
+                    } else for (t in added) { if (running) lookup(t) }
+                } else Log.i(TAG, "songs: none new from artists related to ${from.joinToString()}")
+            } catch (e: Exception) {
+                Log.w(TAG, "songs: $e")
+            }
+            growing = false
+        }.start()
+    }
 }

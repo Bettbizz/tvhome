@@ -18,14 +18,13 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * AI DJ > Start from a song: songs you started sets from before (most recent first), your playlists' songs (typing
- * filters both) and, after a short pause in typing, any song on Spotify. Choosing one starts a set that grows from it
+ * AI DJ > Start from a song: songs you started sets from before (most recent first; typing filters them) and,
+ * after a short pause in typing, any song on Spotify. Choosing one starts a set that grows from it
  * (DjSet.startFrom) and puts it at the top of the recent ones (last 20, prefs "dj_recent").
  */
 class DjSearchActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private var recent: List<DjSet.Track> = emptyList()
-    private var local: List<DjSet.Track> = emptyList()
     private var remote: List<DjSet.Track> = emptyList()
     private var shown: List<DjSet.Track> = emptyList()
     private lateinit var adapter: ArrayAdapter<String>
@@ -38,7 +37,6 @@ class DjSearchActivity : Activity() {
         super.onCreate(savedInstanceState)
         fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
         recent = DjRecent.load(this)
-        local = DjSet.tracksFrom(this, Playlists.ids(this)).distinctBy { it.uri }.sortedBy { it.title.lowercase() }
         val title = TextView(this).apply {
             text = "AI DJ · start from a song"; setTextColor(Color.parseColor("#9CA3AF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f); letterSpacing = 0.1f
@@ -49,7 +47,7 @@ class DjSearchActivity : Activity() {
         }
         hint = TextView(this).apply {
             setTextColor(Color.parseColor("#6E7684")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            text = "Your playlists · ${local.size} songs"
+            text = "Type to search Spotify"
         }
         adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, ArrayList()) {
             override fun getView(position: Int, convertView: android.view.View?, parent: ViewGroup): android.view.View =
@@ -86,17 +84,15 @@ class DjSearchActivity : Activity() {
         val q = query.lowercase()
         fun matches(t: DjSet.Track) = q.isEmpty() || t.title.lowercase().contains(q) || t.artist.lowercase().contains(q)
         val before = recent.filter { matches(it) }
-        val mine = local.filter { matches(it) && before.none { r -> r.uri == it.uri } }
-        val more = remote.filter { r -> mine.none { it.uri == r.uri } && before.none { it.uri == r.uri } }
-        shown = before + mine + more
+        val more = remote.filter { r -> before.none { it.uri == r.uri } }
+        shown = before + more
         adapter.clear()
-        adapter.addAll(before.map { "◷ ${it.title}  —  ${it.artist}" } + mine.map { "${it.title}  —  ${it.artist}" } +
-            more.map { "♪ ${it.title}  —  ${it.artist}" })
+        adapter.addAll(before.map { "◷ ${it.title}  —  ${it.artist}" } + more.map { "♪ ${it.title}  —  ${it.artist}" })
         hint.text = when {
-            q.isEmpty() -> (if (recent.isNotEmpty()) "◷ Recent · " else "") + "Your playlists · ${local.size} songs · type to search Spotify too"
-            remote.isEmpty() && !remoteFailed -> "Your playlists: ${mine.size} · searching Spotify…"
-            remoteFailed -> "Your playlists: ${mine.size} · Spotify search failed (check the internet)"
-            else -> "Your playlists: ${mine.size} · Spotify (♪): ${more.size}"
+            q.isEmpty() -> (if (recent.isNotEmpty()) "◷ Recent · " else "") + "type to search Spotify"
+            q.length < 2 || (remote.isEmpty() && !remoteFailed) -> "Searching Spotify…"
+            remoteFailed -> "Spotify search failed (check the internet)"
+            else -> "Spotify (♪): ${more.size}"
         }
     }
 

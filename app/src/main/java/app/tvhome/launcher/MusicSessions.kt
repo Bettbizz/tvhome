@@ -239,12 +239,6 @@ class MusicCmdReceiver : BroadcastReceiver() {
         intent.getStringExtra("djTest")?.let { DjTest.run(ctx, it, if (intent.hasExtra("djCue")) intent.getIntExtra("djCue", 0) else null) }
         // Self-update token (Updater): --es updateToken <token>, or "" to remove it
         if (intent.hasExtra("updateToken")) Updater.setToken(ctx, intent.getStringExtra("updateToken"))
-        // Preload favourites: --es addPlaylist "<link or id>" (several separated by spaces), --es removePlaylist <id>
-        intent.getStringExtra("addPlaylist")?.split(" ")?.mapNotNull { Playlists.idFrom(it) }?.forEach { id ->
-            Playlists.add(ctx, id)
-            Playlists.load(ctx, id) { pl -> Log.i("TvMusic", "added ${pl?.name}: ${pl?.songs?.size} songs") }
-        }
-        intent.getStringExtra("removePlaylist")?.let { Playlists.idFrom(it)?.let { id -> Playlists.remove(ctx, id) } }
         intent.getStringExtra("mbSearch")?.let { kw ->
             val app = ctx.applicationContext
             Thread {
@@ -285,8 +279,5 @@ class MusicCmdReceiver : BroadcastReceiver() {
             Log.i("TvMusic", "remind kickoff=${Reminders.set(ctx, it[0], it[1], it[2])}")
         }
         if (intent.hasExtra("remindNow")) Reminders.notifyNow(ctx, "com.playfy.tv", "Test Match vs Demo")
-        intent.getStringExtra("playlist")?.let { id ->
-            Playlists.load(ctx, id) { pl -> Log.i("TvMusic", "playlist ${pl?.name}: ${pl?.songs?.size} songs") }
-        }
     }
 }

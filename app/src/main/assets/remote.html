@@ -148,7 +148,6 @@ function toggleListen(){if(listening){au.pause();au.removeAttribute('src');au.lo
   au.onerror=()=>{listening=false;said='The mix stream stopped (is the AI DJ playing?).';saidAt=Date.now();banner();loadDj()}}
  loadDj()}
 const say={song:o=>'Starting the AI DJ from "'+o.t+'"… both decks take about a minute to get ready.',
- playlist:o=>'Starting the AI DJ from '+(o.id=='all'?'all your playlists':'that playlist')+'… both decks take about a minute to get ready.',
  mixnow:()=>'Mixing into the next song at the next bar…',skipnext:()=>'Choosing a different next song…',stop:()=>'Stopping the AI DJ… Spotify carries on playing.',restart:()=>'Restarting the AI DJ… both decks take about a minute to get ready.',
  genre:()=>'Genres updated.',genreauto:()=>'Genres: Auto (stays in the genre that is playing).',
  analysis:o=>o.to=='brain'?'Analysis on Hugging Face: the TV only mixes.':'Analysis on the TV.',
@@ -177,11 +176,8 @@ async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
   box.appendChild(L);
  }else{if(D.last){box.appendChild(sub('Restart'));const rr=document.createElement('div');rr.className='row';
    rr.appendChild(b('↺ Restart from "'+D.last.t+'"',0,()=>dj('restart')));box.appendChild(rr)}
-  box.appendChild(sub('Start from a playlist'));const r=document.createElement('div');r.className='row';
-  if(D.playlists.length>1)r.appendChild(b('🎧 All playlists',0,()=>dj('playlist',{id:'all'})));
-  D.playlists.forEach(p=>r.appendChild(b(p.name+(p.count?' ('+p.count+')':''),0,()=>dj('playlist',{id:p.id}))));box.appendChild(r);
   box.appendChild(sub('Start from a song'));
-  const i=document.createElement('input');i.id='sq';i.placeholder='Search your playlists and Spotify';i.value=sq;
+  const i=document.createElement('input');i.id='sq';i.placeholder='Search Spotify';i.value=sq;
   i.oninput=()=>{sq=i.value;R=null;renderRes();clearTimeout(st);st=setTimeout(search,600)};box.appendChild(i);
   const res=document.createElement('div');res.id='res';box.appendChild(res);
   if(had){i.focus();i.setSelectionRange(sq.length,sq.length)}renderRes()}
@@ -207,7 +203,7 @@ function renderRes(){const res=document.getElementById('res');if(!res)return;res
  const rec=D.recent.filter(t=>(t.t+' '+t.a).toLowerCase().includes(sq.toLowerCase()));
  if(rec.length){res.appendChild(sub('Recent'));rec.forEach(t=>res.appendChild(song(t,'◷ ')))}
  if(!R){res.appendChild(sub('Searching…'));return}
- if(R.local.length){res.appendChild(sub('Your playlists'));R.local.forEach(t=>res.appendChild(song(t)))}
+
  res.appendChild(sub(R.spotifyOk?'Spotify':'Spotify search failed'));R.spotify.forEach(t=>res.appendChild(song(t,'♪ ')))}
 
 // ---- decks: the screensaver's two dials, small (DjScreenView) ----
