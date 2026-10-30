@@ -58,6 +58,7 @@ internal object DjSet {
         var gain = 0f
         var level = 0f
         var mixAtMs = 0L             // when this song hands over to the next (chosen when it starts)
+        var vocalsEndMs = 0L         // when its singing ends (Amapiano hands over after it); 0 not looked up, -1 unknown
         @Volatile var beatBpm = 0.0  // tempo as heard (engine "beat" reports)
         @Volatile var lagMs = 0L     // how far behind Spotify's position the deck is heard (the engine's cushion)
         @Volatile var downbeatAt = 0L
@@ -120,6 +121,20 @@ internal object DjSet {
     private var stream: AdbShellStream? = null
 
     @Volatile private var genreLocked = false
+
+    /** An Amapiano changeover: Amapiano chosen as the genre, or both songs Amapiano. */
+    private fun amapiano(a: Track?, b: Track): Boolean {
+        val ap = app ?: return false
+        return DjSource.AMAPIANO in DjMusic.chosenGenres(ap) ||
+            (a != null && DjSource.styleOf(ap, a) == DjSource.AMAPIANO && DjSource.styleOf(ap, b) == DjSource.AMAPIANO)
+    }
+
+    /** The deck's tempo as heard (measured, else the song's own), 113 if unknown. */
+    private fun tempoOf(d: Deck): Double = d.beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) }
+        ?: d.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }?.let { if (it < 90) it * 2 else it } ?: 113.0
+
+    /** An Amapiano blend: whole 8-bar phrases, as close to 100 s as the tempo allows (48 bars at 113 BPM). */
+    private fun amapianoBars(d: Deck): Int = maxOf(16, (100.0 / (240.0 / tempoOf(d)) / 8).roundToInt() * 8)
 
     /** A set in one genre (or style) without picking a song: it starts from one of the genre's top songs. */
     fun startGenre(ctx: Context, id: Long) {
@@ -429,7 +444,7 @@ internal object DjSet {
             send("hint ${d.name} ${t.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0}")
             d.beatBpm = 0.0; d.downbeatAt = 0L
             d.track = t; d.progressMs = 0; d.durationMs = 0; d.progressAt = SystemClock.uptimeMillis(); d.playing = true; d.lagMs = 0; d.readAt = 0
-            d.mixAtMs = 0; d.chorusEndMs = 0; d.choruses = null; d.lookingUp = false
+            d.mixAtMs = 0; d.chorusEndMs = 0; d.choruses = null; d.lookingUp = false; d.vocalsEndMs = 0
         }
         return ok
     }
@@ -621,6 +636,18 @@ internal object DjSet {
         val dur = d.durationMs
         if (dur <= 0) return
         val progress = d.progressMs + (SystemClock.uptimeMillis() - d.progressAt)
+        // Amapiano (as DJs play it: ~2.5-3.5 min a track): the track sings out, then hands over in its outro, the long
+        // blend finishing before it ends; the next one comes in from its start, its intro under this outro
+        if (next?.let { amapiano(d.track, it) } == true) {
+            val blendMs = (amapianoBars(d) * 240_000.0 / tempoOf(d)).toLong()
+            val latest = dur - blendMs - 5_000
+            var at = if (d.vocalsEndMs > 0) d.vocalsEndMs else dur - 105_000
+            at = at.coerceAtMost(latest).coerceAtLeast(maxOf(PREROLL_MS + 20_000, progress + PREROLL_MS + 5_000))
+            d.chorusEndMs = 0; d.mixAtMs = at
+            Log.i(TAG, "${d.track?.title}: Amapiano, hands over at ${at / 1000} s of ${dur / 1000} s " +
+                "(${if (d.vocalsEndMs > 0) "vocals end ${d.vocalsEndMs / 1000} s" else "vocals not known"})")
+            return
+        }
         val all = d.choruses ?: emptyList()
         // soul and R&B songs (Deezer's genres) play at least two minutes; everything else (reggae, riddims, Kenyan
         // music...) at the mixtape pace, about a minute
@@ -694,10 +721,14 @@ internal object DjSet {
                 if (cur.choruses == null && !cur.lookingUp && track != null && cur.durationMs > 0) {
                     cur.lookingUp = true
                     val a = app; val dur = cur.durationMs; val deck = cur
-                    if (a != null) Thread { val c = DjLyrics.choruses(a, track, dur); if (deck.track === track) deck.choruses = c }.start()
+                    if (a != null) Thread {
+                        val c = DjLyrics.choruses(a, track, dur); if (deck.track === track) deck.choruses = c
+                        val v = DjLyrics.vocalsEnd(a, track, dur) ?: -1L; if (deck.track === track) deck.vocalsEndMs = v
+                    }.start()
                 }
                 val progress = cur.progressMs + (now - cur.progressAt)
-                if (cur.mixAtMs == 0L && next != null && (cur.choruses != null || progress > 15_000)) chooseMixPoint(cur)
+                val waitVocals = next?.let { n -> amapiano(cur.track, n) } == true && cur.vocalsEndMs == 0L && progress < 40_000
+                if (cur.mixAtMs == 0L && next != null && !waitVocals && (cur.choruses != null || progress > 15_000)) chooseMixPoint(cur)
                 // a chorus handover needs the next song ready (found its beat) before the chorus starts
                 // ...and when the next song is faster, the playing song first speeds up to it (speedUpMs) too
                 val heardNow = cur.beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: cur.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
@@ -768,9 +799,7 @@ internal object DjSet {
         val r = Math.random()
         val chorus = cur.chorusEndMs > 0
         // Amapiano (chosen, or both songs): a long clean blend on the beat, no echo, reverb or effects
-        val ap = app
-        val smooth = matchedOk && ap != null && (DjSource.AMAPIANO in DjMusic.chosenGenres(ap) ||
-            (cur.track?.let { DjSource.styleOf(ap, it) } == DjSource.AMAPIANO && other.track?.let { DjSource.styleOf(ap, it) } == DjSource.AMAPIANO))
+        val smooth = matchedOk && other.track?.let { amapiano(cur.track, it) } == true
         // echo-outs one changeover in twenty (any kind, chorus ones too); no rewinds (they sounded odd in a set)
         val style = when {
             smooth -> "blend"
@@ -784,8 +813,8 @@ internal object DjSet {
         val barSec = 240.0 / bpm
         var bars = listOf(8, 16, 32).minByOrNull { abs(it * barSec - 24) } ?: 16
         var inMs = 0L
-        // Amapiano: 30-40 s, in whole 8-bar phrases
-        if (smooth) bars = maxOf(8, (35.0 / barSec / 8).roundToInt() * 8)
+        // Amapiano: ~100 s (48 bars at 113 BPM), in whole 8-bar phrases
+        if (smooth) bars = amapianoBars(cur)
         if (chorus && !smooth) {
             // over the chorus: start at its first line, last as many bars as it does
             val progress = cur.progressMs + (SystemClock.uptimeMillis() - cur.progressAt)

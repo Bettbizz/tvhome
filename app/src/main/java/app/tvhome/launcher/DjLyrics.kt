@@ -32,6 +32,19 @@ internal object DjLyrics {
         return found
     }
 
+    /**
+     * When a song's singing ends (its last synced lyric line, plus a few seconds for it to be sung), or null when
+     * unknown; for Amapiano, whose tracks hand over after their vocals. Kept as "v:<uri>". Worker thread only.
+     */
+    fun vocalsEnd(ctx: Context, t: DjSet.Track, durationMs: Long): Long? {
+        prefs(ctx).getString("v:${t.uri}", null)?.toLongOrNull()?.let { return it.takeIf { v -> v > 0 } }
+        val lines = try { lines(t, durationMs) } catch (e: Exception) { Log.w(TAG, "lyrics ${t.title}: $e"); return null }
+        val end = lines.takeIf { it.size >= 4 }?.last()?.ms?.plus(5_000)
+        prefs(ctx).edit().putString("v:${t.uri}", "${end ?: -1}").apply()
+        Log.i(TAG, "vocals of ${t.title}: ${end?.let { "end at ${it / 1000} s" } ?: "not known"}")
+        return end
+    }
+
     private fun get(url: String): String? {
         for (attempt in 0..2) {
             val c = URL(url).openConnection() as HttpURLConnection
@@ -48,7 +61,10 @@ internal object DjLyrics {
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    private fun lookup(t: DjSet.Track, durationMs: Long): List<Chorus> {
+    private fun lookup(t: DjSet.Track, durationMs: Long): List<Chorus> = find(lines(t, durationMs))
+
+    /** The song's synced lyric lines (a version whose length matches Spotify's within 3 s), or none. */
+    private fun lines(t: DjSet.Track, durationMs: Long): List<Line> {
         val artist = t.artist.split(", ", " & ", " feat").first()
         val title = t.title.substringBefore(" - ").substringBefore(" (")
         val body = get("https://lrclib.net/api/search?artist_name=${enc(artist)}&track_name=${enc(title)}") ?: return emptyList()
@@ -58,7 +74,7 @@ internal object DjLyrics {
             .filter { it.optString("syncedLyrics").isNotBlank() }
             .filter { durationMs <= 0 || Math.abs(it.optDouble("duration", 0.0) - sec) <= 3.0 }
             .minByOrNull { Math.abs(it.optDouble("duration", 0.0) - sec) } ?: return emptyList()
-        return find(parse(hit.getString("syncedLyrics")))
+        return parse(hit.getString("syncedLyrics"))
     }
 
     private class Line(val ms: Long, val text: String)

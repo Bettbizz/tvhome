@@ -608,7 +608,10 @@ object DjEngine {
 
     /**
      * Phase lock during blends: twice a second, find where each deck's latest beat falls as heard (its onsets over the
-     * last 4 s at its own tempo) and nudge the incoming deck's speed so its beats sit on the outgoing deck's.
+     * last 4 s at its own tempo) and nudge the incoming deck's speed so its beats sit on the outgoing deck's. On the
+     * beat, not the bar (the bar was placed when the songs were matched; a 6 s guess at "which beat is one" could be
+     * a beat off and shove the speed); the median of the last three readings, so one stray hit moves nothing; within
+     * 4 ms the phase is left alone and only the slow term keeps learning the last bit of tempo difference.
      */
     private fun phaseLock() {
         while (running) try {
@@ -618,24 +621,26 @@ object DjEngine {
         }
     }
 
+    private val lockErrs = ArrayDeque<Double>()
+
     private fun phaseLockOnce() {
-        Thread.sleep(1000)
+        Thread.sleep(500)
         val from = mixFrom ?: return; val to = mixTo ?: return
         val now = outClock
-        if (now < lockFrom || now > lockUntil || from.beatFrames <= 0 || to.beatFrames <= 0) return
-        // lock on the downbeat ("12 o'clock"), not just any beat: the error is measured over a whole bar, so the new
-        // song can't settle a beat off; once it is on, the speed correction holds it (tempo and bar locked together)
-        val hF = heardDownbeat(from) ?: return
-        val hT = heardDownbeat(to) ?: return
+        if (now < lockFrom || now > lockUntil || from.beatFrames <= 0 || to.beatFrames <= 0) { lockErrs.clear(); return }
+        val hF = heardBeat(from) ?: return
+        val hT = heardBeat(to) ?: return
         val beatOut = from.beatFrames / from.rate.at(now)
-        val barOut = 4 * beatOut
-        var e = (hT - hF) % barOut
-        if (e > barOut / 2) e -= barOut
-        if (e < -barOut / 2) e += barOut
-        val en = (e / beatOut).coerceIn(-1.0, 1.0)              // > 0: the new song's downbeat is late
+        var e = (hT - hF) % beatOut
+        if (e > beatOut / 2) e -= beatOut
+        if (e < -beatOut / 2) e += beatOut
+        lockErrs.addLast(e); while (lockErrs.size > 3) lockErrs.removeFirst()
+        val em = lockErrs.sorted()[lockErrs.size / 2]
+        val en = (em / beatOut).coerceIn(-0.5, 0.5)              // > 0: the new song's beat is late
+        val tight = abs(em) < SR * 0.004
         synchronized(lock) {
-            to.integ = (to.integ + 0.004 * en).coerceIn(-0.004, 0.004)
-            to.corrT = (0.12 * en + to.integ).coerceIn(-0.008, 0.008)
+            to.integ = (to.integ + 0.002 * en).coerceIn(-0.004, 0.004)
+            to.corrT = ((if (tight) 0.0 else 0.10 * en) + to.integ).coerceIn(-0.006, 0.006)
         }
     }
 
@@ -1015,7 +1020,7 @@ object DjEngine {
                     val to = mixTo; val from = mixFrom
                     mixEnd = Long.MAX_VALUE; lockUntil = 0
                     if (to != null) {
-                        val r = to.rate.at(outClock) * (1 + to.corr)
+                        val r = to.rate.at(outClock) * (1 + to.integ)   // the learned tempo, not a passing nudge
                         to.corr = 0.0; to.corrT = 0.0; to.integ = 0.0
                         to.rate.set(maxOf(1.0, r))                 // never below its own speed
                         out("faded ${to.name}")
