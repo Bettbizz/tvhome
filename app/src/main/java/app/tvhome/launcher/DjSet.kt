@@ -575,11 +575,14 @@ internal object DjSet {
     private fun prepareDrop(prev: Track?, next: Track) {
         pendingDrop = null
         val a = app ?: return
-        if (!DjVoice.enabled(a) || !DjVoice.hasKey(a)) return
+        if (!DjVoice.enabled(a) || !DjVoice.hasKey(a)) { Log.i(TAG, "voice drop: off or no key"); return }
+        // always on the first changeover of a set (the DJ introduces itself) and on every new riddim; else 1 in 3
+        val first = songNo == 0
         val runStarts = next.riddim != null && next.riddim != prev?.riddim
-        if (!runStarts && Math.random() > 0.33) return
+        if (!first && !runStarts && Math.random() > 0.33) { Log.i(TAG, "voice drop: not this mix"); return }
+        val riddimToSay = if (runStarts) next.riddim else if (first && riddimMix) prev?.riddim else null
         val reggae = next.riddim != null || listOf(prev, next).any { t -> t != null && DjMusic.info(a, t, fetch = false)?.genreId == DjMusic.REGGAE }
-        val (voice, parts) = DjVoice.script(prev?.takeIf { it.title.isNotBlank() }, next, if (runStarts) next.riddim else null, reggae)
+        val (voice, parts) = DjVoice.script(prev?.takeIf { it.title.isNotBlank() }, next, riddimToSay, reggae, intro = first)
         Thread {
             val files = DjVoice.prepare(a, voice, parts)
             Log.i(TAG, "voice drop: ${parts.joinToString(" | ")} (${files.size}/${parts.size} pieces, ${DjVoice.charsThisMonth(a)} chars this month)")

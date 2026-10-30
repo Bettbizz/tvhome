@@ -65,11 +65,12 @@ internal object DjVoice {
      * The pieces of one drop, in order. prev: the song going out (null at the start), next: the one coming in,
      * riddim: set when a riddim run starts, reggae: the music is reggae / dancehall (the Jamaican voice may take it).
      */
-    fun script(prev: DjSet.Track?, next: DjSet.Track, riddim: String?, reggae: Boolean): Pair<String, List<String>> {
+    fun script(prev: DjSet.Track?, next: DjSet.Track, riddim: String?, reggae: Boolean, intro: Boolean = false): Pair<String, List<String>> {
         val voice = if (reggae && Math.random() < 0.6) JAMAICAN else RADIO.random()
         val ja = voice == JAMAICAN && Math.random() < 0.5            // even then, plain English half the time
         val parts = ArrayList<String>()
-        if (Math.random() < 0.6) parts.add((if (ja) openersJa else openers).random())
+        if (intro) parts.add(listOf("Welcome to $NAME.", "$NAME, in the mix.", "You're tuned in to $NAME.").random())
+        else if (Math.random() < 0.6) parts.add((if (ja) openersJa else openers).random())
         val (nt, na) = say(next)
         prev?.takeIf { Math.random() < 0.5 }?.let { p -> val (pt, pa) = say(p); parts.add(listOf("That was $pt by $pa.", "That's $pa, $pt.").random()) }
         if (riddim != null) parts.add(listOf("We're on the $riddim now.", "$riddim, all the way.", "The $riddim, one more time.").random())
@@ -124,6 +125,16 @@ internal object DjVoice {
     fun prepare(ctx: Context, voice: String, parts: List<String>): List<File> = parts.mapNotNull { clip(ctx, voice, it) }
 
     fun charsThisMonth(ctx: Context) = prefs(ctx).getInt(monthKey(), 0)
+
+    /** Test: each voice says one line, one after another (adb: MusicCmdReceiver --es voiceTest 1). */
+    fun test(ctx: Context) {
+        val app = ctx.applicationContext
+        Thread {
+            val lines = listOf(RADIO[0] to "This is $NAME.", RADIO[1] to "You're locked in to $NAME.", JAMAICAN to "$NAME, inna di mix.")
+            val files = lines.flatMap { (v, t) -> prepare(app, v, listOf(t)).also { Log.i(TAG, "voice test $v: ${if (it.isEmpty()) "failed" else "ok"}") } }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { play(files) {} }
+        }.start()
+    }
 
     // ---------------- playing ----------------
 
