@@ -582,16 +582,23 @@ internal object DjSet {
 
     /**
      * Where this song hands over: about a minute in, the pace of the DJ mixes analysed (a change every ~66 s, most
-     * between 50 and 90 s). Over a chorus (from the synced lyrics) when one starts 45-90 s in; the next song rises
-     * through it and the old one is gone when it ends. Otherwise at 50-90 s. Always at least 35 s before the end.
+     * between 50 and 90 s) for reggae and riddims; songs of any other genre play at least two minutes (120-150 s).
+     * Over a chorus (from the synced lyrics) when one starts in that window; the next song rises through it and the
+     * old one is gone when it ends. Otherwise at a time in it. Always at least 35 s before the end.
      */
     private fun chooseMixPoint(d: Deck) {
         val dur = d.durationMs
         if (dur <= 0) return
         val progress = d.progressMs + (SystemClock.uptimeMillis() - d.progressAt)
         val all = d.choruses ?: emptyList()
+        // reggae (and riddims) at the mixtape pace, about a minute; any other genre plays at least two minutes
+        val a = app
+        val t = d.track
+        val reggae = t != null && (t.riddim != null || (a != null && (DjMusic.info(a, t, fetch = false)?.genreId == DjMusic.REGGAE ||
+            DjStyle.of(a, t, fetch = false)?.kind != null)))
+        val window = if (reggae) 45_000L..90_000L else 120_000L..150_000L
         val usable = all.withIndex().filter { (_, c) ->
-            c.startMs in 45_000..90_000 && c.endMs <= dur - 10_000 && c.startMs >= progress + PREROLL_MS + 8_000
+            c.startMs in window && c.endMs <= dur - 10_000 && c.startMs >= progress + PREROLL_MS + 8_000
         }
         if (usable.isNotEmpty()) {
             val chosen = usable.first().value
@@ -601,7 +608,7 @@ internal object DjSet {
         }
         d.chorusEndMs = 0
         val inRun = next?.riddim != null && next?.riddim == d.track?.riddim
-        var at = (if (inRun) 50_000..80_000 else 50_000..90_000).random().toLong()
+        var at = (if (inRun) 50_000..80_000 else if (reggae) 50_000..90_000 else 120_000..150_000).random().toLong()
         at = at.coerceAtMost(dur - 35_000).coerceAtLeast(PREROLL_MS + 20_000)
         d.mixAtMs = at
         Log.i(TAG, "${d.track?.title}: hands over at ${at / 1000} s of ${dur / 1000} s")
