@@ -1,0 +1,210 @@
+"""
+Bizzfy TV - AI DJ brain.
+
+Song analysis for the TV's AI DJ, run off the TV (a free Hugging Face Space, or any machine with Docker) so the TV's
+processor only mixes. For each song it takes Deezer's free 30-second preview and measures, with librosa:
+  bpm     beat tracking on the audio (not Deezer's estimate), folded to 75-150 BPM
+  key     chroma (CQT) matched to the 24 major / minor key profiles, as a Camelot code ("8A" = A minor)
+  energy  0..1 from loudness, onset rate, brightness, spectral flux and how little the loudness swings
+and from Deezer / LRCLIB the genre, artist, popularity and the choruses (from time-synced lyrics).
+
+POST /analyze   body: [{"uri","title","artist","duration_ms"}, ...]   header X-Key: <API_KEY secret>
+                returns {"<uri>": {"bpm","key","energy","genre","artist","rank","choruses":[[start_ms,end_ms]...]}}
+GET  /health    {"ok": true}
+Results are cached in memory for the life of the Space; the TV keeps its own copy of everything it receives.
+"""
+import os
+import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+import requests
+from fastapi import FastAPI, Header, HTTPException, Request
+
+API_KEY = os.environ.get("API_KEY", "")
+UA = {"User-Agent": "BizzfyTV-DJ-brain/1.0 (personal TV launcher)"}
+app = FastAPI()
+cache = {}
+lock = threading.Lock()
+pool = ThreadPoolExecutor(max_workers=2)
+
+
+def get_json(url, **kw):
+    r = requests.get(url, headers=UA, timeout=15, **kw)
+    r.raise_for_status()
+    return r.json()
+
+
+# ---------------- Deezer ----------------
+
+def deezer(title, artist):
+    a = re.split(r", | & | feat", artist)[0]
+    t = title.split(" - ")[0].split(" (")[0]
+    hits = get_json("https://api.deezer.com/search", params={"q": f"{a} {t}", "limit": 1}).get("data", [])
+    if not hits:
+        return None
+    h = hits[0]
+    genre = 0
+    try:
+        if h.get("album", {}).get("id"):
+            genre = get_json(f"https://api.deezer.com/album/{h['album']['id']}").get("genre_id", 0) or 0
+    except Exception:
+        pass
+    return {"preview": h.get("preview"), "artist": h.get("artist", {}).get("id", 0), "rank": h.get("rank", 0),
+            "genre": genre, "deezer_bpm": None}
+
+
+# ---------------- audio ----------------
+
+MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
+MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
+CAMELOT_MAJOR = [8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1]
+CAMELOT_MINOR = [5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10]
+
+
+def fold(bpm):
+    while bpm > 150:
+        bpm /= 2
+    while bpm < 75:
+        bpm *= 2
+    return bpm
+
+
+def norm(v, lo, hi):
+    return float(min(1.0, max(0.0, (v - lo) / (hi - lo))))
+
+
+def analyze_audio(url):
+    import librosa
+    import tempfile
+    data = requests.get(url, headers=UA, timeout=20).content
+    with tempfile.NamedTemporaryFile(suffix=".mp3") as f:
+        f.write(data)
+        f.flush()
+        y, sr = librosa.load(f.name, sr=22050, mono=True)
+    if len(y) < sr * 8:
+        return None
+    # tempo: beat tracking over the onset envelope, refined around the estimate
+    onset = librosa.onset.onset_strength(y=y, sr=sr)
+    tempo, beats = librosa.beat.beat_track(onset_envelope=onset, sr=sr, start_bpm=110, tightness=100)
+    tempo = float(np.atleast_1d(tempo)[0])
+    if len(beats) > 8:                                   # median inter-beat interval is steadier than the estimate
+        ibi = np.median(np.diff(librosa.frames_to_time(beats, sr=sr)))
+        if ibi > 0:
+            tempo = 60.0 / ibi
+    bpm = round(fold(tempo), 2)
+    # key: CQT chroma, averaged, correlated with the 24 profiles
+    chroma = librosa.feature.chroma_cqt(y=y, sr=sr).mean(axis=1)
+    best, code = -2.0, None
+    for tonic in range(12):
+        for prof, minor in ((MAJOR, False), (MINOR, True)):
+            c = np.corrcoef(np.roll(chroma, -tonic), prof)[0, 1]
+            if c > best:
+                best = c
+                code = f"{CAMELOT_MINOR[tonic]}A" if minor else f"{CAMELOT_MAJOR[tonic]}B"
+    key = code if best > 0.5 else None
+    # energy
+    rms = librosa.feature.rms(y=y)[0]
+    body = np.sort(rms)[len(rms) // 5:]
+    loud_db = 20 * np.log10(max(1e-6, float(body.mean())))
+    peaks = librosa.onset.onset_detect(onset_envelope=onset, sr=sr)
+    onset_rate = len(peaks) / (len(y) / sr)
+    centroid = float(librosa.feature.spectral_centroid(y=y, sr=sr).mean())
+    flux = float(onset.mean())
+    swing_db = 20 * np.log10(max(1e-6, np.percentile(rms, 95)) / max(1e-6, np.percentile(rms, 10)))
+    energy = (0.30 * norm(loud_db, -26, -8) + 0.25 * norm(onset_rate, 1.5, 6.0) + 0.20 * norm(centroid, 1200, 3500)
+              + 0.10 * norm(flux, 0.8, 2.5) + 0.15 * (1 - norm(swing_db, 4, 16)))
+    return {"bpm": bpm, "key": key, "energy": round(float(energy), 3)}
+
+
+# ---------------- choruses (LRCLIB synced lyrics) ----------------
+
+def choruses(title, artist, duration_ms):
+    a = re.split(r", | & | feat", artist)[0]
+    t = title.split(" - ")[0].split(" (")[0]
+    try:
+        hits = get_json("https://lrclib.net/api/search", params={"artist_name": a, "track_name": t})
+    except Exception:
+        return []
+    sec = duration_ms / 1000.0
+    hits = [h for h in hits if h.get("syncedLyrics") and (duration_ms <= 0 or abs((h.get("duration") or 0) - sec) <= 3)]
+    if not hits:
+        return []
+    hit = min(hits, key=lambda h: abs((h.get("duration") or 0) - sec))
+    lines = []
+    for l in hit["syncedLyrics"].splitlines():
+        m = re.match(r"\[(\d+):(\d+(?:\.\d+)?)\](.*)", l)
+        if m:
+            txt = re.sub(r"[^a-z0-9 ]", "", m.group(3).lower()).strip()
+            if txt:
+                lines.append((int((int(m.group(1)) * 60 + float(m.group(2))) * 1000), txt))
+    n = len(lines)
+    txt = [x[1] for x in lines]
+
+    def end(p, k):
+        return lines[p + k][0] if p + k < n else lines[p + k - 1][0] + 4000
+
+    best = None
+    for i in range(n - 1):
+        for k in range(2, 13):
+            if i + k > n:
+                break
+            pat = txt[i:i + k]
+            occ, last = [], -99
+            for p in range(n - k + 1):
+                if p >= last + k and txt[p:p + k] == pat:
+                    occ.append(p)
+                    last = p
+            if len(occ) < 2:
+                continue
+            d = end(i, k) - lines[i][0]
+            if not (8000 <= d <= 45000):
+                continue
+            score = len(occ) * k
+            if best is None or score > best[0] or (score == best[0] and k > best[2]):
+                best = (score, occ, k)
+    if not best:
+        return []
+    return [[lines[p][0], end(p, best[2])] for p in best[1]]
+
+
+# ---------------- one song ----------------
+
+def analyze_track(t):
+    uri = t.get("uri", "")
+    with lock:
+        if uri in cache:
+            return cache[uri]
+    out = {"bpm": 0, "key": None, "energy": None, "genre": 0, "artist": 0, "rank": 0, "choruses": []}
+    try:
+        d = deezer(t.get("title", ""), t.get("artist", ""))
+        if d:
+            out.update(genre=d["genre"], artist=d["artist"], rank=d["rank"])
+            if d.get("preview"):
+                a = analyze_audio(d["preview"])
+                if a:
+                    out.update(a)
+        out["choruses"] = choruses(t.get("title", ""), t.get("artist", ""), int(t.get("duration_ms") or 0))
+    except Exception as e:
+        out["error"] = str(e)[:200]
+    with lock:
+        cache[uri] = out
+    return out
+
+
+@app.get("/health")
+def health():
+    return {"ok": True, "cached": len(cache)}
+
+
+@app.post("/analyze")
+async def analyze(request: Request, x_key: str = Header(default="")):
+    if not API_KEY or x_key != API_KEY:
+        raise HTTPException(status_code=401, detail="wrong key")
+    tracks = await request.json()
+    if not isinstance(tracks, list):
+        raise HTTPException(status_code=400, detail="expected a list of tracks")
+    tracks = tracks[:20]
+    results = list(pool.map(analyze_track, tracks))
+    return {t.get("uri", ""): r for t, r in zip(tracks, results)}

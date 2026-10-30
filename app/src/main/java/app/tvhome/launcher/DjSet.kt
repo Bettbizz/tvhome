@@ -273,6 +273,7 @@ internal object DjSet {
     private fun startSet(seed: Track?) {
         val a = app ?: return
         if (!SpotifyApi.approved(a, "main") || !SpotifyApi.approved(a, "hidden")) return fail("both Spotify accounts need approving first")
+        DjBrain.wake(a)                                      // a sleeping Space wakes while the decks get ready
         val uidA = try { a.packageManager.getApplicationInfo(SPOTIFY, 0).uid } catch (_: Exception) { return fail("Spotify isn't installed") }
         val uidB = DjDeck.spotifyUid(a) ?: return fail("the hidden deck isn't set up")
         // Both Spotifys running in the background, then the engine (so the second one starting doesn't pause the first)
@@ -303,9 +304,11 @@ internal object DjSet {
         status = "Now: ${first.title}"
         say("AI DJ: ${first.title}")
         checkRiddim(first)
-        // In the background: Deezer data for the whole pool, then each song's energy from its preview, songs with a
-        // tempo close to what's playing first (re-sorted every few songs), so picking never waits on the network
+        // In the background: the brain service analyses the whole pool off the TV (tempo, key, energy, choruses);
+        // whatever it can't answer, the TV works out itself: Deezer data, then each song's energy from its preview,
+        // songs with a tempo close to what's playing first, so picking never waits on the network
         Thread {
+            if (DjBrain.configured(a)) DjBrain.prefill(a, listOf(first) + pool.toList())
             for (t in pool.toList()) { if (!running) break; lookup(t) }
             val a2 = app ?: return@Thread
             while (running) {
@@ -360,6 +363,7 @@ internal object DjSet {
                     val mix = t.uri == seedUri
                     if (mix) { riddimMix = true; say("Riddim mix: $r") }
                     val mates = DjRiddim.mates(a, r, setOf(t.title), if (mix) RIDDIM_SONGS - 1 else (3..5).random())
+                    if (DjBrain.configured(a)) DjBrain.prefill(a, mates)
                     h?.post {
                         riddimQueue.clear(); riddimQueue.addAll(mates.filter { it.uri !in played })
                         if (state == State.IDLE) { next = null; decks[live].mixAtMs = 0 }

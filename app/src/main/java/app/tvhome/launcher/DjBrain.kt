@@ -1,0 +1,95 @@
+package app.tvhome.launcher
+
+import android.content.Context
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * The AI DJ's song analysis, done off the TV by the "brain" service (brain/ in this repo, running as a free Hugging
+ * Face Space): tempo measured from the audio, key, energy, genre and choruses for each song, so the TV's processor
+ * only mixes. Its answers are written into the same stores the TV's own analysis uses (prefs dj_music, dj_energy,
+ * dj_key, dj_lyrics), so everything else just finds them; whatever the brain can't answer (offline, asleep) the TV
+ * still works out itself. Set up with MusicCmdReceiver --es brainUrl https://<space>.hf.space --es brainKey <key>.
+ */
+internal object DjBrain {
+    private const val TAG = "TvDj"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("dj_brain", Context.MODE_PRIVATE)
+
+    fun set(ctx: Context, url: String?, key: String?) {
+        val e = prefs(ctx).edit()
+        url?.let { e.putString("url", it.trim().trimEnd('/')) }
+        key?.let { e.putString("key", it.trim()) }
+        e.apply()
+    }
+
+    fun configured(ctx: Context) = !prefs(ctx).getString("url", null).isNullOrBlank() && !prefs(ctx).getString("key", null).isNullOrBlank()
+
+    /** Wake the service (a free Space sleeps after two idle days; the first call takes up to a minute). */
+    fun wake(ctx: Context) {
+        val url = prefs(ctx).getString("url", null) ?: return
+        Thread {
+            try {
+                val c = URL("$url/health").openConnection() as HttpURLConnection
+                c.connectTimeout = 15000; c.readTimeout = 90000
+                Log.i(TAG, "brain: ${c.responseCode} ${c.inputStream.bufferedReader().readText().take(80)}")
+            } catch (e: Exception) { Log.w(TAG, "brain wake: $e") }
+        }.start()
+    }
+
+    private fun analyzed(ctx: Context, uri: String) =
+        ctx.getSharedPreferences("dj_music", Context.MODE_PRIVATE).getString(uri, null)?.contains("\"brain\"") == true
+
+    /**
+     * Have the brain analyse these songs (those it hasn't yet), 10 at a time, and store the answers. Worker thread.
+     * Returns false when the brain couldn't be reached, so the caller can fall back to the TV's own analysis.
+     */
+    fun prefill(ctx: Context, tracks: List<DjSet.Track>, durations: Map<String, Long> = emptyMap()): Boolean {
+        val url = prefs(ctx).getString("url", null) ?: return false
+        val key = prefs(ctx).getString("key", null) ?: return false
+        val todo = tracks.filter { it.uri.startsWith("spotify:track:") && !analyzed(ctx, it.uri) }.distinctBy { it.uri }
+        for (chunk in todo.chunked(10)) {
+            try {
+                val body = JSONArray(chunk.map {
+                    JSONObject().put("uri", it.uri).put("title", it.title).put("artist", it.artist).put("duration_ms", durations[it.uri] ?: 0)
+                })
+                val c = URL("$url/analyze").openConnection() as HttpURLConnection
+                c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 15000; c.readTimeout = 180000
+                c.setRequestProperty("Content-Type", "application/json")
+                c.setRequestProperty("X-Key", key)
+                c.outputStream.use { it.write(body.toString().toByteArray()) }
+                if (c.responseCode != 200) { Log.w(TAG, "brain: HTTP ${c.responseCode}"); return false }
+                val res = JSONObject(c.inputStream.bufferedReader().readText())
+                store(ctx, res)
+                Log.i(TAG, "brain: analysed ${res.length()} songs")
+            } catch (e: Exception) {
+                Log.w(TAG, "brain: $e"); return false
+            }
+        }
+        return true
+    }
+
+    private fun store(ctx: Context, res: JSONObject) {
+        val music = ctx.getSharedPreferences("dj_music", Context.MODE_PRIVATE).edit()
+        val energy = ctx.getSharedPreferences("dj_energy", Context.MODE_PRIVATE).edit()
+        val keys = ctx.getSharedPreferences("dj_key", Context.MODE_PRIVATE).edit()
+        val lyrics = ctx.getSharedPreferences("dj_lyrics", Context.MODE_PRIVATE).edit()
+        for (uri in res.keys()) {
+            val o = res.getJSONObject(uri)
+            if (o.has("error") && o.optDouble("bpm", 0.0) <= 0) continue        // try again another time
+            music.putString(uri, JSONObject().put("bpm", o.optDouble("bpm", 0.0)).put("gain", 0.0).put("rank", o.optLong("rank"))
+                .put("artist", o.optLong("artist")).put("genre", o.optLong("genre")).put("brain", true).toString())
+            val e = o.optDouble("energy", -1.0).takeIf { !it.isNaN() } ?: -1.0
+            energy.putFloat(uri, e.toFloat())
+            keys.putString(uri, o.optString("key").takeIf { it.isNotEmpty() && it != "null" } ?: "")
+            val ch = o.optJSONArray("choruses") ?: JSONArray()
+            lyrics.putString(uri, JSONArray((0 until ch.length()).map { i ->
+                val p = ch.getJSONArray(i); JSONObject().put("s", p.getLong(0)).put("e", p.getLong(1))
+            }).toString())
+        }
+        music.apply(); energy.apply(); keys.apply(); lyrics.apply()
+    }
+}
