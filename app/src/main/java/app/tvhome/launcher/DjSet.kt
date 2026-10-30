@@ -53,6 +53,7 @@ internal object DjSet {
         var progressMs = 0L
         var durationMs = 0L
         var progressAt = 0L          // uptime when progressMs was read
+        var readAt = 0L              // uptime of the last read from Spotify (see refresh)
         var playing = false
         var gain = 0f
         var level = 0f
@@ -381,7 +382,7 @@ internal object DjSet {
         if (ok) {
             send("hint ${d.name} ${t.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0}")
             d.beatBpm = 0.0; d.downbeatAt = 0L
-            d.track = t; d.progressMs = 0; d.durationMs = 0; d.progressAt = SystemClock.uptimeMillis(); d.playing = true; d.lagMs = 0
+            d.track = t; d.progressMs = 0; d.durationMs = 0; d.progressAt = SystemClock.uptimeMillis(); d.playing = true; d.lagMs = 0; d.readAt = 0
             d.mixAtMs = 0; d.chorusEndMs = 0; d.choruses = null; d.lookingUp = false
         }
         return ok
@@ -564,8 +565,18 @@ internal object DjSet {
     }
 
     /** Refresh a deck's song position from Spotify (it reports progress; we count on between reads). */
-    private fun refresh(d: Deck) {
+    /**
+     * A deck's song and position from Spotify, read at most every `everyMs` (Spotify's request allowance is small:
+     * reading every second got the app blocked); in between, the position is counted on here.
+     */
+    private fun refresh(d: Deck, everyMs: Long) {
         val a = app ?: return
+        val now = SystemClock.uptimeMillis()
+        if (now - d.readAt < everyMs) {
+            if (d.playing) { d.progressMs += now - d.progressAt; d.progressAt = now }
+            return
+        }
+        d.readAt = now
         val st = SpotifyApi.state(a, d.api) ?: return
         d.playing = st.playing
         // the position you hear: the engine plays a deck a little behind Spotify (a cushion for speeding up)
@@ -585,7 +596,10 @@ internal object DjSet {
         if (!running) return
         val now = SystemClock.uptimeMillis()
         val cur = decks[live]; val other = decks[1 - live]
-        refresh(cur)
+        // every 10 s; every 2 s in the last stretch before a mix and around the end of a song
+        val soon = state != State.IDLE || (cur.mixAtMs > 0 && cur.progressMs > cur.mixAtMs - 45_000) ||
+            (cur.durationMs > 0 && cur.durationMs - cur.progressMs < 45_000)
+        refresh(cur, if (soon) 2_000 else 10_000)
         when (state) {
             State.IDLE -> {
                 // wait (up to 15 s into the song) for its riddim check, so a riddim run can start right after it
@@ -618,7 +632,7 @@ internal object DjSet {
                 status = "Now: ${cur.track?.title} · ${bpmText(cur.track)}  →  Next: ${next?.title ?: "choosing…"} · ${bpmText(next)}"
             }
             State.STARTING_NEXT -> {
-                refresh(other)
+                refresh(other, 1_000)
                 if (other.playing && other.track?.uri == next?.uri && other.progressMs > PREROLL_MS) {
                     send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0}")
                     setState(State.MATCHING)
