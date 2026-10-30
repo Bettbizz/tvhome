@@ -8,9 +8,11 @@ Python: python app.py) so the TV's processor only mixes. For each song it takes 
   energy  0..1 from loudness, onset rate, brightness, spectral flux and how little the loudness swings
 and from Deezer / LRCLIB the genre, artist, popularity and the choruses (from time-synced lyrics).
 
-POST /analyze   body: [{"uri","title","artist","duration_ms"}, ...]   header X-Key: <API_KEY secret>
-                returns {"<uri>": {"bpm","key","energy","genre","artist","rank","choruses":[[start_ms,end_ms]...]}}
-GET  /health    {"ok": true}
+It is a standard Gradio app (free Hugging Face Spaces run on ZeroGPU hardware, which only hosts Gradio apps; no GPU
+is used). The TV calls its API function "analyze" through Gradio's HTTP API:
+  POST /gradio_api/call/analyze   {"data": ["<API_KEY secret>", "<JSON list of {uri,title,artist,duration_ms}>"]}
+  GET  /gradio_api/call/analyze/<event_id>   -> "event: complete" / data: ["<JSON {uri: {bpm,key,energy,genre,
+       artist,rank,choruses:[[start_ms,end_ms]...]}}>"]
 Results are cached in memory for the life of the Space; the TV keeps its own copy of everything it receives.
 """
 import os
@@ -20,11 +22,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import requests
-from fastapi import FastAPI, Header, HTTPException, Request
+import json
+
+import gradio as gr
 
 API_KEY = os.environ.get("API_KEY", "")
 UA = {"User-Agent": "BizzfyTV-DJ-brain/1.0 (personal TV launcher)"}
-app = FastAPI()
 cache = {}
 lock = threading.Lock()
 pool = ThreadPoolExecutor(max_workers=2)
@@ -193,32 +196,42 @@ def analyze_track(t):
     return out
 
 
-@app.get("/health")
-def health():
-    return {"ok": True, "cached": len(cache)}
-
-
-@app.post("/analyze")
-async def analyze(request: Request, x_key: str = Header(default="")):
-    if not API_KEY or x_key != API_KEY:
-        raise HTTPException(status_code=401, detail="wrong key")
-    tracks = await request.json()
+def analyze(key, tracks_json):
+    """Gradio API function: analyse up to 20 songs; returns a JSON string {uri: result}."""
+    if not API_KEY or key != API_KEY:
+        return json.dumps({"error": "wrong key"})
+    try:
+        tracks = json.loads(tracks_json)
+    except Exception:
+        return json.dumps({"error": "expected a JSON list of tracks"})
     if not isinstance(tracks, list):
-        raise HTTPException(status_code=400, detail="expected a list of tracks")
+        return json.dumps({"error": "expected a JSON list of tracks"})
     tracks = tracks[:20]
     results = list(pool.map(analyze_track, tracks))
-    return {t.get("uri", ""): r for t, r in zip(tracks, results)}
+    return json.dumps({t.get("uri", ""): r for t, r in zip(tracks, results)})
 
 
-# ---------------- run ----------------
-# A Gradio Space runs "python app.py": a small status page at /, the API above beside it, on the Space's port.
-import gradio as gr
+def health():
+    return json.dumps({"ok": True, "cached": len(cache)})
+
+
+# ZeroGPU hardware expects at least one GPU function to be declared; this one is never called (no GPU is needed)
+try:
+    import spaces
+
+    @spaces.GPU
+    def _unused_gpu():
+        return None
+except Exception:
+    pass
 
 with gr.Blocks(title="Bizzfy DJ brain") as demo:
-    gr.Markdown("### Bizzfy DJ brain\n\nSong analysis for the Bizzfy TV AI DJ is running. The TV talks to `/analyze`.")
-
-app = gr.mount_gradio_app(app, demo, path="/")
+    gr.Markdown("### Bizzfy DJ brain\n\nSong analysis for the Bizzfy TV AI DJ is running. The TV calls the `analyze` API.")
+    k = gr.Textbox(visible=False)
+    t = gr.Textbox(visible=False)
+    out = gr.Textbox(visible=False)
+    gr.Button("Analyze", visible=False).click(analyze, [k, t], out, api_name="analyze", concurrency_limit=2)
+    gr.Button("Health", visible=False).click(health, [], out, api_name="health")
 
 if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")))
+    demo.queue(default_concurrency_limit=2).launch()

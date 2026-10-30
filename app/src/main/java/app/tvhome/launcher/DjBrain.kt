@@ -13,6 +13,8 @@ import java.net.URL
  * only mixes. Its answers are written into the same stores the TV's own analysis uses (prefs dj_music, dj_energy,
  * dj_key, dj_lyrics), so everything else just finds them; whatever the brain can't answer (offline, asleep) the TV
  * still works out itself. Set up with MusicCmdReceiver --es brainUrl https://<space>.hf.space --es brainKey <key>.
+ * The service is a Gradio app (free Spaces only host Gradio apps), called through Gradio's HTTP API: POST
+ * /gradio_api/call/<function> starts a call, GET /gradio_api/call/<function>/<id> streams its result.
  */
 internal object DjBrain {
     private const val TAG = "TvDj"
@@ -32,12 +34,29 @@ internal object DjBrain {
     fun wake(ctx: Context) {
         val url = prefs(ctx).getString("url", null) ?: return
         Thread {
-            try {
-                val c = URL("$url/health").openConnection() as HttpURLConnection
-                c.connectTimeout = 15000; c.readTimeout = 90000
-                Log.i(TAG, "brain: ${c.responseCode} ${c.inputStream.bufferedReader().readText().take(80)}")
-            } catch (e: Exception) { Log.w(TAG, "brain wake: $e") }
+            try { Log.i(TAG, "brain: ${call(url, "health", JSONArray())?.take(80)}") } catch (e: Exception) { Log.w(TAG, "brain wake: $e") }
         }.start()
+    }
+
+    /** One Gradio API call: the function's (single, text) result, or null. Worker thread. */
+    private fun call(url: String, fn: String, data: JSONArray): String? {
+        val c = URL("$url/gradio_api/call/$fn").openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 15000; c.readTimeout = 90000
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write(JSONObject().put("data", data).toString().toByteArray()) }
+        if (c.responseCode != 200) { Log.w(TAG, "brain $fn: HTTP ${c.responseCode}"); return null }
+        val id = JSONObject(c.inputStream.bufferedReader().readText()).getString("event_id")
+        val r = URL("$url/gradio_api/call/$fn/$id").openConnection() as HttpURLConnection
+        r.connectTimeout = 15000; r.readTimeout = 240000
+        var event = ""
+        r.inputStream.bufferedReader().useLines { lines ->
+            for (line in lines) {
+                if (line.startsWith("event:")) event = line.substringAfter(":").trim()
+                else if (line.startsWith("data:") && event == "complete") return JSONArray(line.substringAfter(":").trim()).getString(0)
+                else if (line.startsWith("data:") && event == "error") { Log.w(TAG, "brain $fn error: ${line.take(200)}"); return null }
+            }
+        }
+        return null
     }
 
     private fun analyzed(ctx: Context, uri: String) =
@@ -56,13 +75,9 @@ internal object DjBrain {
                 val body = JSONArray(chunk.map {
                     JSONObject().put("uri", it.uri).put("title", it.title).put("artist", it.artist).put("duration_ms", durations[it.uri] ?: 0)
                 })
-                val c = URL("$url/analyze").openConnection() as HttpURLConnection
-                c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 15000; c.readTimeout = 180000
-                c.setRequestProperty("Content-Type", "application/json")
-                c.setRequestProperty("X-Key", key)
-                c.outputStream.use { it.write(body.toString().toByteArray()) }
-                if (c.responseCode != 200) { Log.w(TAG, "brain: HTTP ${c.responseCode}"); return false }
-                val res = JSONObject(c.inputStream.bufferedReader().readText())
+                val text = call(url, "analyze", JSONArray().put(key).put(body.toString())) ?: return false
+                val res = JSONObject(text)
+                if (res.has("error")) { Log.w(TAG, "brain: ${res.getString("error")}"); return false }
                 store(ctx, res)
                 Log.i(TAG, "brain: analysed ${res.length()} songs")
             } catch (e: Exception) {
