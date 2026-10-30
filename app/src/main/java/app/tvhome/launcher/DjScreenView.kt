@@ -59,7 +59,7 @@ class DjScreenView(ctx: Context) : View(ctx) {
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(frame) }
 
     private class Show(val title: String?, val artist: String?, val bpm: Double?, val pos: Long, val dur: Long,
-                       val playing: Boolean, val gain: Float)
+                       val playing: Boolean, val gain: Float, val beatBpm: Double = 0.0, val downbeatAt: Long = 0L)
 
     override fun onDraw(cv: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
@@ -68,7 +68,7 @@ class DjScreenView(ctx: Context) : View(ctx) {
         val xf: Float
         if (dj) {
             val (da, db, x) = DjSet.decksForScreen()
-            shows = listOf(da, db).map { Show(it.title, it.artist, it.bpm, it.progressMs, it.durationMs, it.playing, it.gain) }
+            shows = listOf(da, db).map { Show(it.title, it.artist, it.bpm, it.progressMs, it.durationMs, it.playing, it.gain, it.beatBpm, it.downbeatAt) }
             xf = x
         } else {
             val np = MusicWatcher.latest
@@ -117,10 +117,14 @@ class DjScreenView(ctx: Context) : View(ctx) {
             val pa = Math.toRadians(360.0 * (s.pos.toDouble() / s.dur).coerceIn(0.0, 1.0))
             cv.drawLine(cx, cy, cx + sin(pa).toFloat() * r * 0.62f, cy - cos(pa).toFloat() * r * 0.62f, songHand)
         }
-        // thin hand: once round per bar at the song's tempo while it plays (a record's 33 rpm without a tempo)
+        // thin hand: once round per bar, pointing straight up on each real downbeat as the engine hears it, so two
+        // hands moving together means the beats are together (without a measurement: the song's BPM, a record's
+        // 33 rpm without either)
         if (s.playing) {
-            val period = s.bpm?.let { 4 * 60000.0 / it } ?: 1800.0
-            val ba = 2 * Math.PI * ((SystemClock.uptimeMillis() % period.toLong()) / period)
+            val bpm = if (s.beatBpm > 0) s.beatBpm else s.bpm ?: 0.0
+            val period = if (bpm > 0) 4 * 60000.0 / bpm else 1800.0
+            val since = if (s.downbeatAt > 0) SystemClock.uptimeMillis() - s.downbeatAt else SystemClock.uptimeMillis()
+            val ba = 2 * Math.PI * (Math.floorMod(since, period.toLong()) / period)
             val beat = paint(accent[i]) { strokeWidth = dp(2f); alpha = a }
             cv.drawLine(cx - sin(ba).toFloat() * r * 0.12f, cy + cos(ba).toFloat() * r * 0.12f,
                 cx + sin(ba).toFloat() * r * 0.88f, cy - cos(ba).toFloat() * r * 0.88f, beat)

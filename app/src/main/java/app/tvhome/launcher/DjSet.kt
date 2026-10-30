@@ -41,7 +41,8 @@ internal object DjSet {
     /** What the DJ screensaver draws for each deck. */
     class DeckView(
         val title: String?, val artist: String?, val bpm: Double?, val progressMs: Long, val durationMs: Long,
-        val playing: Boolean, val gain: Float, val level: Float
+        val playing: Boolean, val gain: Float, val level: Float,
+        val beatBpm: Double = 0.0, val downbeatAt: Long = 0L      // the real beat as the engine hears it (uptime ms)
     )
 
     private class Deck(val name: String, val api: String) {
@@ -54,6 +55,8 @@ internal object DjSet {
         var gain = 0f
         var level = 0f
         var mixAtMs = 0L             // when this song hands over to the next (chosen when it starts)
+        @Volatile var beatBpm = 0.0  // tempo as heard (engine "beat" reports)
+        @Volatile var downbeatAt = 0L
         var chorusEndMs = 0L         // > 0: the handover is a blend over the chorus from mixAtMs to here
         @Volatile var choruses: List<DjLyrics.Chorus>? = null   // null: not looked up yet
         var lookingUp = false
@@ -166,7 +169,8 @@ internal object DjSet {
         fun view(d: Deck) = DeckView(
             d.track?.title, d.track?.artist,
             d.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: d.track?.measured?.let { DjMusic.fold(it) },
-            if (d.playing) d.progressMs + (now - d.progressAt) else d.progressMs, d.durationMs, d.playing, d.gain, d.level
+            if (d.playing) d.progressMs + (now - d.progressAt) else d.progressMs, d.durationMs, d.playing, d.gain, d.level,
+            d.beatBpm, d.downbeatAt
         )
         val a = decks[0].gain; val b = decks[1].gain
         return Triple(view(decks[0]), view(decks[1]), if (a + b > 0) b / (a + b) else 0f)
@@ -201,6 +205,7 @@ internal object DjSet {
                                     val nl = buf.indexOf("\n"); if (nl < 0) break
                                     val line = buf.substring(0, nl).trim().substringBefore(" @"); buf.delete(0, nl + 1)
                                     if (line.startsWith("lv ")) { levels(line); continue }
+                                    if (line.startsWith("beat ")) { beat(line); continue }
                                     Log.i(TAG, "engine: $line")
                                     if (line == "ready" || line.startsWith("error")) ready.offer(line)
                                     h?.post { onEvent(line) }
@@ -226,6 +231,13 @@ internal object DjSet {
         val w = line.split(" ")
         decks[0].level = w.getOrNull(1)?.toFloatOrNull() ?: 0f
         decks[1].level = w.getOrNull(2)?.toFloatOrNull() ?: 0f
+    }
+
+    private fun beat(line: String) {
+        val w = line.split(" ")
+        val d = decks.firstOrNull { it.name == w.getOrNull(1) } ?: return
+        d.beatBpm = w.getOrNull(2)?.toDoubleOrNull() ?: return
+        d.downbeatAt = SystemClock.uptimeMillis() + (w.getOrNull(3)?.toLongOrNull() ?: return)
     }
 
     private fun closeEngine() {
@@ -291,6 +303,8 @@ internal object DjSet {
         val a = app ?: return false
         val ok = SpotifyApi.play(a, d.api, d.device ?: return false, t.uri, 0)
         if (ok) {
+            send("hint ${d.name} ${t.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0}")
+            d.beatBpm = 0.0; d.downbeatAt = 0L
             d.track = t; d.progressMs = 0; d.durationMs = 0; d.progressAt = SystemClock.uptimeMillis(); d.playing = true
             d.mixAtMs = 0; d.chorusEndMs = 0; d.choruses = null; d.lookingUp = false
         }

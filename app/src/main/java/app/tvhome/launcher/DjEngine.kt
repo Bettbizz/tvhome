@@ -53,6 +53,7 @@ import kotlin.math.sqrt
  *     style: blend, quick, cut, echo, rewind          mixing <style> <bars> <fx>
  *     fx: none, flanger, phaser                       faded <to>
  *   gain <a|b> <0..1> <ms>                            lv <a> <b>   (deck levels after gain, 0..1, 8 per second)
+ *   hint <a|b> <bpm>   the song's BPM if known        beat <a|b> <bpm as heard> <ms to its next downbeat> (every 2 s)
  *   stop                                              stopped
  */
 object DjEngine {
@@ -96,6 +97,7 @@ object DjEngine {
         val reverbSend = Auto(0.0)
         val echoSend = Auto(0.0)
         var beatFrames = 0.0                          // capture frames per beat (from the last analysis)
+        var hint = 0.0                                // BPM of its song from Deezer (0: unknown), see "hint"
         // filter / effect state
         val lp = FloatArray(2)
         val flange = Array(2) { FloatArray(4096) }; var flangeIdx = 0
@@ -158,7 +160,7 @@ object DjEngine {
         track.play()
         val threads = listOf(
             Thread { capture(recs[0], decks[0]) }, Thread { capture(recs[1], decks[1]) }, Thread { play(track) },
-            Thread { phaseLock() }
+            Thread { phaseLock() }, Thread { beatReport() }
         )
         threads.forEach { it.priority = Thread.MAX_PRIORITY; it.start() }
         // Commands on their own thread: the main thread runs the looper the focus callbacks arrive on
@@ -259,6 +261,7 @@ object DjEngine {
                 mix(from, to, c.getOrNull(3) ?: "blend", c.getOrNull(4)?.toIntOrNull() ?: 8, c.getOrNull(5) ?: "none",
                     c.getOrNull(6)?.toLongOrNull() ?: 0)
             }
+            "hint" -> deck(c.getOrNull(1))?.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0
             "stop" -> running = false
         }
     }
@@ -428,6 +431,29 @@ object DjEngine {
             synchronized(lock) {
                 to.integ = (to.integ + 0.004 * en).coerceIn(-0.004, 0.004)
                 to.corr = (0.12 * en + to.integ).coerceIn(-0.008, 0.008)
+            }
+        }
+    }
+
+    /**
+     * Every 2 s, for each deck with sound: its beat grid over the last 8 s and when its next downbeat will be heard,
+     * so the screensaver's thin hands point up exactly on the real downbeats (two hands moving together = beats
+     * together).
+     */
+    private fun beatReport() {
+        while (running) {
+            Thread.sleep(2000)
+            for (d in decks) {
+                val cap = d.cap
+                if (d.level < 0.01 && d.x.at(outClock) <= 0.0) continue
+                val g = analyze(d, cap - SR * 8, cap, d.hint) ?: continue
+                val now = outClock
+                val rate = d.rate.at(now) * (1 + d.corr)
+                val bar = 4 * g.beatFrames
+                var db = g.downbeat
+                while (db < d.pos) db += bar
+                val ms = ((db - d.pos) / rate * 1000 / SR).toLong()
+                out("beat ${d.name} ${"%.2f".format(g.bpm * rate)} $ms")
             }
         }
     }
