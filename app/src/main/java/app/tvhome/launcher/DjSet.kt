@@ -366,6 +366,14 @@ internal object DjSet {
         live = 0
         status = "Now: ${first.title}"
         say("AI DJ: ${first.title}")
+        // the song that starts the set sets its genre: your genre choice (and the menu showing it) follow it
+        (DjMusic.info(a, first, fetch = true)?.genreId?.takeIf { g -> g > 0 && DjMusic.genres.any { it.first == g } }
+            ?: DjMusic.REGGAE.takeIf { DjStyle.of(a, first, fetch = true)?.kind != null })?.let { g ->
+            if (DjMusic.chosenGenres(a) != setOf(g)) {
+                DjMusic.setGenres(a, setOf(g))
+                Log.i(TAG, "genre: ${DjMusic.genresLabel(a)}, from ${first.title}")
+            }
+        }
         checkRiddim(first)
         // In the background: the brain service analyses the whole pool off the TV (tempo, key, energy, choruses);
         // whatever it can't answer, the TV works out itself: Deezer data, then each song's energy from its preview,
