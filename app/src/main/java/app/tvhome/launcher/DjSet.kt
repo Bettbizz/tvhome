@@ -388,7 +388,9 @@ internal object DjSet {
         val cur = current
         var left = pool.filter { it.uri !in played && it.uri != cur?.uri }
         if (left.isEmpty()) { played.clear(); cur?.let { played.add(it.uri) }; left = pool.filter { it.uri != cur?.uri } }
-        next = DjMusic.pick(a, cur, left, songNo + 1, playedKeys)
+        // the tempo you hear now (measured, after any speed change), else the song's own BPM
+        val tempoNow = decks[live].beatBpm.takeIf { it > 0 } ?: cur?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
+        next = DjMusic.pick(a, cur, left, songNo + 1, playedKeys, tempoNow)
         Log.i(TAG, "next after ${describe(cur)}: ${describe(next)} (arc ${"%.2f".format(DjMusic.energyTarget(songNo + 1))})")
     }
 

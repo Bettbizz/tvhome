@@ -797,7 +797,8 @@ object DjEngine {
                     mix[2 * i] *= limiterGain; mix[2 * i + 1] *= limiterGain
                 }
                 outClock += BLOCK
-                // mix finished: the new song eases back to its own speed, the old deck is reset for its next turn
+                // mix finished: the new song stays exactly on the tempo it was matched to (key lock keeps its pitch),
+                // so the set keeps one tempo line; the old deck is reset for its next turn
                 if (outClock >= mixEnd) {
                     val to = mixTo; val from = mixFrom
                     mixEnd = Long.MAX_VALUE; lockUntil = 0
@@ -805,7 +806,6 @@ object DjEngine {
                         val r = to.rate.at(outClock) * (1 + to.corr)
                         to.corr = 0.0; to.integ = 0.0
                         to.rate.set(r)
-                        if (abs(r - 1) > 0.0005) to.rate.ramp(outClock, SR * 8L, r, 1.0)
                         out("faded ${to.name}")
                     }
                     from?.let { it.x.set(0.0); it.fxWet.set(0.0); it.reverbSend.set(0.0); it.echoSend.set(0.0); it.bass.set(1.0); it.fx = 0; it.held = false }

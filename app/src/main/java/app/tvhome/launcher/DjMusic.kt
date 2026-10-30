@@ -132,16 +132,26 @@ internal object DjMusic {
      * of it is left (songs not looked up yet stay in, at a cost). Then tempo, energy and relevance; lower is better,
      * with a little randomness among the best three so sets don't repeat.
      */
-    fun pick(ctx: Context, cur: DjSet.Track?, left: List<DjSet.Track>, n: Int, recentKeys: List<String> = emptyList()): DjSet.Track? {
+    fun pick(ctx: Context, cur: DjSet.Track?, left: List<DjSet.Track>, n: Int, recentKeys: List<String> = emptyList(),
+             tempoNow: Double = 0.0): DjSet.Track? {
         if (left.isEmpty()) return null
+        // tempo first, strictly: songs whose own BPM is within 1 BPM of the tempo playing now (half / double time is
+        // the same groove), so the beatmatch only nudges by ~1 %; wider only when no song that close is left
+        val tempoPool = if (tempoNow <= 0) left else {
+            val withBpm = left.mapNotNull { t -> info(ctx, t, fetch = false)?.bpm?.takeIf { it > 0 }?.let { t to fold(it) } }
+            val now = fold(tempoNow)
+            listOf(1.0, 2.0, 3.0).asSequence().map { tol -> withBpm.filter { Math.abs(it.second - now) <= tol }.map { it.first } }
+                .firstOrNull { it.isNotEmpty() }?.also { p -> if (p.isNotEmpty()) Log.i(TAG, "tempo ${"%.1f".format(now)}: ${p.size} songs within reach") }
+                ?: left
+        }
         val ci = cur?.let { info(ctx, it) }
         val chosen = chosenGenres(ctx)
         val wanted: Set<Long> = if (chosen.isNotEmpty()) chosen else ci?.genreId?.takeIf { it > 0 }?.let { setOf(it) } ?: emptySet()
-        val infos = left.associateWith { info(ctx, it, fetch = false) }   // not looked up yet: neutral (filled in the background)
-        val pool = if (wanted.isEmpty()) left else {
-            val inGenre = left.filter { (infos[it]?.genreId ?: 0) in wanted }
-            val unknown = left.filter { (infos[it]?.genreId ?: 0) == 0L }
-            (inGenre + unknown).ifEmpty { left }
+        val infos = tempoPool.associateWith { info(ctx, it, fetch = false) }   // not looked up yet: neutral (filled in the background)
+        val pool = if (wanted.isEmpty()) tempoPool else {
+            val inGenre = tempoPool.filter { (infos[it]?.genreId ?: 0) in wanted }
+            val unknown = tempoPool.filter { (infos[it]?.genreId ?: 0) == 0L }
+            (inGenre + unknown).ifEmpty { tempoPool }
         }
         val rel = ci?.let { relatedTo(it.artistId) } ?: emptySet()
         // energy moves in small steps (as a DJ builds a set): from the current song toward the arc, at most 0.08

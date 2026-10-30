@@ -134,7 +134,8 @@ class DjScreenView(ctx: Context) : View(ctx) {
         cv.drawCircle(cx, cy, hubR, hubFill)
         hubRing.alpha = a; cv.drawCircle(cx, cy, hubR, hubRing)
         bpmBig.alpha = a; bpmSmall.alpha = a
-        cv.drawText(s.bpm?.let { "${it.roundToInt()}" } ?: "—", cx, cy + bpmBig.textSize * 0.3f, bpmBig)
+        // the tempo as heard now (after any speed change), to a tenth, so two matched decks show the same number
+        cv.drawText(if (s.beatBpm > 0) "%.1f".format(s.beatBpm) else s.bpm?.let { "${it.roundToInt()}" } ?: "—", cx, cy + bpmBig.textSize * 0.3f, bpmBig)
         cv.drawText("BPM", cx, cy + bpmBig.textSize * 0.3f + bpmSmall.textSize * 1.25f, bpmSmall)
 
         // song, artist and time left under the dial
