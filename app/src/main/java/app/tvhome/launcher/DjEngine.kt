@@ -113,6 +113,8 @@ object DjEngine {
         val hpCut = Auto(0.0)                         // high-pass cutoff in Hz (0: off), for a filter-out
         val hp = FloatArray(2)
         var beatFrames = 0.0                          // capture frames per beat (from the last analysis)
+        var cueing = false                            // silent, but its tempo is being measured (see "cue")
+        var floor = 0L                                // capture before this frame is an earlier song's: ignored
         var hint = 0.0                                // BPM of its song from Deezer (0: unknown), see "hint"
         var reports = 0                               // beat reports since the song started (for the "truth" reading)
         var lastScan = 0L                             // when the beat report last scanned all tempos
@@ -322,7 +324,9 @@ object DjEngine {
                 mix(from, to, c.getOrNull(3) ?: "blend", c.getOrNull(4)?.toIntOrNull() ?: 8, c.getOrNull(5) ?: "none",
                     c.getOrNull(6)?.toLongOrNull() ?: 0)
             }
-            "hint" -> deck(c.getOrNull(1))?.let { it.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0; it.beatFrames = 0.0; it.reports = 0 }
+            "hint" -> deck(c.getOrNull(1))?.let { it.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0; it.beatFrames = 0.0; it.reports = 0; it.floor = it.cap }
+            // a silent deck's tempo measured all the same: cue <a|b> <1|0>
+            "cue" -> deck(c.getOrNull(1))?.let { it.cueing = c.getOrNull(2) == "1" }
             // speed a deck up (or set its speed) gradually: speed <a|b> <factor> <ms>; key lock keeps its pitch
             "speed" -> synchronized(lock) {
                 val d = deck(c.getOrNull(1)) ?: return
@@ -561,7 +565,7 @@ object DjEngine {
 
     /** First capture frame after `since` where the deck has sound (the new song started), or null. */
     private fun soundSince(d: Deck, since: Long): Long? {
-        var k = max(since / BLOCK, d.envBlocks - ENV + 1)
+        var k = max(max(since, d.floor) / BLOCK, d.envBlocks - ENV + 1)
         while (k < d.envBlocks) { if (d.rms[(k % ENV).toInt()] > SILENT) return k * BLOCK; k++ }
         return null
     }
@@ -672,7 +676,7 @@ object DjEngine {
             Thread.sleep(2000)
             for (d in decks) try {
                 val cap = d.cap
-                if (d.level < 0.01 && d.x.at(outClock) <= 0.0) continue
+                if (d.level < 0.01 && d.x.at(outClock) <= 0.0 && !d.cueing) continue
                 // the tempo is measured once (around the song's reference BPM) and then locked: later readings only
                 // nudge it (within 0.5 BPM, smoothed), so the hub doesn't wander and the hands keep a steady bar
                 val locked = d.beatFrames > 0

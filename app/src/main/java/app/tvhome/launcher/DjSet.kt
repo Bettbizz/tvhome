@@ -192,6 +192,7 @@ internal object DjSet {
         decks[0].gain = 1f; decks[1].gain = 0f
         live = 0; next = null; state = State.IDLE; mixNow = false; songNo = 0
         tempoStepAt = SystemClock.uptimeMillis(); heldBpm = 0.0
+        cueUri = null; cueUntil = 0
         val t = HandlerThread("djset").apply { start() }
         thread = t
         h = Handler(t.looper)
@@ -451,8 +452,8 @@ internal object DjSet {
         h?.postDelayed(::tick, 2000)
     }
 
-    private fun startOn(d: Deck, t: Track): Boolean {
-        remember(t)
+    private fun startOn(d: Deck, t: Track, cue: Boolean = false): Boolean {
+        if (!cue) { remember(t); if (cueUntil > 0) { cueUntil = 0; send("cue ${d.name} 0") } }
         val a = app ?: return false
         val ok = SpotifyApi.play(a, d.api, d.device ?: return false, t.uri, 0)
         if (ok) {
@@ -462,6 +463,38 @@ internal object DjSet {
             d.mixAtMs = 0; d.chorusEndMs = 0; d.choruses = null; d.lookingUp = false; d.vocalsEndMs = 0
         }
         return ok
+    }
+
+    // The next song goes on the free deck as soon as the old one has faded out: it plays silently long enough for its
+    // tempo to be measured from the sound, then waits on the deck until the mix, when it starts again from the top
+    private const val CUE_MS = 25_000L
+    private var cueUri: String? = null
+    private var cueUntil = 0L
+
+    private fun cue(d: Deck, t: Track) {
+        cueUri = t.uri
+        if (!startOn(d, t, cue = true)) return
+        send("cue ${d.name} 1")
+        cueUntil = SystemClock.uptimeMillis() + CUE_MS
+        Log.i(TAG, "cue ${t.title} on deck ${d.name}")
+    }
+
+    private fun endCue(d: Deck) {
+        val a = app ?: return
+        cueUntil = 0
+        send("cue ${d.name} 0")
+        d.device?.let { SpotifyApi.pause(a, d.api, it) }
+        d.playing = false; d.progressMs = 0
+        val t = d.track ?: return
+        val listed = t.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
+        var heard = d.beatBpm
+        // reggae read with no tempo to go by: the offbeat skank taken for the beat
+        if (listed == null && heard in 115.0..150.0 && (t.riddim != null || DjMusic.reggaeChosen(a))) heard *= 0.75
+        if (heard > 0) {
+            t.measured = heard
+            if (listed == null || abs(heard - listed) <= 2.5) t.bpm = heard
+        }
+        Log.i(TAG, "cued ${t.title}: heard ${"%.1f".format(heard)} BPM, listed ${listed?.let { "%.1f".format(it) } ?: "none"}")
     }
 
     private fun lookup(t: Track) {
@@ -730,6 +763,7 @@ internal object DjSet {
         if (!running) return
         val now = SystemClock.uptimeMillis()
         val cur = decks[live]; val other = decks[1 - live]
+        if (cueUntil > 0 && now >= cueUntil) endCue(other)
         // every 10 s; every 2 s in the last stretch before a mix and around the end of a song
         val soon = state != State.IDLE || (cur.mixAtMs > 0 && cur.progressMs > cur.mixAtMs - 45_000) ||
             (cur.durationMs > 0 && cur.durationMs - cur.progressMs < 45_000)
@@ -759,6 +793,9 @@ internal object DjSet {
                 val lead = PREROLL_MS + (if (cur.chorusEndMs > 0) 5_000 else 0) + (if (faster) speedUpMs(heardNow, nextBpm) else 0)
                 val due = cur.mixAtMs > 0 && progress >= cur.mixAtMs - lead
                 val late = cur.durationMs > 0 && cur.durationMs - progress < 30_000
+                next?.let { n ->
+                    if (cueUri != n.uri && (cur.mixAtMs == 0L || cur.mixAtMs - lead - progress > CUE_MS + 10_000)) cue(other, n)
+                }
                 if (next != null && cur.playing && (mixNow || due || late) && progress > 15_000) {
                     if (mixNow || late) cur.chorusEndMs = 0          // not waiting for a chorus
                     val urgent = mixNow || late
