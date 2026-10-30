@@ -1,0 +1,25 @@
+# Deploys brain/ (the AI DJ's analysis + voice service) to its Hugging Face Space whenever it changes.
+# Needs the repository secret HF_TOKEN: a Hugging Face access token with write access (huggingface.co/settings/tokens).
+name: Deploy brain to Hugging Face
+
+on:
+  push:
+    branches: [main]
+    paths: ['brain/**', '.github/workflows/brain.yml']
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload brain/ to the Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          pip install --quiet huggingface_hub
+          python - <<'EOF'
+          from huggingface_hub import upload_folder
+          upload_folder(folder_path="brain", repo_id="Brianbizz/bizzfy-dj-brain", repo_type="space",
+                        ignore_patterns=["__pycache__/*", "*.pyc"], commit_message="Deploy from GitHub")
+          EOF
