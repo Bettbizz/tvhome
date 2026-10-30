@@ -104,6 +104,7 @@ object DjEngine {
         val echoSend = Auto(0.0)
         var beatFrames = 0.0                          // capture frames per beat (from the last analysis)
         var hint = 0.0                                // BPM of its song from Deezer (0: unknown), see "hint"
+        var lastScan = 0L                             // when the beat report last scanned all tempos
         // key lock (WSOLA time-stretch): overlapping windowed slices of the ring, each placed where it best continues
         // the previous one, so the tempo changes and the pitch doesn't
         val ws = Wsola()
@@ -183,7 +184,8 @@ object DjEngine {
             Thread { capture(recs[0], decks[0]) }, Thread { capture(recs[1], decks[1]) }, Thread { play(track) },
             Thread { phaseLock() }, Thread { beatReport() }
         )
-        threads.forEach { it.priority = Thread.MAX_PRIORITY; it.start() }
+        // the sound comes first: capture and playback at top priority, the measuring threads low so they never starve it
+        threads.forEachIndexed { i, t -> t.priority = if (i < 3) Thread.MAX_PRIORITY else Thread.MIN_PRIORITY; t.start() }
         // Commands on their own thread: the main thread runs the looper the focus callbacks arrive on
         Thread {
             try {
@@ -282,7 +284,7 @@ object DjEngine {
                 mix(from, to, c.getOrNull(3) ?: "blend", c.getOrNull(4)?.toIntOrNull() ?: 8, c.getOrNull(5) ?: "none",
                     c.getOrNull(6)?.toLongOrNull() ?: 0)
             }
-            "hint" -> deck(c.getOrNull(1))?.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0
+            "hint" -> deck(c.getOrNull(1))?.let { it.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0; it.beatFrames = 0.0 }
             "duck" -> synchronized(lock) {
                 val g = (c.getOrNull(1)?.toDoubleOrNull() ?: 1.0).coerceIn(0.0, 1.0)
                 val now = outClock
@@ -325,7 +327,7 @@ object DjEngine {
     }
 
     /** Comb score and best phase (in blocks) of an envelope for a beat of pb blocks; phase to 1/8 block. */
-    private fun comb(env: FloatArray, pb: Double): Pair<Double, Double> {
+    private fun comb(env: FloatArray, pb: Double, step: Double = 0.5): Pair<Double, Double> {
         val n = env.size
         var bestPh = 0.0; var bestS = -1.0
         var ph = 0.0
@@ -334,7 +336,20 @@ object DjEngine {
             while (t < n - 1) { val i = t.toInt(); val fr = t - i; s += env[i] * (1 - fr) + env[i + 1] * fr; t += pb; c++ }
             s /= max(1, c)
             if (s > bestS) { bestS = s; bestPh = ph }
-            ph += 0.125
+            ph += step
+        }
+        if (step > 0.125) {
+            // refine the phase around the winner at 1/8 block
+            var p2 = bestPh - step
+            while (p2 <= bestPh + step) {
+                if (p2 >= 0) {
+                    var s = 0.0; var t = p2; var c = 0
+                    while (t < n - 1) { val i = t.toInt(); val fr = t - i; s += env[i] * (1 - fr) + env[i + 1] * fr; t += pb; c++ }
+                    s /= max(1, c)
+                    if (s > bestS) { bestS = s; bestPh = p2 }
+                }
+                p2 += 0.125
+            }
         }
         return bestS to bestPh
     }
@@ -452,7 +467,7 @@ object DjEngine {
     }
 
     private fun phaseLockOnce() {
-        Thread.sleep(500)
+        Thread.sleep(1000)
         val from = mixFrom ?: return; val to = mixTo ?: return
         val now = outClock
         if (now < lockFrom || now > lockUntil || from.beatFrames <= 0 || to.beatFrames <= 0) return
@@ -483,7 +498,12 @@ object DjEngine {
             for (d in decks) try {
                 val cap = d.cap
                 if (d.level < 0.01 && d.x.at(outClock) <= 0.0) continue
-                val g = analyze(d, cap - SR * 8, cap, d.hint) ?: continue
+                // search around the tempo already known (last measurement or the song's BPM); a full scan is costly
+                val known = if (d.beatFrames > 0) 60.0 * SR / d.beatFrames else d.hint
+                if (known <= 0 && System.currentTimeMillis() - d.lastScan < 8000) continue
+                if (known <= 0) d.lastScan = System.currentTimeMillis()
+                val g = analyze(d, cap - SR * 8, cap, known) ?: continue
+                d.beatFrames = g.beatFrames
                 val now = outClock
                 val rate = d.rate.at(now) * (1 + d.corr)
                 val bar = 4 * g.beatFrames
@@ -595,12 +615,28 @@ object DjEngine {
     /** Add one windowed slice starting at input frame `start` into the deck's WSOLA accumulator. */
     private fun addSlice(d: Deck, start: Long) {
         val w = d.ws
+        var idx = ((((start % RING) + RING) % RING) * 2).toInt()
+        val end = RING * 2
         for (k in 0 until WS_N) {
             val g = hann[k]
-            w.acc[2 * k] += ringAt(d, start + k, 0) * g
-            w.acc[2 * k + 1] += ringAt(d, start + k, 1) * g
+            w.acc[2 * k] += d.ring[idx] * g
+            w.acc[2 * k + 1] += d.ring[idx + 1] * g
+            idx += 2; if (idx >= end) idx = 0
         }
     }
+
+    /** Mono copy of n input frames from `start`, every `step`-th frame (for the WSOLA match search). */
+    private fun monoCopy(d: Deck, start: Long, n: Int, step: Int, into: FloatArray) {
+        var idx = ((((start % RING) + RING) % RING) * 2).toInt()
+        val end = RING * 2
+        for (k in 0 until n) {
+            into[k] = (d.ring[idx] + d.ring[idx + 1]).toFloat()
+            idx += 2 * step; while (idx >= end) idx -= end
+        }
+    }
+
+    private val wsTarget = FloatArray(WS_HOP / 4)
+    private val wsRegion = FloatArray((WS_HOP + 2 * WS_SEARCH) / 4 + 1)
 
     /**
      * Next hop of key-locked audio for a deck: the slice for this hop starts near `nominal` (where the deck is in its
@@ -609,19 +645,14 @@ object DjEngine {
     private fun wsolaHop(d: Deck, nominal: Long) {
         val w = d.ws
         if (!w.started) { addSlice(d, nominal - WS_HOP); w.prevStart = nominal - WS_HOP; w.started = true }
-        val target = w.prevStart + WS_HOP
+        // what naturally follows the previous slice, and the region it may be matched in, taken every 4th frame
+        monoCopy(d, w.prevStart + WS_HOP, wsTarget.size, 4, wsTarget)
+        monoCopy(d, nominal - WS_SEARCH, wsRegion.size, 4, wsRegion)
         var bestD = 0; var best = Float.NEGATIVE_INFINITY
-        var off = -WS_SEARCH
-        while (off <= WS_SEARCH) {
+        for (o in 0..(2 * WS_SEARCH) / 4) {
             var c = 0f
-            var k = 0
-            while (k < WS_HOP) {
-                val s = nominal + off + k
-                c += (ringAt(d, s, 0) + ringAt(d, s, 1)) * (ringAt(d, target + k, 0) + ringAt(d, target + k, 1))
-                k += 4
-            }
-            if (c > best) { best = c; bestD = off }
-            off += 2
+            for (k in wsTarget.indices) c += wsRegion[o + k] * wsTarget[k]
+            if (c > best) { best = c; bestD = o * 4 - WS_SEARCH }
         }
         val start = nominal + bestD
         addSlice(d, start)

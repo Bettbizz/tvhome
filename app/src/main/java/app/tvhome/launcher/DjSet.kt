@@ -592,15 +592,32 @@ internal object DjSet {
         }.start()
     }
 
-    /** Speak the prepared drop as the changeover starts, with the music dipped under it. */
+    /** ms from now to the next downbeat (or beat) of the song you hear, from the engine's beat reports; 0 if unknown. */
+    private fun untilBeat(downbeat: Boolean): Long {
+        val d = decks[live]
+        if (d.beatBpm <= 0 || d.downbeatAt <= 0) return 0
+        val period = (60000.0 / d.beatBpm * if (downbeat) 4 else 1).toLong()
+        val since = SystemClock.uptimeMillis() - d.downbeatAt
+        return Math.floorMod(-since, period)
+    }
+
+    /**
+     * Speak the prepared drop as the changeover starts, in time with the music: the dip starts a beat before, the
+     * voice comes in on a downbeat, each next phrase waits for the next beat, and the music comes back on a beat.
+     */
     private fun playDrop(delayMs: Long) {
         val files = pendingDrop ?: return
         pendingDrop = null
         if (files.isEmpty()) return
         main.postDelayed({
             if (!running) return@postDelayed
-            send("duck 0.4 400")
-            main.postDelayed({ DjVoice.play(files) { send("duck 1 900") } }, 350)
+            val toDown = untilBeat(true).let { if (it < 300) it + (240000 / decks[live].beatBpm.coerceAtLeast(60.0)).toLong() else it }
+            send("duck 0.4 ${(toDown - 50).coerceIn(250, 600)}")
+            main.postDelayed({
+                DjVoice.play(files, gapMs = { untilBeat(false).coerceAtLeast(120) }) {
+                    main.postDelayed({ send("duck 1 900") }, untilBeat(false))
+                }
+            }, toDown)
         }, delayMs)
     }
 

@@ -174,8 +174,8 @@ internal object DjVoice {
 
     // ---------------- playing ----------------
 
-    /** Play the pieces one after another with a short pause; done() when finished (main thread). */
-    fun play(files: List<File>, done: () -> Unit) {
+    /** Play the pieces one after another; between them gapMs() (e.g. until the next beat); done() at the end (main thread). */
+    fun play(files: List<File>, gapMs: () -> Long = { 180 }, done: () -> Unit) {
         if (files.isEmpty()) { done(); return }
         val mp = MediaPlayer()
         try {
@@ -183,13 +183,14 @@ internal object DjVoice {
             mp.setDataSource(files.first().path)
             mp.setOnCompletionListener {
                 it.release()
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ play(files.drop(1), done) }, 180)
+                if (files.size > 1) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ play(files.drop(1), gapMs, done) }, gapMs())
+                else done()
             }
-            mp.setOnErrorListener { p, _, _ -> p.release(); play(files.drop(1), done); true }
+            mp.setOnErrorListener { p, _, _ -> p.release(); play(files.drop(1), gapMs, done); true }
             mp.prepare()
             mp.start()
         } catch (e: Exception) {
-            Log.w(TAG, "voice play: $e"); mp.release(); play(files.drop(1), done)
+            Log.w(TAG, "voice play: $e"); mp.release(); play(files.drop(1), gapMs, done)
         }
     }
 }
