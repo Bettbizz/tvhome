@@ -21,17 +21,36 @@ internal object DjRiddim {
     private fun norm(s: String) = s.lowercase().substringBefore(" - ").substringBefore(" (").replace(Regex("[^a-z0-9]"), "")
 
     /** The riddim a song is on, or null. Worker thread only. */
-    fun riddimOf(ctx: Context, t: DjSet.Track): String? {
-        if (songRiddim.containsKey(t.uri)) return songRiddim[t.uri]
-        var name = SpotifyApi.track(ctx, t.uri)?.album?.let { nameFrom(it) }
-        if (name == null) {
-            val key = norm(t.title)
-            name = SpotifyApi.searchTracks(ctx, "${t.title.substringBefore(" - ")} riddim", 10)
-                .firstOrNull { norm(it.title) == key && nameFrom(it.album) != null }?.album?.let { nameFrom(it) }
+    fun riddimOf(ctx: Context, t: DjSet.Track): String? = riddimsOf(ctx, t).firstOrNull()
+
+    private val songRiddims = HashMap<String, List<String>>()
+
+    /**
+     * Every riddim name a song is released under, best first. Riddim songs are often repackaged: the exact version
+     * picked may sit on one riddim album (e.g. "Conquest Paradise Riddim") while the riddim is better known, with
+     * more songs, under another ("Tweety Bird Riddim"). So: the song's own album, plus the same song by the same artist
+     * on other riddim albums found by searching. The caller tries them in order until one has enough songs.
+     */
+    fun riddimsOf(ctx: Context, t: DjSet.Track): List<String> {
+        songRiddims[t.uri]?.let { return it }
+        val names = LinkedHashSet<String>()
+        SpotifyApi.track(ctx, t.uri)?.album?.let { nameFrom(it) }?.let { names.add(it) }
+        val key = norm(t.title)
+        val artist = norm(t.artist.split(", ").first())
+        val title = t.title.substringBefore(" - ").substringBefore(" (")
+        val hits = SpotifyApi.searchTracks(ctx, "$title ${t.artist.split(", ").first()} riddim", 10) +
+            SpotifyApi.searchTracks(ctx, "$title riddim", 10)
+        for (h in hits) {
+            if (norm(h.title) != key) continue
+            val sameArtist = artist.isNotEmpty() && norm(h.artist).contains(artist)
+            val n = nameFrom(h.album) ?: continue
+            if (sameArtist || names.isEmpty()) names.add(n)
         }
-        songRiddim[t.uri] = name
-        Log.i(TAG, "riddim of ${t.title}: $name")
-        return name
+        // the same riddim under slightly different spellings counts once
+        val list = names.distinctBy { norm(it) }
+        songRiddims[t.uri] = list
+        Log.i(TAG, "riddims of ${t.title}: $list")
+        return list
     }
 
     /**

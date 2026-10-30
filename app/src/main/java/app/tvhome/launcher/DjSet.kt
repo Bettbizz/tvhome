@@ -370,14 +370,24 @@ internal object DjSet {
         Thread {
             try {
                 val known = t.riddim
-                val r = known ?: DjRiddim.riddimOf(a, t)
+                // the song may be released under more than one riddim name: the first that has enough songs wins
+                val mix = t.uri == seedUri
+                val want = if (mix) RIDDIM_SONGS - 1 else (3..5).random()
+                var r: String? = known
+                var mates: List<Track> = emptyList()
+                if (known == null && DjMusic.riddimsAllowed(a)) {
+                    for (name in DjRiddim.riddimsOf(a, t).filter { it !in riddimsDone }) {
+                        val m = DjRiddim.mates(a, name, setOf(t.title), want)
+                        if (m.size >= minOf(3, want)) { r = name; mates = m; break }
+                        if (r == null) { r = name; mates = m }          // keep the best so far
+                    }
+                }
                 if (r != null && known == null && r !in riddimsDone && DjMusic.riddimsAllowed(a)) {
                     t.riddim = r
                     riddimsDone.add(r)
                     // a set started from a song on a riddim becomes a riddim mix: that riddim (5 songs), then the next
-                    val mix = t.uri == seedUri
                     if (mix) { riddimMix = true; say("Riddim mix: $r") }
-                    val mates = DjRiddim.mates(a, r, setOf(t.title), if (mix) RIDDIM_SONGS - 1 else (3..5).random())
+                    mates.forEach { it.riddim = r }
                     if (DjBrain.useBrain(a) && !DjBrain.prefill(a, mates)) brainUnreachable()
                     h?.post {
                         riddimQueue.clear(); riddimQueue.addAll(mates.filter { it.uri !in played })
