@@ -254,6 +254,8 @@ internal object PhoneRemote {
             .put("auto", chosen.isEmpty())
             .put("recent", JSONArray(DjRecent.load(app).map { track(it) }))
             .put("voice", DjVoice.enabled(app)).put("voiceKey", DjVoice.hasKey(app)).put("voiceChars", DjVoice.charsThisMonth(app))
+            .put("brainSet", DjBrain.configured(app)).put("brain", DjBrain.useBrain(app))
+            .put("brainDown", DjBrain.unreachableAt > 0 && System.currentTimeMillis() - DjBrain.unreachableAt < 600_000)
     }
 
     /** Your playlists' songs matching the words, and up to 20 from Spotify. */
@@ -303,6 +305,7 @@ internal object PhoneRemote {
             }
             "genreauto" -> DjMusic.setGenres(app, emptySet())
             "voice" -> DjVoice.setEnabled(app, q["on"] == "1")
+            "analysis" -> if (DjBrain.configured(app)) DjBrain.setMode(app, q["to"] == "brain")
         }
     }
 }

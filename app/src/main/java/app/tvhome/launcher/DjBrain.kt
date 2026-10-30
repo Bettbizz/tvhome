@@ -30,6 +30,17 @@ internal object DjBrain {
 
     fun configured(ctx: Context) = !prefs(ctx).getString("url", null).isNullOrBlank() && !prefs(ctx).getString("key", null).isNullOrBlank()
 
+    /**
+     * Where songs are analysed: "brain" (the service, the default once it's set up: the TV then only mixes) or "tv"
+     * (the TV works everything out itself). Chosen in Menu > AI DJ > Analysis and on the phone remote.
+     */
+    fun useBrain(ctx: Context) = configured(ctx) && prefs(ctx).getString("mode", "brain") == "brain"
+    fun setMode(ctx: Context, brain: Boolean) = prefs(ctx).edit().putString("mode", if (brain) "brain" else "tv").apply()
+    fun modeLabel(ctx: Context) = if (!configured(ctx)) "On the TV (no service set up)" else if (useBrain(ctx)) "Hugging Face (the TV only mixes)" else "On the TV"
+
+    /** When the service last failed to answer (0: it hasn't), for the "switch to the TV?" suggestion. */
+    @Volatile var unreachableAt = 0L
+
     /** Wake the service (a free Space sleeps after two idle days; the first call takes up to a minute). */
     fun wake(ctx: Context) {
         val url = prefs(ctx).getString("url", null) ?: return
@@ -75,13 +86,13 @@ internal object DjBrain {
                 val body = JSONArray(chunk.map {
                     JSONObject().put("uri", it.uri).put("title", it.title).put("artist", it.artist).put("duration_ms", durations[it.uri] ?: 0)
                 })
-                val text = call(url, "analyze", JSONArray().put(key).put(body.toString())) ?: return false
+                val text = call(url, "analyze", JSONArray().put(key).put(body.toString())) ?: run { unreachableAt = System.currentTimeMillis(); return false }
                 val res = JSONObject(text)
                 if (res.has("error")) { Log.w(TAG, "brain: ${res.getString("error")}"); return false }
                 store(ctx, res)
                 Log.i(TAG, "brain: analysed ${res.length()} songs")
             } catch (e: Exception) {
-                Log.w(TAG, "brain: $e"); return false
+                Log.w(TAG, "brain: $e"); unreachableAt = System.currentTimeMillis(); return false
             }
         }
         return true

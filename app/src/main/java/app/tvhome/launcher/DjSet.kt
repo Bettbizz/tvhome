@@ -307,8 +307,13 @@ internal object DjSet {
         // In the background: the brain service analyses the whole pool off the TV (tempo, key, energy, choruses);
         // whatever it can't answer, the TV works out itself: Deezer data, then each song's energy from its preview,
         // songs with a tempo close to what's playing first, so picking never waits on the network
+        brainWarned = false
         Thread {
-            if (DjBrain.configured(a)) DjBrain.prefill(a, listOf(first) + pool.toList())
+            if (DjBrain.useBrain(a)) {
+                if (!DjBrain.prefill(a, listOf(first) + pool.toList())) brainUnreachable()
+                for (t in pool.toList()) { t.bpm = null; lookup(t) }      // take the service's tempos
+                return@Thread                                            // the TV analyses nothing itself
+            }
             for (t in pool.toList()) { if (!running) break; lookup(t) }
             val a2 = app ?: return@Thread
             while (running) {
@@ -339,7 +344,16 @@ internal object DjSet {
     private fun lookup(t: Track) {
         if (t.bpm != null) return
         val a = app ?: return
-        DjMusic.info(a, t)?.let { t.bpm = it.bpm }
+        // with the analysis service, only what it has already answered (the TV doesn't fetch or analyse)
+        DjMusic.info(a, t, fetch = !DjBrain.useBrain(a))?.let { t.bpm = it.bpm }
+    }
+
+    /** The analysis service didn't answer: suggest switching analysis to the TV (once per set). */
+    private var brainWarned = false
+    private fun brainUnreachable() {
+        if (brainWarned) return
+        brainWarned = true
+        say("Analysis service (Hugging Face) unreachable. Switch to TV analysis in Menu › AI DJ › Analysis")
     }
 
     /** For the log: what the picker chose, with its tempo and energy. */
@@ -363,7 +377,7 @@ internal object DjSet {
                     val mix = t.uri == seedUri
                     if (mix) { riddimMix = true; say("Riddim mix: $r") }
                     val mates = DjRiddim.mates(a, r, setOf(t.title), if (mix) RIDDIM_SONGS - 1 else (3..5).random())
-                    if (DjBrain.configured(a)) DjBrain.prefill(a, mates)
+                    if (DjBrain.useBrain(a) && !DjBrain.prefill(a, mates)) brainUnreachable()
                     h?.post {
                         riddimQueue.clear(); riddimQueue.addAll(mates.filter { it.uri !in played })
                         if (state == State.IDLE) { next = null; decks[live].mixAtMs = 0 }

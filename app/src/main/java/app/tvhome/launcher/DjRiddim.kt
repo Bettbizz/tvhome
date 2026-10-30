@@ -52,10 +52,11 @@ internal object DjRiddim {
         for (name in names.take(5)) {
             val songs = mates(ctx, name, emptySet(), count)
             if (songs.size < 3) continue
-            if (DjBrain.configured(ctx)) DjBrain.prefill(ctx, songs.take(2))   // measured tempo / energy from the brain
             val top = songs.first()
-            val e = DjEnergy.measure(ctx, top)
-            val b = DjMusic.info(ctx, top)?.bpm?.takeIf { it > 0 }
+            val brain = DjBrain.useBrain(ctx)
+            if (brain) DjBrain.prefill(ctx, songs.take(2))    // measured tempo / energy from the analysis service
+            val e = if (brain) DjEnergy.of(ctx, top.uri) else DjEnergy.measure(ctx, top)
+            val b = DjMusic.info(ctx, top, fetch = !brain)?.bpm?.takeIf { it > 0 }
             var score = 0.0
             score += if (energy != null && e != null) 3.0 * Math.abs(e - energy) else 0.5
             // tempo first: a riddim more than 2 BPM away from what's playing is a poor follow-up

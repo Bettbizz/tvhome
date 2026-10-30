@@ -239,6 +239,7 @@ internal object TvMenus {
             items.add(OverlayPanel.Item("■", "Stop DJ", "Spotify carries on as normal") { DjSet.stop(); panel.hide() })
             items.add(OverlayPanel.Item("♫", "Genres", DjMusic.genresLabel(ctx)) { showDjGenres(ctx, panel, ui, self) })
             items.add(voiceItem(ctx, self))
+            items.add(analysisItem(ctx, self))
         } else {
             val ids = Playlists.ids(ctx)
             fun startWith(name: String, which: List<String>) {
@@ -256,6 +257,7 @@ internal object TvMenus {
             }
             items.add(OverlayPanel.Item("♫", "Genres", DjMusic.genresLabel(ctx)) { showDjGenres(ctx, panel, ui, self) })
             items.add(voiceItem(ctx, self))
+            items.add(analysisItem(ctx, self))
             items.add(OverlayPanel.Item("🔎", "Start from a song…", "Pick one from your playlists or search Spotify") {
                 panel.hide()
                 ctx.startActivity(android.content.Intent(ctx, DjSearchActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -269,6 +271,12 @@ internal object TvMenus {
             }
         }
         panel.show("dj", "AI DJ", items, back = back)
+    }
+
+    /** Where songs are analysed: the Hugging Face service (the TV only mixes) or the TV itself. */
+    private fun analysisItem(ctx: Context, self: () -> Unit) = OverlayPanel.Item("☁", "Analysis", DjBrain.modeLabel(ctx)) {
+        if (DjBrain.configured(ctx)) DjBrain.setMode(ctx, !DjBrain.useBrain(ctx))
+        self()
     }
 
     /** Voice drops on / off (Bizzfy Entertainment between songs, about one mix in three). */

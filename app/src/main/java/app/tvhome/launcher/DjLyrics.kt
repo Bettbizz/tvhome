@@ -25,6 +25,7 @@ internal object DjLyrics {
     /** Choruses of a song (empty when none are known). Network on first use: worker thread only. */
     fun choruses(ctx: Context, t: DjSet.Track, durationMs: Long): List<Chorus> {
         prefs(ctx).getString(t.uri, null)?.let { return decode(it) }
+        if (DjBrain.useBrain(ctx)) return emptyList()           // the analysis service fills these in
         val found = try { lookup(t, durationMs) } catch (e: Exception) { Log.w(TAG, "lyrics ${t.title}: $e"); return emptyList() }
         prefs(ctx).edit().putString(t.uri, encode(found)).apply()
         Log.i(TAG, "choruses of ${t.title}: ${found.map { "${it.startMs / 1000}-${it.endMs / 1000}" }}")

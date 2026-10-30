@@ -152,6 +152,7 @@ const say={song:o=>'Starting the AI DJ from "'+o.t+'"… both decks take about a
  playlist:o=>'Starting the AI DJ from '+(o.id=='all'?'all your playlists':'that playlist')+'… both decks take about a minute to get ready.',
  mixnow:()=>'Mixing into the next song at the next bar…',skipnext:()=>'Choosing a different next song…',stop:()=>'Stopping the AI DJ… Spotify carries on playing.',
  genre:()=>'Genres updated.',genreauto:()=>'Genres: Auto (stays in the genre that is playing).',
+ analysis:o=>o.to=='brain'?'Analysis on Hugging Face: the TV only mixes.':'Analysis on the TV.',
  voice:o=>o.on==1?'Voice drops on: Bizzfy Entertainment between songs, about one mix in three.':'Voice drops off.'};
 function banner(){const e=document.getElementById('banner');let t='';
  if(D&&D.msg)t=D.msg;if(said&&Date.now()-saidAt<20000)t=said;if(D&&D.running&&!D.now&&D.status)t=D.status;
@@ -186,7 +187,13 @@ async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
  if(!D.voiceKey){const n=document.createElement('div');n.style.color='var(--dim)';n.textContent='Needs the ElevenLabs key on the TV.';v.appendChild(n)}
  else{v.append(b('🎙 On',D.voice,()=>dj('voice',{on:1})),b('Off',!D.voice,()=>dj('voice',{on:0})));
   const u=document.createElement('div');u.style.cssText='width:100%;color:var(--dim);font-size:13px';u.textContent=D.voiceChars+' of ~9,000 free characters used this month';v.appendChild(u)}
- box.appendChild(v);banner()}
+ box.appendChild(v);
+ box.appendChild(sub('Analysis'));const an=document.createElement('div');an.className='row';
+ if(!D.brainSet){const n=document.createElement('div');n.style.color='var(--dim)';n.textContent='On the TV (no service set up).';an.appendChild(n)}
+ else{an.append(b('☁ Hugging Face',D.brain,()=>dj('analysis',{to:'brain'})),b('TV',!D.brain,()=>dj('analysis',{to:'tv'})));
+  if(D.brain&&D.brainDown){const w=document.createElement('div');w.style.cssText='width:100%;color:#F0A39C;font-size:14px';
+   w.textContent='Hugging Face is not answering. Switch to TV analysis?';an.appendChild(w)}}
+ box.appendChild(an);banner()}
 async function search(){if(!sq.trim()){R=null;renderRes();return}const t=sq;const j=await get('/api/search?q='+encodeURIComponent(t));if(t===sq){R=j;renderRes()}}
 function renderRes(){const res=document.getElementById('res');if(!res)return;res.innerHTML='';
  if(!sq.trim()){if(D&&D.recent.length){res.appendChild(sub('Recent'));D.recent.forEach(t=>res.appendChild(song(t,'◷ ')))}return}

@@ -188,9 +188,9 @@ internal object DjVoice {
             }
             mp.setOnErrorListener { p, _, _ -> p.release(); play(files.drop(1), gapMs, done); true }
             mp.prepare()
-            // speech comes out quieter than finished, mastered music: lift it ~12 dB (the enhancer limits peaks) so it
+            // speech comes out quieter than finished, mastered music: lift it ~18 dB (the enhancer limits peaks) so it
             // stands clear of the songs
-            try { android.media.audiofx.LoudnessEnhancer(mp.audioSessionId).apply { setTargetGain(1200); enabled = true } } catch (_: Exception) {}
+            try { android.media.audiofx.LoudnessEnhancer(mp.audioSessionId).apply { setTargetGain(1800); enabled = true } } catch (_: Exception) {}
             mp.start()
         } catch (e: Exception) {
             Log.w(TAG, "voice play: $e"); mp.release(); play(files.drop(1), gapMs, done)
