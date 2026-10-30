@@ -99,7 +99,7 @@ internal object DjRiddim {
      */
     fun riddimsOf(ctx: Context, t: DjSet.Track): List<String> {
         songRiddims[t.uri]?.let { return it }
-        cached(ctx, "of3:${t.uri}")?.let { a -> return (0 until a.length()).map { a.getString(it) }.also { songRiddims[t.uri] = it } }
+        cached(ctx, "of4:${t.uri}")?.let { a -> return (0 until a.length()).map { a.getString(it) }.also { songRiddims[t.uri] = it } }
         val titles = titlesOf(t.title)
         val keys = titles.map { norm(it) }.toSet()
         val artist = t.artist.split(", ").first()
@@ -112,7 +112,7 @@ internal object DjRiddim {
                 if (norm(h.optString("title")) !in keys) continue
                 val sameArtist = norm(h.optJSONObject("artist")?.optString("name") ?: "").contains(norm(artist))
                 val n = nameFrom(h.optJSONObject("album")?.optString("title") ?: "") ?: continue
-                if (sameArtist || names.isEmpty()) names.add(n)
+                if (sameArtist) names.add(n)                    // another artist's song of that name is another song
             }
         }
         run {
@@ -123,13 +123,13 @@ internal object DjRiddim {
             for (h in titles.flatMap { SpotifyApi.searchTracks(ctx, "$it $artist riddim", 10) }) {
                 if (norm(h.title) !in keys) continue
                 val n = nameFrom(h.album) ?: continue
-                if (norm(h.artist).contains(norm(artist)) || names.isEmpty()) names.add(n)
+                if (norm(h.artist).contains(norm(artist))) names.add(n)
             }
             ok = ok || own != null
         }
         val list = names.distinctBy { norm(it) }      // the same riddim under slightly different spellings counts once
         songRiddims[t.uri] = list
-        if (ok) keep(ctx, "of3:${t.uri}", JSONArray(list))
+        if (ok) keep(ctx, "of4:${t.uri}", JSONArray(list))
         Log.i(TAG, "riddims of ${t.title}: $list")
         return list
     }
