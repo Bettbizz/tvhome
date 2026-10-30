@@ -208,6 +208,7 @@ class MusicCmdReceiver : BroadcastReceiver() {
         // AI DJ voice drops: --es voiceKey <ElevenLabs API key> (or "" to remove it)
         if (intent.hasExtra("voiceTest")) DjVoice.test(ctx)
         if (intent.hasExtra("voiceList")) DjVoice.list(ctx)
+        intent.getStringExtra("voiceIds")?.let { DjVoice.setVoices(ctx, it); Log.i("TvDj", "voices set: $it") }
         if (intent.hasExtra("voiceKey")) { DjVoice.setKey(ctx, intent.getStringExtra("voiceKey")); Log.i("TvDj", "voice key saved: ${DjVoice.hasKey(ctx)}") }
         intent.getStringExtra("djApi")?.let { deck ->
             val app = ctx.applicationContext

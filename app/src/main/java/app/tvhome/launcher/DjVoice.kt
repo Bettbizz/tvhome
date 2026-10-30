@@ -24,11 +24,29 @@ import java.util.Calendar
 internal object DjVoice {
     private const val TAG = "TvDj"
     private const val MONTHLY_CHARS = 9_000
-    private val RADIO = listOf("mKoqwDP2laxTdq1gEgU6", "zDBYcuJrpuZ6YQ7AgRUw")
-    private const val JAMAICAN = "dhwafD61uVd8h85wAZSE"
+    // ElevenLabs' built-in voices (free plans may use them through the API; Voice Library voices need a paid plan):
+    // Brian (deep American radio) and Daniel (British broadcaster). The Jamaican voice is optional: one you design in
+    // ElevenLabs (Voice Design) is your own and works on the free plan. All changeable with
+    // MusicCmdReceiver --es voiceIds "<radio1>,<radio2>[,<jamaican>]".
+    private val DEFAULT_RADIO = listOf("nPczCjzI2devNBz1zQrb", "onwK4e9ZLuTAKqWW03F9")
+    private var RADIO = DEFAULT_RADIO
+    private var JAMAICAN: String? = null
+
+    fun setVoices(ctx: Context, ids: String) {
+        prefs(ctx).edit().putString("voices", ids.trim()).apply()
+        loadVoices(ctx)
+    }
+
+    private fun loadVoices(ctx: Context) {
+        val ids = prefs(ctx).getString("voices", null)?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
+        RADIO = ids?.take(2)?.takeIf { it.isNotEmpty() } ?: DEFAULT_RADIO
+        JAMAICAN = ids?.getOrNull(2)
+    }
     private const val NAME = "Bizzfy Entertainment"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("dj_voice", Context.MODE_PRIVATE)
+
+    fun init(ctx: Context) = loadVoices(ctx)
 
     fun setKey(ctx: Context, key: String?) = prefs(ctx).edit().putString("key", key?.trim()?.ifEmpty { null }).apply()
     fun hasKey(ctx: Context) = !prefs(ctx).getString("key", null).isNullOrBlank()
@@ -66,7 +84,8 @@ internal object DjVoice {
      * riddim: set when a riddim run starts, reggae: the music is reggae / dancehall (the Jamaican voice may take it).
      */
     fun script(prev: DjSet.Track?, next: DjSet.Track, riddim: String?, reggae: Boolean, intro: Boolean = false): Pair<String, List<String>> {
-        val voice = if (reggae && Math.random() < 0.6) JAMAICAN else RADIO.random()
+        val ja0 = JAMAICAN
+        val voice = if (reggae && ja0 != null && Math.random() < 0.6) ja0 else RADIO.random()
         val ja = voice == JAMAICAN && Math.random() < 0.5            // even then, plain English half the time
         val parts = ArrayList<String>()
         if (intro) parts.add(listOf("Welcome to $NAME.", "$NAME, in the mix.", "You're tuned in to $NAME.").random())
@@ -129,8 +148,9 @@ internal object DjVoice {
     /** Test: each voice says one line, one after another (adb: MusicCmdReceiver --es voiceTest 1). */
     fun test(ctx: Context) {
         val app = ctx.applicationContext
+        loadVoices(app)
         Thread {
-            val lines = listOf(RADIO[0] to "This is $NAME.", RADIO[1] to "You're locked in to $NAME.", JAMAICAN to "$NAME, inna di mix.")
+            val lines = RADIO.map { it to "This is $NAME." } + listOfNotNull(JAMAICAN?.let { it to "$NAME, inna di mix." })
             val files = lines.flatMap { (v, t) -> prepare(app, v, listOf(t)).also { Log.i(TAG, "voice test $v: ${if (it.isEmpty()) "failed" else "ok"}") } }
             android.os.Handler(android.os.Looper.getMainLooper()).post { play(files) {} }
         }.start()

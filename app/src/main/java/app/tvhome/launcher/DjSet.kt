@@ -582,6 +582,7 @@ internal object DjSet {
         val runStarts = next.riddim != null && next.riddim != prev?.riddim
         if (!first && !runStarts && Math.random() > 0.33) { Log.i(TAG, "voice drop: not this mix"); return }
         val riddimToSay = if (runStarts) next.riddim else if (first && riddimMix) prev?.riddim else null
+        DjVoice.init(a)
         val reggae = next.riddim != null || listOf(prev, next).any { t -> t != null && DjMusic.info(a, t, fetch = false)?.genreId == DjMusic.REGGAE }
         val (voice, parts) = DjVoice.script(prev?.takeIf { it.title.isNotBlank() }, next, riddimToSay, reggae, intro = first)
         Thread {

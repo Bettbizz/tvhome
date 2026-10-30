@@ -456,13 +456,16 @@ object DjEngine {
         val from = mixFrom ?: return; val to = mixTo ?: return
         val now = outClock
         if (now < lockFrom || now > lockUntil || from.beatFrames <= 0 || to.beatFrames <= 0) return
-        val hF = heardBeat(from) ?: return
-        val hT = heardBeat(to) ?: return
+        // lock on the downbeat ("12 o'clock"), not just any beat: the error is measured over a whole bar, so the new
+        // song can't settle a beat off; once it is on, the speed correction holds it (tempo and bar locked together)
+        val hF = heardDownbeat(from) ?: return
+        val hT = heardDownbeat(to) ?: return
         val beatOut = from.beatFrames / from.rate.at(now)
-        var e = (hT - hF) % beatOut
-        if (e > beatOut / 2) e -= beatOut
-        if (e < -beatOut / 2) e += beatOut
-        val en = e / beatOut                                     // > 0: the new song's beat is late
+        val barOut = 4 * beatOut
+        var e = (hT - hF) % barOut
+        if (e > barOut / 2) e -= barOut
+        if (e < -barOut / 2) e += barOut
+        val en = (e / beatOut).coerceIn(-1.0, 1.0)              // > 0: the new song's downbeat is late
         synchronized(lock) {
             to.integ = (to.integ + 0.004 * en).coerceIn(-0.004, 0.004)
             to.corr = (0.12 * en + to.integ).coerceIn(-0.008, 0.008)
@@ -492,6 +495,17 @@ object DjEngine {
                 out("error beat ${d.name}: $e")                 // a measurement must never stop the set
             }
         }
+    }
+
+    /** Output clock at which the deck's next downbeat (by its beat grid over the last 6 s) is heard. */
+    private fun heardDownbeat(d: Deck): Double? {
+        val cap = d.cap
+        val g = analyze(d, cap - SR * 6, cap, 60.0 * SR / d.beatFrames) ?: return null
+        val bar = 4 * g.beatFrames
+        var db = g.downbeat
+        while (db < d.pos) db += bar
+        val rate = d.rate.at(outClock) * (1 + d.corr)
+        return outClock + (db - d.pos) / rate
     }
 
     /** Output clock at which the deck's most recent beat (by its onsets over the last 4 s) is heard. */
