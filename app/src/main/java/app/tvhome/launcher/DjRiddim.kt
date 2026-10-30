@@ -146,13 +146,13 @@ internal object DjRiddim {
             items(r).mapNotNull { nameFrom(it.optString("title")) }.filter { norm(it) !in doneN }.forEach { names.add(it) }
         }
         var best: Pair<String, List<DjSet.Track>>? = null; var bestScore = Double.MAX_VALUE
+        // each candidate is judged by its most popular song only (one Spotify look-up, not one per song: Spotify's
+        // request allowance is small); the winner's songs are fetched at the end
         for (name in names.take(5)) {
-            val songs = mates(ctx, name, emptySet(), count)
-            if (songs.size < 3) continue
-            val top = songs.first()
+            if (songCount(ctx, name) < 3) continue
+            val top = mates(ctx, name, emptySet(), 1).firstOrNull() ?: continue
             val brain = DjBrain.useBrain(ctx)
-            if (brain) DjBrain.prefill(ctx, songs.take(5))    // measured tempo / energy from the analysis service
-            agreeTempo(ctx, songs.take(5))
+            if (brain) DjBrain.prefill(ctx, listOf(top))      // measured tempo / energy from the analysis service
             val e = if (brain) DjEnergy.of(ctx, top.uri) else DjEnergy.measure(ctx, top)
             val b = DjMusic.info(ctx, top, fetch = !brain)?.bpm?.takeIf { it > 0 }
             var score = 0.0
@@ -164,9 +164,14 @@ internal object DjRiddim {
                 if (d <= 2.0 && DjMusic.fold(b) >= DjMusic.fold(bpm) / 1.03) Math.abs(d) * 0.15 else 1.5 + Math.abs(d) * 0.2
             } else 0.8
             Log.i(TAG, "next riddim candidate $name: energy ${e?.let { "%.2f".format(it) }}, ${b?.toInt()} BPM, score ${"%.2f".format(score)}")
-            if (score < bestScore) { bestScore = score; best = name to songs }
+            if (score < bestScore) { bestScore = score; best = name to listOf(top) }
         }
-        return best
+        val name = best?.first ?: return null
+        val songs = mates(ctx, name, emptySet(), count)
+        if (songs.size < 3) return null
+        if (DjBrain.useBrain(ctx)) DjBrain.prefill(ctx, songs)
+        agreeTempo(ctx, songs)
+        return name to songs
     }
 
     // ---------------- a riddim's songs ----------------

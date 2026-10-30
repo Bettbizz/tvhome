@@ -499,7 +499,7 @@ internal object DjSet {
     private fun findNextRiddim() {
         val a = app ?: return
         if (findingRiddim || nextRiddim != null) return
-        if (SystemClock.uptimeMillis() - riddimSearchAt < 30_000) return     // a search that found nothing: try again in 30 s
+        if (SystemClock.uptimeMillis() - riddimSearchAt < 180_000) return    // a search that found nothing: try again in 3 min
         riddimSearchAt = SystemClock.uptimeMillis()
         findingRiddim = true
         val cur = current
