@@ -8,7 +8,7 @@ import org.json.JSONObject
  * A song's style within its genre, and its era, so the AI DJ doesn't jump from a dancehall riddim into roots reggae
  * (Deezer files both under "Reggae"). The style comes from the main artist's tags on MusicBrainz (the open music
  * database; Spotify no longer gives artist genres to new apps): "dancehall", "roots reggae", "lovers rock"...; the
- * era from the album's release year on Spotify. Kept in prefs "dj_style" per song.
+ * era from the album's release year on Deezer. Kept in prefs "dj_style" per song.
  */
 internal object DjStyle {
     private const val TAG = "TvDj"
@@ -17,17 +17,20 @@ internal object DjStyle {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("dj_style", Context.MODE_PRIVATE)
 
-    /** The song's style (cached; looked up on Spotify when fetch is true: worker thread only). */
+    /** The song's style (cached; looked up when fetch is true: worker thread only). */
     fun of(ctx: Context, t: DjSet.Track, fetch: Boolean): Style? {
         prefs(ctx).getString(t.uri, null)?.takeIf { it.contains("\"mb\"") }?.let { s ->
             val o = JSONObject(s); return Style(o.optString("kind").takeIf { it.isNotEmpty() }, o.optInt("year"))
         }
         if (!fetch || !t.uri.startsWith("spotify:track:")) return null
         return try {
-            val tr = SpotifyApi.get(ctx, "/tracks/${t.uri.substringAfterLast(":")}") ?: return null
-            val year = tr.optJSONObject("album")?.optString("release_date")?.take(4)?.toIntOrNull() ?: 0
-            val artist = tr.optJSONArray("artists")?.optJSONObject(0)?.optString("name")?.takeIf { it.isNotEmpty() }
-                ?: t.artist.split(", ").first()
+            // the release year from Deezer (no quota there; Spotify's Web API is kept for playing the decks)
+            val artist = t.artist.split(", ", " & ", " feat").first()
+            val q = java.net.URLEncoder.encode("$artist ${t.title.substringBefore(" - ").substringBefore(" (")}", "UTF-8")
+            val hit = JSONObject(java.net.URL("https://api.deezer.com/search?q=$q&limit=1").readText()).optJSONArray("data")?.optJSONObject(0)
+            val albumId = hit?.optJSONObject("album")?.optLong("id") ?: 0L
+            val year = if (albumId > 0) JSONObject(java.net.URL("https://api.deezer.com/album/$albumId").readText())
+                .optString("release_date").take(4).toIntOrNull() ?: 0 else 0
             val genres = tagsOf(ctx, artist)
             val kind = kindOf(genres)
             prefs(ctx).edit().putString(t.uri, JSONObject().put("kind", kind ?: "").put("year", year).put("mb", true).toString()).apply()
