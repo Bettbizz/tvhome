@@ -294,8 +294,21 @@ internal object DjSet {
         status = "Now: ${first.title}"
         say("AI DJ: ${first.title}")
         checkRiddim(first)
-        // Deezer data for the whole pool in the background, so picking the next song never waits on the network
-        Thread { for (t in pool.toList()) { if (!running) break; lookup(t) } }.start()
+        // In the background: Deezer data for the whole pool, then each song's energy from its preview, songs with a
+        // tempo close to what's playing first (re-sorted every few songs), so picking never waits on the network
+        Thread {
+            for (t in pool.toList()) { if (!running) break; lookup(t) }
+            val a2 = app ?: return@Thread
+            while (running) {
+                val curBpm = current?.bpm?.takeIf { it > 0 }
+                val todo = pool.filter { !DjEnergy.known(a2, it.uri) }
+                    .sortedBy { t -> val b = t.bpm?.takeIf { it > 0 }; if (curBpm != null && b != null) DjMusic.tempoGap(curBpm, b) else 1.0 }
+                    .take(6)
+                if (todo.isEmpty()) break
+                current?.let { if (!DjEnergy.known(a2, it.uri)) DjEnergy.measure(a2, it) }
+                todo.forEach { if (running) DjEnergy.measure(a2, it) }
+            }
+        }.start()
         h?.postDelayed(::tick, 2000)
     }
 
@@ -315,6 +328,13 @@ internal object DjSet {
         if (t.bpm != null) return
         val a = app ?: return
         DjMusic.info(a, t)?.let { t.bpm = it.bpm }
+    }
+
+    /** For the log: what the picker chose, with its tempo and energy. */
+    private fun describe(t: Track?): String {
+        val a = app ?: return ""
+        t ?: return "-"
+        return "${t.title} (${t.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it).roundToInt() } ?: "?"} BPM, energy ${DjEnergy.of(a, t.uri)?.let { "%.2f".format(it) } ?: "?"})"
     }
 
     /** In the background: is the song on a riddim we haven't juggled yet? Then queue that riddim's popular songs. */
@@ -347,6 +367,7 @@ internal object DjSet {
         var left = pool.filter { it.uri !in played && it.uri != cur?.uri }
         if (left.isEmpty()) { played.clear(); cur?.let { played.add(it.uri) }; left = pool.filter { it.uri != cur?.uri } }
         next = DjMusic.pick(a, cur, left, songNo + 1)
+        Log.i(TAG, "next after ${describe(cur)}: ${describe(next)} (arc ${"%.2f".format(DjMusic.energyTarget(songNo + 1))})")
     }
 
     /**

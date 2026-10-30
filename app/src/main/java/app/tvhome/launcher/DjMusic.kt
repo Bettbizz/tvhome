@@ -77,8 +77,21 @@ internal object DjMusic {
     /** Tempo distance, half and double time counting as the same groove. */
     fun tempoGap(a: Double, b: Double): Double = listOf(0.5, 1.0, 2.0).minOf { abs(ln(b * it / a)) }
 
-    /** The energy the set aims for at song n: warms up over the first songs, then rises and falls gently. */
-    fun energyTarget(n: Int): Double = (0.45 + 0.3 * (1 - Math.exp(-n / 4.0)) + 0.12 * sin(n / 3.0)).coerceIn(0.3, 0.9)
+    /**
+     * The energy the set aims for at song n, shaped like a Kenyan mixtape: a steady warm-up over the first six songs,
+     * then a high plateau that breathes a little, and a short breather (two calmer songs) about every eleven songs
+     * before climbing back.
+     */
+    fun energyTarget(n: Int): Double {
+        val warm = 0.45 + 0.3 * (1 - Math.exp(-n / 3.0))
+        val waves = 0.05 * sin(n / 2.5)
+        val breather = if (n >= 9 && n % 11 in listOf(9, 10)) -0.17 else 0.0
+        return (warm + waves + breather).coerceIn(0.35, 0.85)
+    }
+
+    /** Measured energy (DjEnergy, from the song's sound) or, failing that, the old guess from BPM and loudness. */
+    private fun energyOf(ctx: Context, t: DjSet.Track, i: Info?): Pair<Double, Boolean> =
+        DjEnergy.of(ctx, t.uri)?.let { it to true } ?: ((i?.energy ?: 0.5) to false)
 
     // ---------------- genres ----------------
 
@@ -121,18 +134,22 @@ internal object DjMusic {
             (inGenre + unknown).ifEmpty { left }
         }
         val rel = ci?.let { relatedTo(it.artistId) } ?: emptySet()
-        val target = energyTarget(n)
+        // energy moves in small steps (as a DJ builds a set): from the current song toward the arc, at most 0.08
+        val arc = energyTarget(n)
+        val curE = cur?.let { energyOf(ctx, it, ci).first } ?: arc
+        val target = curE + (arc - curE).coerceIn(-0.08, 0.08)
         val scored = pool.map { t ->
             val i = infos[t]
             var s = 0.0
             // genre: songs whose genre isn't known yet only when nothing better is there
             if (wanted.isNotEmpty() && (i?.genreId ?: 0) !in wanted) s += 1.5
-            // tempo: a gap the beatmatch can absorb (under ~6 %) costs little, beyond that a lot
+            // tempo first: a gap the beatmatch can absorb (under ~6 %) costs little, beyond that a lot
             s += if (ci != null && ci.bpm > 0 && i != null && i.bpm > 0) {
-                val g = tempoGap(ci.bpm, i.bpm); if (g < 0.06) g * 8 else 0.5 + g * 10
+                val g = tempoGap(ci.bpm, i.bpm); if (g < 0.06) g * 10 else 0.8 + g * 12
             } else 0.6
-            // energy: close to where the set should be now
-            s += 1.2 * abs((i?.energy ?: 0.5) - target)
+            // energy next: measured songs close to the target step win; songs not measured yet only by the guess
+            val (e, measured) = energyOf(ctx, t, i)
+            s += if (measured) 3.0 * abs(e - target) + (if (abs(e - target) > 0.15) 0.6 else 0.0) else 0.35 + 1.0 * abs(e - target)
             // relevance: related artist; same artist twice running is avoided
             if (ci != null && i != null) {
                 if (i.artistId in rel) s -= 0.3
