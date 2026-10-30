@@ -282,8 +282,13 @@ internal object DjSet {
         stream = null; dadb = null
     }
 
+    // commands go to the engine over a local adb connection: written on one thread of their own, in order (never
+    // on the main thread, where Android refuses network writes)
+    private val sender = java.util.concurrent.Executors.newSingleThreadExecutor()
+
     private fun send(cmd: String) {
-        try { stream?.write("$cmd\n") } catch (e: Exception) { Log.w(TAG, "send $cmd: $e") }
+        val st = stream ?: return
+        sender.execute { try { st.write("$cmd\n") } catch (e: Exception) { Log.w(TAG, "send $cmd: $e") } }
     }
 
     // ---------------- the set ----------------
