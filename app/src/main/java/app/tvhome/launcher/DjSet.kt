@@ -401,9 +401,7 @@ internal object DjSet {
         // the song that starts the set sets its genre: your genre choice (and the menu showing it) follow it (a set
         // started in a genre keeps that genre); Amapiano, Genge and Bongo before Deezer's broad genres
         if (genreLocked) genreLocked = false
-        else (DjSource.styleOf(a, first, fetch = true)
-            ?: DjMusic.info(a, first, fetch = true)?.genreId?.takeIf { g -> g > 0 && DjMusic.genres.any { it.first == g } }
-            ?: DjMusic.REGGAE.takeIf { DjStyle.of(a, first, fetch = true)?.kind != null })?.let { g ->
+        else DjMusic.startGenre(a, first)?.let { g ->
             if (DjMusic.chosenGenres(a) != setOf(g)) {
                 DjMusic.setGenres(a, setOf(g))
                 Log.i(TAG, "genre: ${DjMusic.genresLabel(a)}, from ${first.title}")
@@ -590,7 +588,7 @@ internal object DjSet {
             left = pool.filter { !wasPlayed(it) }
         }
         // your reggae has all been played: the set goes on with riddims (riddim mix rules) rather than leave reggae
-        if (!riddimMix && DjMusic.REGGAE in DjMusic.chosenGenres(a) && left.none { DjMusic.inGenres(a, it) }) {
+        if (!riddimMix && DjMusic.reggaeChosen(a) && left.none { DjMusic.inGenres(a, it) }) {
             Log.i(TAG, "reggae: none of your songs left, topping up from riddim albums")
             riddimMix = true
             findNextRiddim()
@@ -611,7 +609,7 @@ internal object DjSet {
         riddimSearchAt = SystemClock.uptimeMillis()
         findingRiddim = true
         val cur = current
-        val reggae = pool.filter { it.riddim != null || (DjMusic.REGGAE in DjMusic.chosenGenres(a) && DjMusic.inGenres(a, it)) }.shuffled()
+        val reggae = pool.filter { it.riddim != null || (DjMusic.reggaeChosen(a) && DjMusic.inGenres(a, it)) }.shuffled()
         val artists = (listOfNotNull(cur?.takeIf { DjMusic.inGenres(a, it) }) + riddimQueue +
             pool.filter { it.riddim != null && it.riddim == cur?.riddim } + reggae).map { it.artist }.filter { it.isNotBlank() }
         val energy = cur?.let { DjEnergy.of(a, it.uri) }

@@ -21,7 +21,10 @@ internal object DjSource {
     val STYLES = listOf(
         Triple(-1L, "Amapiano", listOf("amapiano")),
         Triple(-2L, "Genge", listOf("genge", "gengetone")),
-        Triple(-3L, "Bongo", listOf("bongo flava"))
+        Triple(-3L, "Bongo", listOf("bongo flava")),
+        Triple(-4L, "Dancehall", listOf("dancehall")),
+        Triple(-5L, "Roots reggae", listOf("roots reggae")),
+        Triple(-6L, "Soft riddim", listOf("one drop riddim", "lovers rock reggae"))
     )
     const val AMAPIANO = -1L
     private val artistsMemo = HashMap<Long, Set<String>>()
@@ -57,6 +60,9 @@ internal object DjSource {
     fun styleArtists(ctx: Context, id: Long): Set<String> = synchronized(artistsMemo) {
         artistsMemo.getOrPut(id) { styleSongs(ctx, id, fetch = false).map { norm(lead(it.second)) }.toSet() }
     }
+
+    /** Whether a song's main artist is one of a style's. */
+    fun inStyle(ctx: Context, t: DjSet.Track, id: Long) = norm(lead(t.artist)) in styleArtists(ctx, id)
 
     /** The style a song is in (by its main artist), or null; fetch (worker thread) fills the style lists first. */
     fun styleOf(ctx: Context, t: DjSet.Track, fetch: Boolean = false): Long? {

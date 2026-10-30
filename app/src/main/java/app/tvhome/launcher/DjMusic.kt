@@ -107,12 +107,44 @@ internal object DjMusic {
 
     /** Deezer's genres (ids from api.deezer.com/genre). Dancehall is filed under Reggae, most Kenyan music under African. */
     val genres = listOf(
-        144L to "Reggae & dancehall", 2L to "African music", 116L to "Rap / Hip hop", 165L to "R&B", 132L to "Pop",
+        2L to "African music", 116L to "Rap / Hip hop", 165L to "R&B", 132L to "Pop",
         169L to "Soul & funk", 113L to "Dance", 106L to "Electro", 197L to "Latin", 75L to "Brazilian", 152L to "Rock",
         85L to "Alternative", 466L to "Folk", 84L to "Country", 153L to "Blues", 129L to "Jazz", 98L to "Classical",
         464L to "Metal"
     ) + DjSource.STYLES.map { it.first to it.second }      // Amapiano, Genge, Bongo (no Deezer genre: see DjSource)
-    const val REGGAE = 144L
+    const val REGGAE = 144L                                // Deezer's one genre for all of it, split below
+    const val DANCEHALL = -4L
+    const val ROOTS = -5L
+    const val SOFT_RIDDIM = -6L
+    private val REGGAES = setOf(REGGAE, DANCEHALL, ROOTS, SOFT_RIDDIM)
+
+    /** Reggae of any kind is among the chosen genres. */
+    fun reggaeChosen(ctx: Context) = chosenGenres(ctx).any { it in REGGAES }
+
+    /**
+     * The genre a set takes from the song that starts it (worker thread): Amapiano, Genge or Bongo first; reggae
+     * split by the artist's tags (dancehall / roots), anything else of it soft riddim; else Deezer's genre.
+     */
+    fun startGenre(ctx: Context, t: DjSet.Track): Long? {
+        val style = DjSource.styleOf(ctx, t, fetch = true)
+        if (style != null && style > DANCEHALL) return style
+        val id = info(ctx, t, fetch = true)?.genreId ?: 0L
+        val kind = DjStyle.of(ctx, t, fetch = true)?.kind
+        if (id == REGGAE || kind != null || style != null)
+            return when (kind) { "dancehall" -> DANCEHALL; "roots" -> ROOTS; else -> style ?: SOFT_RIDDIM }
+        return id.takeIf { g -> g > 0 && genres.any { it.first == g } }
+    }
+
+    /** A song in one of the styles: dancehall and roots go by the artist's tags when known, soft riddim by being on a riddim. */
+    private fun inStyle(ctx: Context, t: DjSet.Track, id: Long): Boolean {
+        val kind = DjStyle.of(ctx, t, fetch = false)?.kind
+        return when (id) {
+            DANCEHALL -> kind == "dancehall" || (kind == null && DjSource.inStyle(ctx, t, id))
+            ROOTS -> kind == "roots" || (kind == null && DjSource.inStyle(ctx, t, id))
+            SOFT_RIDDIM -> (kind != "roots" && t.riddim != null) || DjSource.inStyle(ctx, t, id)
+            else -> DjSource.inStyle(ctx, t, id)
+        }
+    }
 
     /** The genres you chose for DJ sets; empty means Auto (stay in the genre that's playing). */
     fun chosenGenres(ctx: Context): Set<Long> =
@@ -215,7 +247,7 @@ internal object DjMusic {
 
     /** Whether a riddim run fits the genres you chose (riddims are reggae / dancehall). */
     /** Deezer genres that sit well together: a set leaving its genre moves within its family first. */
-    private val FAMILIES = listOf(setOf(169L, 165L, 132L), setOf(144L), setOf(2L), setOf(116L), setOf(113L, 106L),
+    private val FAMILIES = listOf(setOf(169L, 165L, 132L), REGGAES, setOf(2L), setOf(116L), setOf(113L, 106L),
         setOf(197L, 75L), setOf(152L, 85L, 464L), setOf(129L, 153L), setOf(466L, 84L),
         setOf(DjSource.AMAPIANO, 113L, 2L), setOf(-2L, -3L, 2L))
 
@@ -229,10 +261,10 @@ internal object DjMusic {
         if (chosen.isEmpty()) return true
         val g = info(ctx, t, fetch = false)?.genreId ?: 0
         return g in chosen || (g == 0L && REGGAE in chosen && DjStyle.of(ctx, t, fetch = false)?.kind != null) ||
-            (chosen.any { it < 0 } && DjSource.styleOf(ctx, t)?.let { it in chosen } == true)
+            chosen.any { it < 0 && inStyle(ctx, t, it) }
     }
 
-    fun riddimsAllowed(ctx: Context) = chosenGenres(ctx).let { it.isEmpty() || REGGAE in it }
+    fun riddimsAllowed(ctx: Context) = chosenGenres(ctx).isEmpty() || reggaeChosen(ctx)
 
     /** Whether a song fits the chosen genres (Auto: anything; not looked up yet: yes). */
     fun fits(ctx: Context, t: DjSet.Track): Boolean {
