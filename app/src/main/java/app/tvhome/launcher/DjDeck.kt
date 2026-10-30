@@ -19,11 +19,14 @@ internal object DjDeck {
     fun wake(ctx: Context): Boolean {
         val out = TvSystem.rootShell(
             ctx,
-            "pm list users | grep -q '{$USER:' || exit 3; am start-user $USER >/dev/null; " +
-                "cmd deviceidle tempwhitelist -u $USER -d 60000 $SPOTIFY >/dev/null; " +
-                "am start-service --user $USER -n $SERVICE >/dev/null 2>&1; " +
-                // starting the user and Spotify's service takes 15-20 s on this TV
-                "for i in \$(seq 1 40); do ps -A -o USER,NAME | grep -qE '^u${USER}_[a-z0-9]+ +$SPOTIFY' && echo up && exit 0; sleep 1; done; echo down"
+            // starting the user and Spotify's service takes 15-20 s on this TV; asked again every 10 s, because a user
+            // still shutting down (e.g. just put to sleep) ignores the first request
+            "pm list users | grep -q '{$USER:' || exit 3; " +
+                "for i in \$(seq 1 60); do " +
+                "if [ \$((i % 10)) -eq 1 ]; then am start-user $USER >/dev/null 2>&1; " +
+                "cmd deviceidle tempwhitelist -u $USER -d 60000 $SPOTIFY >/dev/null 2>&1; " +
+                "am start-service --user $USER -n $SERVICE >/dev/null 2>&1; fi; " +
+                "ps -A -o USER,NAME | grep -qE '^u${USER}_[a-z0-9]+ +$SPOTIFY' && echo up && exit 0; sleep 1; done; echo down"
         )
         Log.i("TvDj", "hidden deck: ${out?.trim()}")
         return out?.contains("up") == true
