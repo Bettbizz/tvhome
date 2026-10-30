@@ -136,6 +136,22 @@ internal object DjVoice {
         }.start()
     }
 
+    /** Log the voices this account can use (adb: MusicCmdReceiver --es voiceList 1); library voices need a paid plan. */
+    fun list(ctx: Context) {
+        val key = prefs(ctx).getString("key", null) ?: return
+        Thread {
+            try {
+                val c = URL("https://api.elevenlabs.io/v1/voices").openConnection() as HttpURLConnection
+                c.setRequestProperty("xi-api-key", key)
+                val arr = JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("voices")
+                for (i in 0 until arr.length()) {
+                    val v = arr.getJSONObject(i)
+                    Log.i(TAG, "voice ${v.optString("voice_id")} ${v.optString("category")} ${v.optString("name")} ${v.optJSONObject("labels")}")
+                }
+            } catch (e: Exception) { Log.w(TAG, "voice list: $e") }
+        }.start()
+    }
+
     // ---------------- playing ----------------
 
     /** Play the pieces one after another with a short pause; done() when finished (main thread). */
