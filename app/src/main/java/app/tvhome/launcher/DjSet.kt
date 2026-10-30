@@ -641,9 +641,9 @@ internal object DjSet {
         if (next?.let { amapiano(d.track, it) } == true) {
             val blendMs = (amapianoBars(d) * 240_000.0 / tempoOf(d)).toLong()
             val latest = dur - blendMs - 5_000
-            // DJ Bill's mix: ~2:40 a track even when tracks run 6-8 minutes; so after the vocals, but by 3:30 at the
-            // latest (the next track's intro is instrumental: no voices clash); vocals not known: 2:30-3:10
-            var at = if (d.vocalsEndMs > 0) minOf(d.vocalsEndMs, 210_000L) else (150_000..190_000).random().toLong()
+            // ~2:30 a track even when tracks run 6-8 minutes (your rule; DJ Bill's mix: ~2:40): after the vocals, but by
+            // 2:30 at the latest (the next track's intro is instrumental: no voices clash); vocals not known: 2:15-2:30
+            var at = if (d.vocalsEndMs > 0) minOf(d.vocalsEndMs, 150_000L) else (135_000..150_000).random().toLong()
             at = at.coerceAtMost(latest).coerceAtLeast(maxOf(PREROLL_MS + 20_000, progress + PREROLL_MS + 5_000))
             d.chorusEndMs = 0; d.mixAtMs = at
             Log.i(TAG, "${d.track?.title}: Amapiano, hands over at ${at / 1000} s of ${dur / 1000} s " +
