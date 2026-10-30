@@ -52,6 +52,9 @@ class DjScreenView(ctx: Context) : View(ctx) {
     private val hubRing = paint("#30363F") { style = Paint.Style.STROKE; strokeWidth = dp(2f) }
     private val bpmBig = text("#8B95A5", 26f, bold = true)
     private val bpmSmall = text("#5B6472", 11f, track = 0.2f)
+    // the time-left ring on the dial's border
+    private val ringP = paint("#3E8E7E") { style = Paint.Style.STROKE; strokeWidth = dp(5f); strokeCap = Paint.Cap.BUTT }
+    private val ringBox = android.graphics.RectF()
 
     private val frame = object : Runnable {
         override fun run() { if (isAttachedToWindow) { invalidate(); postOnAnimationDelayed(this, 33) } }
@@ -61,7 +64,7 @@ class DjScreenView(ctx: Context) : View(ctx) {
 
     private class Show(val title: String?, val artist: String?, val bpm: Double?, val pos: Long, val dur: Long,
                        val playing: Boolean, val gain: Float, val beatBpm: Double = 0.0, val downbeatAt: Long = 0L,
-                       val riddim: String? = null)
+                       val riddim: String? = null, val outAt: Long = 0L)
 
     override fun onDraw(cv: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
@@ -70,7 +73,7 @@ class DjScreenView(ctx: Context) : View(ctx) {
         val xf: Float
         if (dj) {
             val (da, db, x) = DjSet.decksForScreen()
-            shows = listOf(da, db).map { Show(it.title, it.artist, it.bpm, it.progressMs, it.durationMs, it.playing, it.gain, it.beatBpm, it.downbeatAt, it.riddim) }
+            shows = listOf(da, db).map { Show(it.title, it.artist, it.bpm, it.progressMs, it.durationMs, it.playing, it.gain, it.beatBpm, it.downbeatAt, it.riddim, it.outAtMs) }
             xf = x
         } else {
             val np = MusicWatcher.latest
@@ -106,6 +109,15 @@ class DjScreenView(ctx: Context) : View(ctx) {
         val a = (70 + 185 * s.gain.coerceIn(0f, 1f)).toInt()
         dial.alpha = a; tick.alpha = a; songHand.alpha = a; dot.alpha = a
         cv.drawCircle(cx, cy, r, dial)
+        // time left before the next song starts coming in: a full ring that empties clockwise from 12 o'clock
+        if (s.outAt > 0 && s.dur > 0) {
+            val gone = (s.pos.toDouble() / s.outAt).coerceIn(0.0, 1.0).toFloat()
+            if (gone < 1f) {
+                ringP.color = Color.parseColor(accent[i]); ringP.alpha = a
+                ringBox.set(cx - r, cy - r, cx + r, cy + r)
+                cv.drawArc(ringBox, -90f + 360f * gone, 360f * (1f - gone), false, ringP)
+            }
+        }
         for (k in 0 until 12) {
             val ang = Math.toRadians(k * 30.0)
             val quarter = k % 3 == 0

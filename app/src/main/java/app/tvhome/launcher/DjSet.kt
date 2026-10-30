@@ -44,7 +44,8 @@ internal object DjSet {
         val title: String?, val artist: String?, val bpm: Double?, val progressMs: Long, val durationMs: Long,
         val playing: Boolean, val gain: Float, val level: Float,
         val beatBpm: Double = 0.0, val downbeatAt: Long = 0L,     // the real beat as the engine hears it (uptime ms)
-        val riddim: String? = null                                 // the riddim the song is on, when known
+        val riddim: String? = null,                                // the riddim the song is on, when known
+        val outAtMs: Long = 0L                                     // where in the song the next one starts coming in
     )
 
     private class Deck(val name: String, val api: String) {
@@ -262,7 +263,8 @@ internal object DjSet {
             if (d.playing) d.progressMs + (now - d.progressAt) else d.progressMs, d.durationMs, d.playing, d.gain, d.level,
             // the hands as heard: the engine's downbeat plus its output delay
             d.beatBpm, if (d.downbeatAt > 0) d.downbeatAt + outLatencyMs else 0L,
-            d.track?.let { it.riddim ?: DjRiddim.known(it.uri) }
+            d.track?.let { it.riddim ?: DjRiddim.known(it.uri) },
+            if (d.mixAtMs > 0) d.mixAtMs else d.durationMs
         )
         val a = decks[0].gain; val b = decks[1].gain
         return Triple(view(decks[0]), view(decks[1]), if (a + b > 0) b / (a + b) else 0f)
