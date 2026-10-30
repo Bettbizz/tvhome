@@ -343,6 +343,8 @@ internal object PhoneRemote {
             .put("recent", JSONArray(DjRecent.load(app).map { track(it) }))
             .put("voice", DjVoice.enabled(app)).put("voiceKey", DjVoice.hasKey(app)).put("voiceChars", DjVoice.charsThisMonth(app))
             .put("voiceOver", DjSet.voiceOverDb(app)).put("tvSpeakers", DjSet.tvSpeakers(app))
+            .put("songLen", DjSet.songLength(app))
+            .put("songLens", JSONArray(DjSet.SONG_LENGTHS.map { (v, label) -> JSONObject().put("id", v).put("name", label) }))
             .put("brainSet", DjBrain.configured(app)).put("brain", DjBrain.useBrain(app))
             .put("brainDown", DjBrain.unreachableAt > 0 && System.currentTimeMillis() - DjBrain.unreachableAt < 600_000)
     }
@@ -375,6 +377,7 @@ internal object PhoneRemote {
             "genreauto" -> DjMusic.setGenres(app, emptySet())
             "voice" -> DjVoice.setEnabled(app, q["on"] == "1")
             "speakers" -> DjSet.setTvSpeakers(app, q["on"] == "1")
+            "songlen" -> q["v"]?.takeIf { v -> DjSet.SONG_LENGTHS.any { it.first == v } }?.let { DjSet.setSongLength(app, it) }
             "voiceover" -> q["db"]?.toDoubleOrNull()?.let { DjSet.setVoiceOverDb(app, it.coerceIn(-6.0, 12.0)) }
             "testdrop" -> DjSet.testDrop()
             "analysis" -> if (DjBrain.configured(app)) DjBrain.setMode(app, q["to"] == "brain")

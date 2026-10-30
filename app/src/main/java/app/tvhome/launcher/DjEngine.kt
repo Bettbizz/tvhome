@@ -65,7 +65,8 @@ object DjEngine {
     private const val BLOCK = 480                     // 10 ms; also the beat-envelope step
     private const val RING = SR * 16                  // frames per deck ring (16 s)
     private const val ENV = 3000                      // envelope blocks kept per deck (30 s)
-    private const val LAG = SR * 8 / 100              // a deck at normal speed plays 80 ms behind its capture
+    private const val LAG = SR * 8 / 100              // a silent deck waits 80 ms behind its capture
+    private const val PRIME_FRAMES = SR * 4            // the cushion a deck you hear plays behind Spotify (at least)
     private const val SILENT = 150f
     private const val WS_N = 1024                     // key lock slice (21 ms), hop half of it, search +-4 ms
     private const val WS_HOP = WS_N / 2
@@ -96,6 +97,8 @@ object DjEngine {
         @Volatile var cap = 0L                        // frames captured
         var pos = -1.0                                // next frame to play (fractional while varispeed)
         var held = false                              // beatmatched: keep its delay, don't snap back to 80 ms
+        var priming = false                           // waits (silent) until PRIME_FRAMES are buffered, then plays
+        var stallLogged = 0L
         val x = Auto(0.0)                             // fade position 0..1, gain = sin(x * pi / 2)
         val bass = Auto(1.0)                          // low band (< 180 Hz) gain, for the bass swap
         val rate = Auto(1.0)                          // playback speed (match, glide back)
@@ -188,6 +191,7 @@ object DjEngine {
             return
         }
         decks[0].x.set(1.0)                                  // deck A starts audible, B silent
+        decks[0].priming = true                              // the first song starts once 4 s are buffered
         val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(SR).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
@@ -709,6 +713,11 @@ object DjEngine {
         }
         val beat = bar / 4
         listOf(from, to).forEach { d -> d.x.settle(now); d.bass.settle(now); d.fxWet.settle(now); d.reverbSend.settle(now); d.echoSend.settle(now) }
+        if (!to.held) {
+            // not beatmatched: it still comes in with a cushion (from where its sound starts, at most 4 s back)
+            to.pos = max((soundSince(to, to.cap - SR * 14) ?: (to.cap - LAG)).toDouble(), (to.cap - PRIME_FRAMES).toDouble())
+            to.held = true
+        }
         to.x.set(0.0); to.bass.set(1.0)
         from.fx = when (fx) { "flanger" -> 1; "phaser" -> 2; else -> 0 }
         mixFrom = from; mixTo = to
@@ -914,14 +923,20 @@ object DjEngine {
             mix.fill(0f); rev.fill(0f); ech.fill(0f)
             synchronized(lock) {
                 for (d in decks) {
-                    // A deck stays 80 ms behind its capture; if it falls far behind (unless matched) or runs into the
-                    // capture (a deck that isn't playing), it is put back there
-                    if (d.pos < 0 || (!d.held && d.cap - d.pos > SR * 4 / 10) || d.pos > d.cap - BLOCK * 3) {
-                        d.pos = (d.cap - LAG).toDouble()
+                    // A silent deck waits 80 ms behind its capture, ready. A deck you hear never jumps: a jump back
+                    // replays a moment (heard as the song being nudged or dragged). It plays from its cushion of
+                    // buffered audio (PRIME_FRAMES or more), and if Spotify's audio comes late it waits (a gap,
+                    // logged as "stall") rather than repeat anything
+                    val audible = d.x.at(outClock) > 0.0 || d === mixTo || d === mixFrom
+                    if (d.pos < 0) d.pos = (d.cap - LAG).toDouble()
+                    else if (!audible && !d.held && (d.cap - d.pos > SR * 4 / 10 || d.pos > d.cap - BLOCK * 3)) d.pos = (d.cap - LAG).toDouble()
+                    if (d.priming && d.cap - d.pos >= PRIME_FRAMES) d.priming = false
+                    if (audible && !d.priming && d.cap - d.pos <= BLOCK * 3 && outClock - d.stallLogged > SR * 5) {
+                        d.stallLogged = outClock; out("stall ${d.name}")
                     }
                     d.corr += (d.corrT - d.corr) * 0.02                  // glide (10 ms blocks: ~0.5 s)
                     var sum = 0.0
-                    val haveSound = d.cap - d.pos > BLOCK * 3 && d.pos >= 0
+                    val haveSound = d.cap - d.pos > BLOCK * 3 && d.pos >= 0 && !d.priming
                     for (i in 0 until BLOCK) {
                         val clock = outClock + i
                         val g = sin(d.x.at(clock) * PI / 2).toFloat()

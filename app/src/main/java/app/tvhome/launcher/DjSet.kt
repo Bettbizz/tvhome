@@ -497,6 +497,7 @@ internal object DjSet {
     private fun pickNext() {
         val a = app ?: return
         grow()
+        if (growing && pool.count { !wasPlayed(it) } < 5 && decks[live].progressMs < 60_000) return
         // riddim mix: when this riddim's songs are used up, the next riddim (found in the background) takes over
         if (riddimQueue.isEmpty() && riddimMix) {
             nextRiddim?.let { (name, songs) ->
@@ -599,7 +600,11 @@ internal object DjSet {
         // music...) at the mixtape pace, about a minute
         val a = app
         val t = d.track
-        val long = t != null && t.riddim == null && a != null && DjMusic.info(a, t, fetch = false)?.genreId in LONG_GENRES
+        val long = t != null && t.riddim == null && a != null && when (songLength(a)) {
+            "long" -> true
+            "short" -> false
+            else -> DjMusic.info(a, t, fetch = false)?.genreId in LONG_GENRES
+        }
         val window = if (long) 120_000L..150_000L else 45_000L..90_000L
         val usable = all.withIndex().filter { (_, c) ->
             c.startMs in window && c.endMs <= dur - 10_000 && c.startMs >= progress + PREROLL_MS + 8_000
@@ -864,6 +869,14 @@ internal object DjSet {
     }
 
     /** How far the voice sits above the music, in dB (adb: MusicCmdReceiver --es voiceOver <dB>). */
+    /** How long each song plays (Song length setting): "short" ~1 min, "long" 2-2.5 min, "soul" long for soul and
+     *  R&B only (the default). Riddim runs keep their own 50-80 s whatever it is. */
+    val SONG_LENGTHS = listOf("short" to "Short · about a minute each", "soul" to "Long for soul & R&B, short for the rest",
+        "long" to "Long · 2 to 2½ minutes each")
+    fun songLength(ctx: Context) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).getString("song_len", "soul")!!
+    fun setSongLength(ctx: Context, v: String) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).edit().putString("song_len", v).apply()
+    fun songLengthLabel(ctx: Context) = SONG_LENGTHS.firstOrNull { it.first == songLength(ctx) }?.second ?: ""
+
     fun voiceOverDb(ctx: Context) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).getFloat("voice_over", VOICE_OVER_DB.toFloat()).toDouble()
     fun setVoiceOverDb(ctx: Context, db: Double) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).edit().putFloat("voice_over", db.toFloat()).apply()
 

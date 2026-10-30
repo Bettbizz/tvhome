@@ -151,7 +151,7 @@ const say={song:o=>'Starting the AI DJ from "'+o.t+'"… both decks take about a
  mixnow:()=>'Mixing into the next song at the next bar…',skipnext:()=>'Choosing a different next song…',stop:()=>'Stopping the AI DJ… Spotify carries on playing.',restart:()=>'Restarting the AI DJ… both decks take about a minute to get ready.',
  genre:()=>'Genres updated.',genreauto:()=>'Genres: Auto (stays in the genre that is playing).',
  analysis:o=>o.to=='brain'?'Analysis on Hugging Face: the TV only mixes.':'Analysis on the TV.',
- speakers:o=>o.on==1?'TV speakers on.':'TV speakers off: the mix plays only on phones listening.',voiceover:o=>'Drop level: '+(o.db>0?'+':'')+o.db+' dB above the music (from the next drop; Test drop to hear it).',testdrop:()=>'Playing a test drop over the music…',voice:o=>o.on==1?'Voice drops on: Bizzfy Entertainment between songs, about one mix in three.':'Voice drops off.'};
+ songlen:()=>'Song length changed: from the next song on.',speakers:o=>o.on==1?'TV speakers on.':'TV speakers off: the mix plays only on phones listening.',voiceover:o=>'Drop level: '+(o.db>0?'+':'')+o.db+' dB above the music (from the next drop; Test drop to hear it).',testdrop:()=>'Playing a test drop over the music…',voice:o=>o.on==1?'Voice drops on: Bizzfy Entertainment between songs, about one mix in three.':'Voice drops off.'};
 function banner(){const e=document.getElementById('banner');let t='';
  if(D&&D.msg)t=D.msg;if(said&&Date.now()-saidAt<20000)t=said;if(D&&D.running&&!D.now&&D.status)t=D.status;
  e.textContent=t;e.style.display=t?'block':'none'}
@@ -184,6 +184,8 @@ async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
  box.appendChild(sub('Genres'));const g=document.createElement('div');g.className='row';
  g.appendChild(b('Auto',D.auto,()=>dj('genreauto')));D.genres.forEach(x=>g.appendChild(b(x.name,x.on,()=>dj('genre',{id:x.id,on:x.on?0:1}))));
  box.appendChild(g);
+ box.appendChild(sub('Song length'));const sl=document.createElement('div');sl.className='row';
+ (D.songLens||[]).forEach(x=>sl.appendChild(b(x.name,D.songLen==x.id,()=>dj('songlen',{v:x.id}))));box.appendChild(sl);
  box.appendChild(sub('Voice drops'));const v=document.createElement('div');v.className='row';
  if(!D.voiceKey){const n=document.createElement('div');n.style.color='var(--dim)';n.textContent='Needs the ElevenLabs key on the TV.';v.appendChild(n)}
  else{v.append(b('🎙 On',D.voice,()=>dj('voice',{on:1})),b('Off',!D.voice,()=>dj('voice',{on:0})));

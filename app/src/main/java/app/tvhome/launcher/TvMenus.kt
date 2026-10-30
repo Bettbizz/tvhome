@@ -234,6 +234,7 @@ internal object TvMenus {
             items.add(OverlayPanel.Item("♫", "Genres", DjMusic.genresLabel(ctx)) { showDjGenres(ctx, panel, ui, self) })
             items.add(voiceItem(ctx, self))
             items.add(dropLevelItem(ctx, panel, ui, self))
+            items.add(songLengthItem(ctx, panel, self))
             items.add(analysisItem(ctx, self))
         } else {
             DjSet.lastSong(ctx)?.let { last ->
@@ -241,6 +242,7 @@ internal object TvMenus {
             }
             items.add(OverlayPanel.Item("♫", "Genres", DjMusic.genresLabel(ctx)) { showDjGenres(ctx, panel, ui, self) })
             items.add(voiceItem(ctx, self))
+            items.add(songLengthItem(ctx, panel, self))
             items.add(analysisItem(ctx, self))
             items.add(OverlayPanel.Item("🔎", "Start from a song…", "Search Spotify; the set grows from it") {
                 panel.hide()
@@ -272,6 +274,21 @@ internal object TvMenus {
             OverlayPanel.Item("▶", "Test drop", if (DjSet.running) "A short drop over the music now" else "Start the AI DJ first") { DjSet.testDrop() }
         )
         panel.show("djdrop", "Drop level", items, selectedIndex = focus, back = back)
+    }
+
+    private fun songLengthItem(ctx: Context, panel: OverlayPanel, back: () -> Unit) = OverlayPanel.Item(
+        "⏱", "Song length", DjSet.songLengthLabel(ctx)
+    ) { showSongLength(ctx, panel, back) }
+
+    /** How long each song plays before the next comes in; from the next song on. */
+    fun showSongLength(ctx: Context, panel: OverlayPanel, back: () -> Unit) {
+        val now = DjSet.songLength(ctx)
+        val items = DjSet.SONG_LENGTHS.mapIndexed { i, (v, label) ->
+            OverlayPanel.Item(if (v == now) "●" else "○", label, if (v == now) "Chosen · riddim runs keep 50-80 s" else "OK to choose") {
+                DjSet.setSongLength(ctx, v); showSongLength(ctx, panel, back)
+            }
+        }
+        panel.show("djlen", "Song length", items, selectedIndex = DjSet.SONG_LENGTHS.indexOfFirst { it.first == now }.coerceAtLeast(0), back = back)
     }
 
     private fun voiceItem(ctx: Context, self: () -> Unit) = OverlayPanel.Item(
