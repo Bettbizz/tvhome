@@ -560,7 +560,11 @@ object DjEngine {
      * its downbeats lands on `from`'s next downbeat as heard (t0). The delay leaves room for the faster speed to eat
      * into the buffer during the mix.
      */
-    private fun match(from: Deck, to: Deck, bpmFrom: Double, bpmTo: Double) {
+    private fun match(from: Deck, to: Deck, hintFrom: Double, hintTo: Double) {
+        // a deck's locked tempo beats the hint: the song's figure can change mid-mix (a late analysis), and a reggae
+        // song re-read at 4/3 of its tempo puts the grid on the offbeat skank
+        val bpmFrom = if (from.beatFrames > 0) 60.0 * SR / from.beatFrames else hintFrom
+        val bpmTo = if (to.beatFrames > 0) 60.0 * SR / to.beatFrames else hintTo
         val capF = from.cap; val capT = to.cap
         val start = soundSince(to, capT - SR * 14) ?: run { out("nomatch silent"); return }
         if (capT - start < SR * 4) { out("nomatch short"); return }
