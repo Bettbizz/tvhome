@@ -425,7 +425,8 @@ internal object DjSet {
                     // a set started from a song on a riddim becomes a riddim mix: that riddim (5 songs), then the next
                     if (mix) { riddimMix = true; say("Riddim mix: $r") }
                     mates.forEach { it.riddim = r }
-                    if (DjBrain.useBrain(a) && !DjBrain.prefill(a, mates)) brainUnreachable()
+                    if (DjBrain.useBrain(a) && !DjBrain.prefill(a, listOf(t) + mates)) brainUnreachable()
+                    DjRiddim.agreeTempo(a, listOf(t) + mates)
                     h?.post {
                         riddimQueue.clear(); riddimQueue.addAll(mates.filter { it.uri !in played })
                         if (state == State.IDLE) { next = null; decks[live].mixAtMs = 0 }

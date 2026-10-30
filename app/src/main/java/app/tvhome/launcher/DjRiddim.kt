@@ -11,6 +11,29 @@ import android.util.Log
  * first (Spotify popularity). Looked up once per song / riddim.
  */
 internal object DjRiddim {
+    /**
+     * Songs on one riddim share its instrumental, so they share its tempo: the one most of them were measured at wins,
+     * and a song read at 4:3 or 3:4 of it (the offbeat skank taken for the beat) is corrected to it. A tie goes to the
+     * reading nearer 95 BPM (where dancehall riddims sit). Writes the corrected BPMs into prefs "dj_music".
+     */
+    fun agreeTempo(ctx: Context, songs: List<DjSet.Track>) {
+        val p = ctx.getSharedPreferences("dj_music", Context.MODE_PRIVATE)
+        val read = songs.distinctBy { it.uri }.mapNotNull { t ->
+            p.getString(t.uri, null)?.let { org.json.JSONObject(it) }?.let { o -> o.optDouble("bpm", 0.0).takeIf { it > 0 }?.let { Triple(t, o, DjMusic.fold(it)) } }
+        }
+        if (read.size < 3) return
+        fun near(a: Double, b: Double) = Math.abs(a / b - 1) < 0.02
+        val best = read.map { it.third }.maxWithOrNull(compareBy<Double> { c -> read.count { near(it.third, c) } }.thenBy { -Math.abs(it - 95) }) ?: return
+        val e = p.edit()
+        for ((t, o, b) in read) {
+            if (near(b, best)) continue
+            val fix = listOf(b * 0.75, b * 4 / 3, b * 1.5, b / 1.5).map { DjMusic.fold(it) }.firstOrNull { near(it, best) } ?: continue
+            e.putString(t.uri, o.put("bpm", fix).toString())
+            Log.i("TvDj", "riddim tempo: ${t.title} ${"%.1f".format(b)} -> ${"%.1f".format(fix)} (the riddim's ${"%.1f".format(best)})")
+        }
+        e.apply()
+    }
+
     private const val TAG = "TvDj"
     private val nameRe = Regex("""(?i)([\p{L}\p{N}'’&.\- ]{2,40}?\s(?:riddim|rhythm))\b""")
     private val songRiddim = HashMap<String, String?>()
@@ -73,7 +96,8 @@ internal object DjRiddim {
             if (songs.size < 3) continue
             val top = songs.first()
             val brain = DjBrain.useBrain(ctx)
-            if (brain) DjBrain.prefill(ctx, songs.take(2))    // measured tempo / energy from the analysis service
+            if (brain) DjBrain.prefill(ctx, songs.take(5))    // measured tempo / energy from the analysis service
+            agreeTempo(ctx, songs.take(5))
             val e = if (brain) DjEnergy.of(ctx, top.uri) else DjEnergy.measure(ctx, top)
             val b = DjMusic.info(ctx, top, fetch = !brain)?.bpm?.takeIf { it > 0 }
             var score = 0.0
