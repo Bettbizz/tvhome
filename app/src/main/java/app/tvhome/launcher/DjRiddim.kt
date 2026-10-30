@@ -59,7 +59,18 @@ internal object DjRiddim {
     fun nameFrom(album: String): String? =
         nameRe.find(album)?.groupValues?.get(1)?.trim()?.replace(Regex("""\s+"""), " ")?.takeIf { it.length > 6 }
 
-    private fun norm(s: String) = s.lowercase().substringBefore(" - ").substringBefore(" (").replace(Regex("[^a-z0-9]"), "")
+    private fun norm(s: String) = s.lowercase().substringBefore(" - ").substringBefore(" (").substringBefore(" [").replace(Regex("[^a-z0-9]"), "")
+
+    /**
+     * The names a song goes by: its title, and the other one in its brackets. The catalogues differ: Spotify's
+     * "Come Over [Missing You]" is "Missing You" on Deezer's Heart and Soul Riddim album. Versions and features aren't names.
+     */
+    private fun titlesOf(title: String): List<String> {
+        val main = title.substringBefore(" - ").substringBefore(" (").substringBefore(" [").trim()
+        val other = Regex("""[\[(]([^\])]+)[\])]""").findAll(title).map { it.groupValues[1].trim() }
+            .filter { !Regex("""(?i)\b(feat|ft|with|remix|mix|version|edit|remaster|live|dub|instrumental|riddim|radio)\b|^\d""").containsMatchIn(it) }
+        return (listOf(main) + other).filter { it.isNotBlank() }.distinct().take(2)
+    }
 
     internal fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
@@ -88,17 +99,17 @@ internal object DjRiddim {
      */
     fun riddimsOf(ctx: Context, t: DjSet.Track): List<String> {
         songRiddims[t.uri]?.let { return it }
-        cached(ctx, "of2:${t.uri}")?.let { a -> return (0 until a.length()).map { a.getString(it) }.also { songRiddims[t.uri] = it } }
-        val key = norm(t.title)
+        cached(ctx, "of3:${t.uri}")?.let { a -> return (0 until a.length()).map { a.getString(it) }.also { songRiddims[t.uri] = it } }
+        val titles = titlesOf(t.title)
+        val keys = titles.map { norm(it) }.toSet()
         val artist = t.artist.split(", ").first()
-        val title = t.title.substringBefore(" - ").substringBefore(" (")
         val names = LinkedHashSet<String>()
         var ok = false
-        for (q in listOf("artist:\"$artist\" track:\"$title\"", "$title riddim")) {
+        for (q in titles.flatMap { listOf("artist:\"$artist\" track:\"$it\"", "$artist $it riddim", "$it riddim") }) {
             val r = deezer("/search?q=${enc(q)}&limit=25") ?: continue
             ok = true
             for (h in items(r)) {
-                if (norm(h.optString("title")) != key) continue
+                if (norm(h.optString("title")) !in keys) continue
                 val sameArtist = norm(h.optJSONObject("artist")?.optString("name") ?: "").contains(norm(artist))
                 val n = nameFrom(h.optJSONObject("album")?.optString("title") ?: "") ?: continue
                 if (sameArtist || names.isEmpty()) names.add(n)
@@ -109,8 +120,8 @@ internal object DjRiddim {
             // riddim songs differently: on Deezer "Prayer" is on Soul Food Riddim, on Spotify on Tweety Bird Riddim)
             val own = SpotifyApi.track(ctx, t.uri)
             own?.album?.let { nameFrom(it) }?.let { names.add(it) }
-            for (h in SpotifyApi.searchTracks(ctx, "$title $artist riddim", 10)) {
-                if (norm(h.title) != key) continue
+            for (h in titles.flatMap { SpotifyApi.searchTracks(ctx, "$it $artist riddim", 10) }) {
+                if (norm(h.title) !in keys) continue
                 val n = nameFrom(h.album) ?: continue
                 if (norm(h.artist).contains(norm(artist)) || names.isEmpty()) names.add(n)
             }
@@ -118,7 +129,7 @@ internal object DjRiddim {
         }
         val list = names.distinctBy { norm(it) }      // the same riddim under slightly different spellings counts once
         songRiddims[t.uri] = list
-        if (ok) keep(ctx, "of2:${t.uri}", JSONArray(list))
+        if (ok) keep(ctx, "of3:${t.uri}", JSONArray(list))
         Log.i(TAG, "riddims of ${t.title}: $list")
         return list
     }
