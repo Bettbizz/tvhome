@@ -225,7 +225,8 @@ pipelines = {}
 def pipeline(lang):
     from kokoro import KPipeline
     if lang not in pipelines:
-        pipelines[lang] = KPipeline(lang_code=lang, repo_id="hexgrad/Kokoro-82M")
+        # on the CPU: ZeroGPU hardware reports a GPU that only exists inside @spaces.GPU functions
+        pipelines[lang] = KPipeline(lang_code=lang, repo_id="hexgrad/Kokoro-82M", device="cpu")
     return pipelines[lang]
 
 
