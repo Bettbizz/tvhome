@@ -109,6 +109,9 @@ object DjEngine {
         val fxWet = Auto(0.0)
         val reverbSend = Auto(0.0)
         val echoSend = Auto(0.0)
+        var echoPre = false                           // the echo takes the deck before its fader (an echo "throw")
+        val hpCut = Auto(0.0)                         // high-pass cutoff in Hz (0: off), for a filter-out
+        val hp = FloatArray(2)
         var beatFrames = 0.0                          // capture frames per beat (from the last analysis)
         var hint = 0.0                                // BPM of its song from Deezer (0: unknown), see "hint"
         var reports = 0                               // beat reports since the song started (for the "truth" reading)
@@ -745,7 +748,20 @@ object DjEngine {
                 from.bass.ramp(at(n / 2), bar.toLong(), 1.0, 0.0)
                 // effect builds on the old song through the second half, with a gentle reverb wash at the end
                 if (from.fx != 0) from.fxWet.ramp(at(n / 2), (n / 2 * bar).toLong(), 0.0, 0.85)
-                if (fx != "clean") from.reverbSend.ramp(at(n / 2), (n / 2 * bar).toLong(), 0.0, 0.45)   // clean: no reverb either
+                val clean = fx.startsWith("clean")
+                if (!clean) from.reverbSend.ramp(at(n / 2), (n / 2 * bar).toLong(), 0.0, 0.45)   // clean: no reverb either
+                // a clean blend's outro tail, in the old song's last moments: "clean-echo" its last beat thrown into a
+                // half-beat echo (before the fader, so it's heard: by then the song is ~25 dB down) that trails ~2 s;
+                // "clean-filter" a high-pass sweep over the last 4 bars (only hats and shakers left at the end);
+                // "clean-dub" both
+                val tail = fx.substringAfter("clean-", "")
+                val end = at(n)
+                if (tail == "filter" || tail == "dub") from.hpCut.ramp(end - (4 * bar).toLong(), (4 * bar).toLong(), 30.0, 1500.0)
+                if (tail == "echo" || tail == "dub") {
+                    echoLen = min(echo[0].size - 1, (beat * 0.5).toInt())
+                    from.echoPre = true
+                    from.echoSend.ramp(end - (beat * 2).toLong(), (beat * 2).toLong(), 0.0, if (tail == "dub") 0.4 else 0.35)
+                }
                 lockFrom = start - SR; lockUntil = at(n)
                 mixEnd = at(n) + SR * 3
             }
@@ -968,6 +984,8 @@ object DjEngine {
                             val wet = d.fxWet.at(clock).toFloat()
                             val rs = d.reverbSend.at(clock).toFloat()
                             val es = d.echoSend.at(clock).toFloat()
+                            val hc = d.hpCut.at(clock)
+                            val hpA = min(1.0, 2 * PI * hc / SR).toFloat()
                             for (ch in 0..1) {
                                 val direct = if (d.stretching) 0f else sampleAt(d, d.pos, ch)
                                 val v = when {
@@ -977,10 +995,12 @@ object DjEngine {
                                 }
                                 d.lp[ch] += lpAlpha * (v - d.lp[ch])
                                 var o = d.lp[ch] * bassG + (v - d.lp[ch])
-                                o = effect(d, ch, o, wet, clock) * g * rg
+                                if (hc > 1.0) { d.hp[ch] += hpA * (o - d.hp[ch]); o -= d.hp[ch] }   // filter-out
+                                val pre = effect(d, ch, o, wet, clock) * rg
+                                o = pre * g
                                 mix[2 * i + ch] += o
                                 rev[2 * i + ch] += o * rs
-                                ech[2 * i + ch] += o * es
+                                ech[2 * i + ch] += (if (d.echoPre) pre else o) * es
                                 sum += (o * o).toDouble()
                             }
                         }
@@ -1025,7 +1045,10 @@ object DjEngine {
                         to.rate.set(maxOf(1.0, r))                 // never below its own speed
                         out("faded ${to.name}")
                     }
-                    from?.let { it.x.set(0.0); it.fxWet.set(0.0); it.reverbSend.set(0.0); it.echoSend.set(0.0); it.bass.set(1.0); it.fx = 0; it.held = false }
+                    from?.let {
+                        it.x.set(0.0); it.fxWet.set(0.0); it.reverbSend.set(0.0); it.echoSend.set(0.0); it.bass.set(1.0); it.fx = 0; it.held = false
+                        it.echoPre = false; it.hpCut.set(0.0); it.hp.fill(0f)
+                    }
                     mixFrom = null; mixTo = null; t0 = -1
                 }
             }
