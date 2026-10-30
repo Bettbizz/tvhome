@@ -1,8 +1,8 @@
 """
 Bizzfy TV - AI DJ brain.
 
-Song analysis for the TV's AI DJ, run off the TV (a free Hugging Face Space, or any machine with Docker) so the TV's
-processor only mixes. For each song it takes Deezer's free 30-second preview and measures, with librosa:
+Song analysis for the TV's AI DJ, run off the TV (a free Hugging Face Space with the Gradio SDK, or any machine with
+Python: python app.py) so the TV's processor only mixes. For each song it takes Deezer's free 30-second preview and measures, with librosa:
   bpm     beat tracking on the audio (not Deezer's estimate), folded to 75-150 BPM
   key     chroma (CQT) matched to the 24 major / minor key profiles, as a Camelot code ("8A" = A minor)
   energy  0..1 from loudness, onset rate, brightness, spectral flux and how little the loudness swings
@@ -208,3 +208,18 @@ async def analyze(request: Request, x_key: str = Header(default="")):
     tracks = tracks[:20]
     results = list(pool.map(analyze_track, tracks))
     return {t.get("uri", ""): r for t, r in zip(tracks, results)}
+
+
+# ---------------- run ----------------
+# A Gradio Space runs "python app.py": a small status page at /, the API above beside it, on the Space's port.
+import gradio as gr
+
+with gr.Blocks(title="Bizzfy DJ brain") as demo:
+    gr.Markdown("### Bizzfy DJ brain
+Song analysis for the Bizzfy TV AI DJ is running. The TV talks to `/analyze`.")
+
+app = gr.mount_gradio_app(app, demo, path="/")
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")))

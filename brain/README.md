@@ -3,8 +3,9 @@ title: Bizzfy DJ Brain
 emoji: 🎧
 colorFrom: green
 colorTo: gray
-sdk: docker
-app_port: 7860
+sdk: gradio
+app_file: app.py
+python_version: "3.11"
 pinned: false
 ---
 
