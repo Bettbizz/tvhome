@@ -52,12 +52,17 @@ internal object DjRiddim {
         for (name in names.take(5)) {
             val songs = mates(ctx, name, emptySet(), count)
             if (songs.size < 3) continue
+            if (DjBrain.configured(ctx)) DjBrain.prefill(ctx, songs.take(2))   // measured tempo / energy from the brain
             val top = songs.first()
             val e = DjEnergy.measure(ctx, top)
             val b = DjMusic.info(ctx, top)?.bpm?.takeIf { it > 0 }
             var score = 0.0
             score += if (energy != null && e != null) 3.0 * Math.abs(e - energy) else 0.5
-            score += if (bpm != null && b != null) 8.0 * DjMusic.tempoGap(bpm, b) else 0.4
+            // tempo first: a riddim more than 2 BPM away from what's playing is a poor follow-up
+            score += if (bpm != null && b != null) {
+                val gap = Math.abs(DjMusic.fold(b) - DjMusic.fold(bpm))
+                if (gap <= 2.0) gap * 0.15 else 1.5 + gap * 0.2
+            } else 0.8
             Log.i(TAG, "next riddim candidate $name: energy ${e?.let { "%.2f".format(it) }}, ${b?.toInt()} BPM, score ${"%.2f".format(score)}")
             if (score < bestScore) { bestScore = score; best = name to songs }
         }

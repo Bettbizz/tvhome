@@ -388,7 +388,15 @@ internal object DjSet {
             }
         }
         if (riddimMix && riddimQueue.size <= 2) findNextRiddim()
-        if (riddimQueue.isNotEmpty()) { next = riddimQueue.removeFirst(); return }
+        // riddim songs too must be within 2 BPM of the tempo playing (versions on one riddim aren't always recorded
+        // at the same tempo); one that isn't is skipped
+        val now0 = decks[live].beatBpm.takeIf { it > 0 } ?: current?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
+        while (riddimQueue.isNotEmpty()) {
+            val t = riddimQueue.removeFirst()
+            val b = DjMusic.info(a, t, fetch = false)?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
+            if (now0 == null || b == null || Math.abs(b - now0) <= 2.0) { next = t; return }
+            Log.i(TAG, "riddim run: skip ${t.title} (${"%.1f".format(b)} BPM vs ${"%.1f".format(now0)})")
+        }
         val cur = current
         var left = pool.filter { it.uri !in played && it.uri != cur?.uri }
         if (left.isEmpty()) { played.clear(); cur?.let { played.add(it.uri) }; left = pool.filter { it.uri != cur?.uri } }
