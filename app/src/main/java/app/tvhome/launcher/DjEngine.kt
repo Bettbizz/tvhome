@@ -105,6 +105,7 @@ object DjEngine {
         val echoSend = Auto(0.0)
         var beatFrames = 0.0                          // capture frames per beat (from the last analysis)
         var hint = 0.0                                // BPM of its song from Deezer (0: unknown), see "hint"
+        var reports = 0                               // beat reports since the song started (for the "truth" reading)
         var lastScan = 0L                             // when the beat report last scanned all tempos
         // key lock (WSOLA time-stretch): overlapping windowed slices of the ring, each placed where it best continues
         // the previous one, so the tempo changes and the pitch doesn't
@@ -285,7 +286,7 @@ object DjEngine {
                 mix(from, to, c.getOrNull(3) ?: "blend", c.getOrNull(4)?.toIntOrNull() ?: 8, c.getOrNull(5) ?: "none",
                     c.getOrNull(6)?.toLongOrNull() ?: 0)
             }
-            "hint" -> deck(c.getOrNull(1))?.let { it.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0; it.beatFrames = 0.0 }
+            "hint" -> deck(c.getOrNull(1))?.let { it.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0; it.beatFrames = 0.0; it.reports = 0 }
             // speed a deck up (or set its speed) gradually: speed <a|b> <factor> <ms>; key lock keeps its pitch
             "speed" -> synchronized(lock) {
                 val d = deck(c.getOrNull(1)) ?: return
@@ -605,6 +606,9 @@ object DjEngine {
                 val known = if (locked) 60.0 * SR / d.beatFrames else d.hint
                 if (known <= 0 && System.currentTimeMillis() - d.lastScan < 8000) continue
                 if (known <= 0) d.lastScan = System.currentTimeMillis()
+                // the BPM test: ~30 s in, the song's tempo read with no reference at all (every tempo 70-180 over
+                // 12 s of the real song), to see whether Deezer's figure or the measured one was closer
+                if (++d.reports == 15) analyze(d, cap - SR * 12, cap, 0.0)?.let { out("truth ${d.name} ${"%.2f".format(it.bpm)}") }
                 val g = analyze(d, cap - SR * 8, cap, known, span = if (locked) 0.5 else 2.0) ?: continue
                 d.beatFrames = if (locked) d.beatFrames * 0.85 + g.beatFrames * 0.15 else g.beatFrames
                 val now = outClock

@@ -99,14 +99,19 @@ internal object DjBrain {
         return true
     }
 
+    /** Which BPM leads: "deezer" (the default) or "measured" (the analysis service's); the other one is the fallback. */
+    fun bpmSource(ctx: Context) = prefs(ctx).getString("bpm_source", "deezer")!!
+    fun setBpmSource(ctx: Context, s: String) = prefs(ctx).edit().putString("bpm_source", s).apply()
+
     /**
-     * A song's BPM is Deezer's (in the 75-150 range); the one measured from the audio is used only when Deezer has
-     * none. Deezer's figure is kept as "dz" in dj_music (looked up once per song), the measured one as "measured".
+     * A song's BPM (in the 75-150 range): Deezer's or the measured one, whichever bpmSource says, the other when it
+     * has none. Deezer's figure is kept as "dz" in dj_music (looked up once per song), the measured one as "measured".
      */
     private fun checkBpm(ctx: Context, t: DjSet.Track) {
         val p = ctx.getSharedPreferences("dj_music", Context.MODE_PRIVATE)
         val o = p.getString(t.uri, null)?.let { JSONObject(it) } ?: return
-        if (o.optBoolean("dzFirst")) return
+        val src = bpmSource(ctx)
+        if (o.optString("src") == src) return
         val measured = if (o.has("measured")) o.optDouble("measured", 0.0) else o.optDouble("bpm", 0.0)
         val dz = if (o.has("dz")) o.optDouble("dz", 0.0) else try {
             val a = t.artist.split(", ", " & ", " feat").first()
@@ -115,8 +120,8 @@ internal object DjBrain {
             if (hits.length() == 0) 0.0
             else JSONObject(URL("https://api.deezer.com/track/${hits.getJSONObject(0).getLong("id")}").readText()).optDouble("bpm", 0.0)
         } catch (e: Exception) { Log.w(TAG, "deezer bpm ${t.title}: $e"); return }
-        o.put("dz", dz).put("measured", measured).put("dzFirst", true)
-        val bpm = if (dz > 0) DjMusic.fold(dz) else measured
+        o.put("dz", dz).put("measured", measured).put("src", src)
+        val bpm = if (src == "measured" && measured > 0 || dz <= 0) measured else DjMusic.fold(dz)
         o.put("bpm", bpm)
         Log.i(TAG, "bpm ${t.title}: ${"%.1f".format(bpm)} (Deezer ${"%.1f".format(dz)}, measured ${"%.1f".format(measured)})")
         p.edit().putString(t.uri, o.toString()).apply()

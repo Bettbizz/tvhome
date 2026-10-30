@@ -716,6 +716,40 @@ internal object DjSet {
     fun voiceOverDb(ctx: Context) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).getFloat("voice_over", VOICE_OVER_DB.toFloat()).toDouble()
     fun setVoiceOverDb(ctx: Context, db: Double) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).edit().putFloat("voice_over", db.toFloat()).apply()
 
+    /**
+     * The BPM test: the engine's reference-free reading of the song playing vs Deezer's figure and the measured one
+     * (all folded to 75-150, so half / double time isn't an error). Kept in prefs "dj_bpmtest" per song; summary
+     * with bpmTestSummary().
+     */
+    private fun bpmTest(line: String) {
+        val a = app ?: return
+        val d = decks.firstOrNull { it.name == line.split(" ").getOrNull(1) } ?: return
+        val truth = line.split(" ").getOrNull(2)?.toDoubleOrNull()?.let { DjMusic.fold(it) } ?: return
+        val t = d.track ?: return
+        val o = a.getSharedPreferences("dj_music", Context.MODE_PRIVATE).getString(t.uri, null)?.let { org.json.JSONObject(it) } ?: return
+        val dz = o.optDouble("dz", 0.0).takeIf { it > 0 }?.let { DjMusic.fold(it) }
+        val me = o.optDouble("measured", 0.0).takeIf { it > 0 }?.let { DjMusic.fold(it) }
+        a.getSharedPreferences("dj_bpmtest", Context.MODE_PRIVATE).edit().putString(t.uri,
+            org.json.JSONObject().put("title", t.title).put("truth", truth).put("deezer", dz ?: 0.0).put("measured", me ?: 0.0).toString()).apply()
+        fun e(x: Double?) = x?.let { "%.1f (off %.1f)".format(it, Math.abs(it - truth)) } ?: "none"
+        Log.i(TAG, "bpm test ${t.title}: song ${"%.1f".format(truth)} · Deezer ${e(dz)} · measured ${e(me)}")
+    }
+
+    /** The BPM test so far: songs, how often each source was the closer one, and their median error. */
+    fun bpmTestSummary(ctx: Context): String {
+        val p = ctx.getSharedPreferences("dj_bpmtest", Context.MODE_PRIVATE)
+        val rows = p.all.values.mapNotNull { (it as? String)?.let { s -> org.json.JSONObject(s) } }
+            .filter { it.optDouble("deezer") > 0 && it.optDouble("measured") > 0 }
+        if (rows.isEmpty()) return "bpm test: no songs yet"
+        val dErr = rows.map { Math.abs(it.optDouble("deezer") - it.optDouble("truth")) }.sorted()
+        val mErr = rows.map { Math.abs(it.optDouble("measured") - it.optDouble("truth")) }.sorted()
+        val dWins = rows.count { Math.abs(it.optDouble("deezer") - it.optDouble("truth")) < Math.abs(it.optDouble("measured") - it.optDouble("truth")) }
+        val mWins = rows.count { Math.abs(it.optDouble("measured") - it.optDouble("truth")) < Math.abs(it.optDouble("deezer") - it.optDouble("truth")) }
+        val dOk = dErr.count { it <= 1.0 }; val mOk = mErr.count { it <= 1.0 }
+        return "bpm test: ${rows.size} songs · Deezer closer ${dWins}x, within 1 BPM ${dOk}x, median off ${"%.1f".format(dErr[dErr.size / 2])}" +
+            " · measured closer ${mWins}x, within 1 BPM ${mOk}x, median off ${"%.1f".format(mErr[mErr.size / 2])}"
+    }
+
     private fun finishMix() {
         val a = app ?: return
         val old = decks[live]
@@ -751,6 +785,7 @@ internal object DjSet {
     private fun onEvent(line: String) {
         if (line == "voiceend" || line.startsWith("voicefail")) { voiceDone?.let { voiceDone = null; main.post(it) }; return }
         if (!running) return
+        if (line.startsWith("truth ")) return bpmTest(line)
         when {
             line.startsWith("needup") -> if (state == State.MATCHING) {
                 // the next song is faster: speed the playing song up to it gradually (never slow the new one down)
