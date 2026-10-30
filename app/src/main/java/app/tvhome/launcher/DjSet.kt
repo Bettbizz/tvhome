@@ -804,9 +804,11 @@ internal object DjSet {
         val chorus = cur.chorusEndMs > 0
         // Amapiano (chosen, or both songs): a long clean blend on the beat, no echo, reverb or effects
         val smooth = matchedOk && other.track?.let { amapiano(cur.track, it) } == true
+        // riddims, the same way but shorter: ~30 s, the overlap in the riddim mixes analysed (10-11 bars)
+        val riddimBlend = matchedOk && !smooth && cur.track?.riddim != null && other.track?.riddim != null
         // echo-outs one changeover in twenty (any kind, chorus ones too); no rewinds (they sounded odd in a set)
         val style = when {
-            smooth -> "blend"
+            smooth || riddimBlend -> "blend"
             Math.random() < 0.05 -> "echo"
             chorus -> "blend"
             !matchedOk -> "cut"                       // beats can't line up: keep the overlap short (two bars)
@@ -819,14 +821,15 @@ internal object DjSet {
         var inMs = 0L
         // Amapiano: ~100 s (48 bars at 113 BPM), in whole 8-bar phrases
         if (smooth) bars = amapianoBars(cur)
-        if (chorus && !smooth) {
+        if (riddimBlend) bars = maxOf(8, (30.0 / barSec / 4).roundToInt() * 4)
+        if (chorus && !smooth && !riddimBlend) {
             // over the chorus: start at its first line, last as many bars as it does
             val progress = cur.progressMs + (SystemClock.uptimeMillis() - cur.progressAt)
             inMs = (cur.mixAtMs - progress).coerceAtLeast(0)
             bars = ((cur.chorusEndMs - cur.mixAtMs) / 1000.0 / barSec).roundToInt().coerceIn(8, 24)
         }
         // Amapiano: clean blends with an outro tail (echo out, filter out, or both) in the old song's last moments
-        val fx = if (smooth) listOf("clean-echo", "clean-echo", "clean-filter", "clean-dub").random() else if (style == "blend" || style == "quick") listOf("none", "none", "flanger", "phaser").random() else "none"
+        val fx = if (riddimBlend) "clean" else if (smooth) listOf("clean-echo", "clean-echo", "clean-filter", "clean-dub").random() else if (style == "blend" || style == "quick") listOf("none", "none", "flanger", "phaser").random() else "none"
         send("mix ${cur.name} ${other.name} $style $bars $fx $inMs")
         mixStartAt = SystemClock.uptimeMillis() + inMs
         playDrop(inMs + 600)
