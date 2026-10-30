@@ -36,9 +36,10 @@ import kotlin.math.sqrt
  * A mix: the next song plays silently on the other deck while both beats are found (0.05 BPM resolution). "match"
  * gives it the playing song's tempo (a small varispeed, at most ~6 %) and a delay so its downbeats land on the
  * playing song's downbeats; "mix" then runs one of the transitions below from that downbeat, timed in bars the way
- * DJs phrase a mix. Key lock: while a deck plays off its own speed it is time-stretched (WSOLA) instead of
- * resampled, so its pitch never moves, only its tempo. During blends the beats are re-measured twice a second as they are heard and the incoming deck's
- * speed is nudged (a phase lock), so a small tempo error can't drift into a flam. Afterwards the new song eases back
+ * DJs phrase a mix. Speed changes up to 3 % (all a match or speed-up uses) are played like a turntable's pitch
+ * fader: resampled, the pitch moving with the tempo (half a semitone at most), with nothing spliced, so no warble.
+ * Only further off its own speed is a deck time-stretched (WSOLA, key lock). During blends the beats are re-measured twice a second as they are heard and the incoming deck's
+ * speed is nudged (a phase lock, gliding to each correction over ~0.5 s), so a small tempo error can't drift into a flam. Afterwards the new song eases back
  * to its own speed.
  *   blend / quick   the new song rises slowly over the whole blend (any number of bars, e.g. one chorus; quick = 4)
  *                   while the old one eases down from a quarter of the way in; basses swap over the halfway bar; the
@@ -69,6 +70,7 @@ object DjEngine {
     private const val WS_N = 1024                     // key lock slice (21 ms), hop half of it, search +-4 ms
     private const val WS_HOP = WS_N / 2
     private const val WS_SEARCH = 192
+    private const val KEY_LOCK_FROM = 0.031           // key lock only this far off a song's own speed (beyond any match)
     private val hann = FloatArray(WS_N) { (0.5 - 0.5 * Math.cos(2 * Math.PI * it / WS_N)).toFloat() }
 
     /** A value that follows timed ramps (output-clock frames); before the first ramp it holds `base`. */
@@ -98,6 +100,7 @@ object DjEngine {
         val bass = Auto(1.0)                          // low band (< 180 Hz) gain, for the bass swap
         val rate = Auto(1.0)                          // playback speed (match, glide back)
         var corr = 0.0; var integ = 0.0               // phase-lock speed correction while blending
+        var corrT = 0.0                               // the correction it glides to
         var rewindStart = Long.MAX_VALUE; var rewindLen = 1L
         var fx = 0                                    // 0 none, 1 flanger, 2 phaser
         val fxWet = Auto(0.0)
@@ -319,7 +322,7 @@ object DjEngine {
                 val f = (c.getOrNull(2)?.toDoubleOrNull() ?: return).coerceIn(1.0, 1.06)
                 val now = outClock
                 val cur = d.rate.at(now) * (1 + d.corr)
-                d.corr = 0.0; d.integ = 0.0
+                d.corr = 0.0; d.corrT = 0.0; d.integ = 0.0
                 d.rate.set(cur)
                 d.rate.ramp(now, (c.getOrNull(3)?.toLongOrNull() ?: 12000) * SR / 1000, cur, maxOf(cur, f))
             }
@@ -591,7 +594,7 @@ object DjEngine {
             to.pos = posT
             to.held = true
             to.rate.set(r); toRate = r
-            to.corr = 0.0; to.integ = 0.0
+            to.corr = 0.0; to.corrT = 0.0; to.integ = 0.0
             from.beatFrames = gF.beatFrames; to.beatFrames = gT.beatFrames
             t0 = outClock + inOut.toLong()
             barOut = barF / fromRate
@@ -628,7 +631,7 @@ object DjEngine {
         val en = (e / beatOut).coerceIn(-1.0, 1.0)              // > 0: the new song's downbeat is late
         synchronized(lock) {
             to.integ = (to.integ + 0.004 * en).coerceIn(-0.004, 0.004)
-            to.corr = (0.12 * en + to.integ).coerceIn(-0.008, 0.008)
+            to.corrT = (0.12 * en + to.integ).coerceIn(-0.008, 0.008)
         }
     }
 
@@ -916,6 +919,7 @@ object DjEngine {
                     if (d.pos < 0 || (!d.held && d.cap - d.pos > SR * 4 / 10) || d.pos > d.cap - BLOCK * 3) {
                         d.pos = (d.cap - LAG).toDouble()
                     }
+                    d.corr += (d.corrT - d.corr) * 0.02                  // glide (10 ms blocks: ~0.5 s)
                     var sum = 0.0
                     val haveSound = d.cap - d.pos > BLOCK * 3 && d.pos >= 0
                     for (i in 0 until BLOCK) {
@@ -927,8 +931,8 @@ object DjEngine {
                             val t = (clock - d.rewindStart).toDouble() / d.rewindLen
                             if (t < 1) { rate = -2.6 * (1 - t).pow(1.3); rg = (1 - 0.4 * t).toFloat() } else d.rewindStart = Long.MAX_VALUE
                         }
-                        // key lock: off its own speed (and not spinning back) the deck is time-stretched, not resampled
-                        val stretch = haveSound && rate > 0 && abs(rate - 1) > 0.0005
+                        // key lock only far off its own speed (and not spinning back); nearer, resampled like a pitch fader
+                        val stretch = haveSound && rate > 0 && abs(rate - 1) > KEY_LOCK_FROM
                         if (stretch != d.stretching) {
                             if (stretch) d.ws.reset() else d.leaveFade = WS_HOP
                             d.stretching = stretch
@@ -997,7 +1001,7 @@ object DjEngine {
                     mixEnd = Long.MAX_VALUE; lockUntil = 0
                     if (to != null) {
                         val r = to.rate.at(outClock) * (1 + to.corr)
-                        to.corr = 0.0; to.integ = 0.0
+                        to.corr = 0.0; to.corrT = 0.0; to.integ = 0.0
                         to.rate.set(maxOf(1.0, r))                 // never below its own speed
                         out("faded ${to.name}")
                     }
