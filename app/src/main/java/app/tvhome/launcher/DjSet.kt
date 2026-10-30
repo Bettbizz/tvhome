@@ -208,7 +208,8 @@ internal object DjSet {
             d.track?.title, d.track?.artist,
             d.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: d.track?.measured?.let { DjMusic.fold(it) },
             if (d.playing) d.progressMs + (now - d.progressAt) else d.progressMs, d.durationMs, d.playing, d.gain, d.level,
-            d.beatBpm, d.downbeatAt,
+            // the hands as heard: the engine's downbeat plus its output delay
+            d.beatBpm, if (d.downbeatAt > 0) d.downbeatAt + outLatencyMs else 0L,
             d.track?.let { it.riddim ?: DjRiddim.known(it.uri) }
         )
         val a = decks[0].gain; val b = decks[1].gain
@@ -250,6 +251,7 @@ internal object DjSet {
                                     val line = buf.substring(0, nl).trim().substringBefore(" @"); buf.delete(0, nl + 1)
                                     if (line.startsWith("lv ")) { levels(line); continue }
                                     if (line.startsWith("beat ")) { beat(line); continue }
+                                    if (line.startsWith("latency ")) { outLatencyMs = line.substringAfter(" ").toLongOrNull() ?: 0; continue }
                                     Log.i(TAG, "engine: $line")
                                     if (line == "ready" || line.startsWith("error")) ready.offer(line)
                                     h?.post { onEvent(line) }
@@ -762,6 +764,7 @@ internal object DjSet {
         }.start()
     }
 
+    @Volatile private var outLatencyMs = 0L       // the engine's output delay (its "latency" report), for the screens
     @Volatile private var voiceDone: (() -> Unit)? = null
 
     /**

@@ -188,12 +188,16 @@ object DjEngine {
         val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(SR).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
-            .setBufferSizeInBytes(max(AudioTrack.getMinBufferSize(SR, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT) * 2, BLOCK * 4 * 6))
+            // ~400 ms of output buffer: a short stall elsewhere on the TV (memory being swapped, an app starting) is
+            // absorbed instead of heard as a dropout; the beat reports allow for it (outLatencyMs)
+            .setBufferSizeInBytes(max(AudioTrack.getMinBufferSize(SR, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT) * 2, SR * 4 * 4 / 10))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         recs.forEach { it.startRecording() }
         track.play()
         outTrack = track
+        outLatencyMs = track.bufferSizeInFrames * 1000L / SR + 20
+        out("latency $outLatencyMs")
         Thread { tapServer() }.apply { isDaemon = true }.start()     // never keeps the engine alive after "stop"
         val threads = listOf(
             Thread { capture(recs[0], decks[0]) }, Thread { capture(recs[1], decks[1]) }, Thread { play(track) },
@@ -415,7 +419,16 @@ object DjEngine {
 
     // ---------------- beat analysis ----------------
 
+    /**
+     * This thread at real-time priority (SCHED_FIFO, like Android's own audio mixer at 3): no app, however busy, can
+     * then take the processor from the sound. The engine runs as root, so it may.
+     */
+    private fun realtime(prio: Int) {
+        try { Runtime.getRuntime().exec(arrayOf("chrt", "-f", "-p", "$prio", "${android.os.Process.myTid()}")).waitFor() } catch (_: Throwable) {}
+    }
+
     private fun capture(rec: AudioRecord, d: Deck) {
+        realtime(1)
         val buf = ShortArray(BLOCK * 2)
         var lowState = 0f; var prevLow = 0f; var prevAll = 0f
         val a = (1 - exp(-2 * PI * 150.0 / SR)).toFloat()
@@ -642,6 +655,8 @@ object DjEngine {
                 val bar = 4 * g.beatFrames
                 var db = g.downbeat
                 while (db < d.pos) db += bar
+                // in the engine's own time (when it's written): drops and mixes are timed on it; the screens add
+                // the output delay ("latency") to show the hands as heard
                 val ms = ((db - d.pos) / rate * 1000 / SR).toLong()
                 out("beat ${d.name} ${"%.2f".format(60.0 * SR / d.beatFrames * rate)} $ms ${((d.cap - d.pos) * 1000 / SR).toLong()}")
             } catch (e: Throwable) {
@@ -852,7 +867,8 @@ object DjEngine {
     // ---------------- the mix for the phone (PhoneRemote /live.aac) ----------------
 
     @Volatile private var outTrack: AudioTrack? = null
-    @Volatile private var lastInput = 0L                    // uptime of the last command from the DJ (incl. "ping")
+    @Volatile private var lastInput = 0L
+    @Volatile private var outLatencyMs = 0L                  // from writing a frame to hearing it (output buffer)                    // uptime of the last command from the DJ (incl. "ping")
     private val tapQ = java.util.concurrent.ArrayBlockingQueue<ShortArray>(300)     // 3 s of 10 ms blocks
     @Volatile private var tapOn = false
 
@@ -885,6 +901,7 @@ object DjEngine {
     }
 
     private fun play(track: AudioTrack) {
+        realtime(2)
         val outBuf = ShortArray(BLOCK * 2)
         val mix = FloatArray(BLOCK * 2)
         val rev = FloatArray(BLOCK * 2)
