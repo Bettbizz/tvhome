@@ -378,9 +378,10 @@ internal object DjSet {
                 var mates: List<Track> = emptyList()
                 if (known == null && DjMusic.riddimsAllowed(a)) {
                     for (name in DjRiddim.riddimsOf(a, t).filter { it !in riddimsDone }.take(3)) {
-                        val m = DjRiddim.mates(a, name, setOf(t.title), want)
+                        val m = DjRiddim.mates(a, name, setOf(t.title), 12)     // counted up to 12 to compare
                         if (r == null || m.size > mates.size) { r = name; mates = m }
                     }
+                    mates = mates.take(want)
                     Log.i(TAG, "riddim run for ${t.title}: $r (${mates.size} songs)")
                 }
                 if (r != null && known == null && r !in riddimsDone && DjMusic.riddimsAllowed(a)) {
