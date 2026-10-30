@@ -417,7 +417,7 @@ internal object DjSet {
         if (riddimMix && riddimQueue.size <= 2) findNextRiddim()
         // riddim songs too must be within 2 BPM of the tempo playing (versions on one riddim aren't always recorded
         // at the same tempo); one that isn't is skipped
-        val now0 = decks[live].beatBpm.takeIf { it > 0 } ?: current?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
+        val now0 = decks[live].beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: current?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
         while (riddimQueue.isNotEmpty()) {
             val t = riddimQueue.removeFirst()
             val b = DjMusic.info(a, t, fetch = false)?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
@@ -428,7 +428,7 @@ internal object DjSet {
         var left = pool.filter { it.uri !in played && it.uri != cur?.uri }
         if (left.isEmpty()) { played.clear(); cur?.let { played.add(it.uri) }; left = pool.filter { it.uri != cur?.uri } }
         // the tempo you hear now (measured, after any speed change), else the song's own BPM
-        val tempoNow = decks[live].beatBpm.takeIf { it > 0 } ?: cur?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
+        val tempoNow = decks[live].beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: cur?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
         next = DjMusic.pick(a, cur, left, songNo + 1, playedKeys, tempoNow)
         Log.i(TAG, "next after ${describe(cur)}: ${describe(next)} (arc ${"%.2f".format(DjMusic.energyTarget(songNo + 1))})")
     }
@@ -529,7 +529,7 @@ internal object DjSet {
                 if (cur.mixAtMs == 0L && next != null && (cur.choruses != null || progress > 15_000)) chooseMixPoint(cur)
                 // a chorus handover needs the next song ready (found its beat) before the chorus starts
                 // ...and when the next song is faster, the playing song first speeds up to it (SPEED_UP_MS) too
-                val heardNow = cur.beatBpm.takeIf { it > 0 } ?: cur.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
+                val heardNow = cur.beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: cur.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
                 val nextBpm = next?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
                 val faster = heardNow > 0 && nextBpm > heardNow + 0.3
                 val lead = PREROLL_MS + (if (cur.chorusEndMs > 0) 5_000 else 0) + (if (faster) SPEED_UP_MS else 0)
