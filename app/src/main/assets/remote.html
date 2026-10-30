@@ -186,6 +186,7 @@ async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
  box.appendChild(sub('Genres'));const g=document.createElement('div');g.className='row';
  g.appendChild(b('Auto',D.auto,()=>dj('genreauto')));D.genres.forEach(x=>g.appendChild(b(x.name,x.on,()=>dj('genre',{id:x.id,on:x.on?0:1}))));
  box.appendChild(g);
+ if(D.storage){const st=document.createElement('div');st.style.cssText='color:var(--dim);font-size:13px;margin-top:10px';st.textContent='💾 TV storage: '+D.storage;box.appendChild(st)}
  box.appendChild(sub('Song length'));const sl=document.createElement('div');sl.className='row';
  (D.songLens||[]).forEach(x=>sl.appendChild(b(x.name,D.songLen==x.id,()=>dj('songlen',{v:x.id}))));box.appendChild(sl);
  box.appendChild(sub('Voice drops'));const v=document.createElement('div');v.className='row';

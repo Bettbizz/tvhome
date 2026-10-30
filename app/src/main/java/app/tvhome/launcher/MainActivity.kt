@@ -752,6 +752,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         TvSystem.clearBootToTv(this)
+        Housekeeping.daily(this)
         refreshResumeBox()
         MusicWatcher.addListener(musicListener)
         MusicWatcher.refreshSoon(300)

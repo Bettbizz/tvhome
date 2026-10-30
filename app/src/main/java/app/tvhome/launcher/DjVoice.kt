@@ -113,7 +113,7 @@ internal object DjVoice {
     /** A recorded piece (from the cache, or ElevenLabs if the month's allowance allows); null if not available. */
     private fun clip(ctx: Context, voice: String, text: String): File? {
         val f = fileFor(ctx, voice, text)
-        if (f.exists() && f.length() > 0) return f
+        if (f.exists() && f.length() > 0) { f.setLastModified(System.currentTimeMillis()); return f }   // used: kept by Housekeeping
         val key = prefs(ctx).getString("key", null) ?: return null
         val used = prefs(ctx).getInt(monthKey(), 0)
         if (used + text.length > MONTHLY_CHARS) { Log.i(TAG, "voice: monthly allowance reached, saved pieces only"); return null }

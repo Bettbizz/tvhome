@@ -244,6 +244,7 @@ internal object TvMenus {
             items.add(voiceItem(ctx, self))
             items.add(songLengthItem(ctx, panel, self))
             items.add(analysisItem(ctx, self))
+            items.add(OverlayPanel.Item("💾", "TV storage", Housekeeping.freeLabel() + " · tidied daily and after each set"))
             items.add(OverlayPanel.Item("▶", "Start in a genre…", "No song to pick: it starts from one of the genre's hits") {
                 showDjStartGenre(ctx, panel, self)
             })

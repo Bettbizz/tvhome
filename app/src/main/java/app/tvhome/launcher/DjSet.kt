@@ -196,6 +196,7 @@ internal object DjSet {
     fun stop(quiet: Boolean = false, then: (() -> Unit)? = null) {
         if (!running) return
         running = false
+        app?.let { Housekeeping.run(it) }                       // tidy the TV's storage after each set
         status = ""
         h?.post {
             val a = app

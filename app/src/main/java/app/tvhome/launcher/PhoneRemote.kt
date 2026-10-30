@@ -257,7 +257,7 @@ internal object PhoneRemote {
         val uid = app.applicationInfo.uid
         // raw pixels (no PNG compression, the slow part): a small header (width, height, format...) then RGBA
         TvSystem.rootShell(app, "screencap ${f.absolutePath} && chown $uid:$uid ${f.absolutePath} && chmod 600 ${f.absolutePath} && restorecon ${f.absolutePath}")
-        val raw = try { f.readBytes() } catch (_: Exception) { return shot }
+        val raw = try { f.readBytes() } catch (_: Exception) { return shot } finally { f.delete() }   // 8 MB: not kept
         val hb = java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         val rw = hb.getInt(0); val rh = hb.getInt(4)
         val hdr = raw.size - rw * rh * 4
@@ -344,7 +344,7 @@ internal object PhoneRemote {
             .put("recent", JSONArray(DjRecent.load(app).map { track(it) }))
             .put("voice", DjVoice.enabled(app)).put("voiceKey", DjVoice.hasKey(app)).put("voiceChars", DjVoice.charsThisMonth(app))
             .put("voiceOver", DjSet.voiceOverDb(app)).put("tvSpeakers", DjSet.tvSpeakers(app))
-            .put("songLen", DjSet.songLength(app))
+            .put("songLen", DjSet.songLength(app)).put("storage", Housekeeping.freeLabel())
             .put("songLens", JSONArray(DjSet.SONG_LENGTHS.map { (v, label) -> JSONObject().put("id", v).put("name", label) }))
             .put("brainSet", DjBrain.configured(app)).put("brain", DjBrain.useBrain(app))
             .put("brainDown", DjBrain.unreachableAt > 0 && System.currentTimeMillis() - DjBrain.unreachableAt < 600_000)
