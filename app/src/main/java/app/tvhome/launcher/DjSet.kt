@@ -464,14 +464,23 @@ internal object DjSet {
             Log.i(TAG, "riddim mix: no riddim found in time, one song from the playlists")
         }
         waitingForRiddim = false
-        // riddim songs too must be within 2 BPM of the tempo playing (versions on one riddim aren't always recorded
-        // at the same tempo); one that isn't is skipped
+        // songs on the riddim that's playing share its instrumental, so its tempo: they always follow (a gap between
+        // their readings is a measuring slip). Songs of the next riddim must be within 2 BPM of the tempo playing
+        // (tempo only goes up); one that isn't is skipped
         val now0 = decks[live].beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: current?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
+        val hadRiddimSongs = riddimQueue.isNotEmpty()
         while (riddimQueue.isNotEmpty()) {
             val t = riddimQueue.removeFirst()
+            if (t.riddim != null && t.riddim == current?.riddim) { next = t; return }
             val b = DjMusic.info(a, t, fetch = false)?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
             if (now0 == null || b == null || (b - now0 <= 2.0 && b >= now0 / 1.03)) { next = t; return }
             Log.i(TAG, "riddim run: skip ${t.title} (${"%.1f".format(b)} BPM vs ${"%.1f".format(now0)})")
+        }
+        // a riddim mix whose next riddim didn't fit the tempo: look for another riddim while this song plays on
+        if (riddimMix && hadRiddimSongs) {
+            val d = decks[live]
+            val left = if (d.durationMs > 0) d.durationMs - (d.progressMs + SystemClock.uptimeMillis() - d.progressAt) else Long.MAX_VALUE
+            if (left > 75_000) { findNextRiddim(); return }
         }
         val cur = current
         var left = pool.filter { it.uri !in played && it.uri != cur?.uri }
