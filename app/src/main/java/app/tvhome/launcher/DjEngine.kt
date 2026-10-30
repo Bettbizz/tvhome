@@ -752,11 +752,13 @@ object DjEngine {
                 if (!clean) from.reverbSend.ramp(at(n / 2), (n / 2 * bar).toLong(), 0.0, 0.45)   // clean: no reverb either
                 // a clean blend's outro tail, in the old song's last moments: "clean-echo" its last beat thrown into a
                 // half-beat echo (before the fader, so it's heard: by then the song is ~25 dB down) that trails ~2 s;
-                // "clean-filter" a high-pass sweep over the last 4 bars (only hats and shakers left at the end);
+                // "clean-filter" a high-pass sweep over the last 8 % of the blend (4 bars of 48, 1 of 12; only hats and
+                // shakers left at the end);
                 // "clean-dub" both
                 val tail = fx.substringAfter("clean-", "")
                 val end = at(n)
-                if (tail == "filter" || tail == "dub") from.hpCut.ramp(end - (4 * bar).toLong(), (4 * bar).toLong(), 30.0, 1500.0)
+                val sweep = (max(1.0, Math.round(n * 0.08).toDouble()) * bar).toLong()
+                if (tail == "filter" || tail == "dub") from.hpCut.ramp(end - sweep, sweep, 30.0, 1500.0)
                 if (tail == "echo" || tail == "dub") {
                     echoLen = min(echo[0].size - 1, (beat * 0.5).toInt())
                     from.echoPre = true

@@ -828,8 +828,8 @@ internal object DjSet {
             inMs = (cur.mixAtMs - progress).coerceAtLeast(0)
             bars = ((cur.chorusEndMs - cur.mixAtMs) / 1000.0 / barSec).roundToInt().coerceIn(8, 24)
         }
-        // Amapiano: clean blends with an outro tail (echo out, filter out, or both) in the old song's last moments
-        val fx = if (riddimBlend) "clean" else if (smooth) listOf("clean-echo", "clean-echo", "clean-filter", "clean-dub").random() else if (style == "blend" || style == "quick") listOf("none", "none", "flanger", "phaser").random() else "none"
+        // Amapiano and riddims: clean blends with an outro tail (echo out, filter out, or both) in the old song's last moments
+        val fx = if (smooth || riddimBlend) listOf("clean-echo", "clean-echo", "clean-filter", "clean-dub").random() else if (style == "blend" || style == "quick") listOf("none", "none", "flanger", "phaser").random() else "none"
         send("mix ${cur.name} ${other.name} $style $bars $fx $inMs")
         mixStartAt = SystemClock.uptimeMillis() + inMs
         playDrop(inMs + 600)
