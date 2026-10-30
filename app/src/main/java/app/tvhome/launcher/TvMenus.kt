@@ -237,10 +237,14 @@ internal object TvMenus {
             items.add(OverlayPanel.Item("⇄", "Mix now", "Go into the next song at the next bar") { DjSet.mixNow(); panel.hide() })
             items.add(OverlayPanel.Item("↻", "Different next song", "Pick another one to mix into") { DjSet.skipNext(); ui { self() } })
             items.add(OverlayPanel.Item("■", "Stop DJ", "Spotify carries on as normal") { DjSet.stop(); panel.hide() })
+            items.add(OverlayPanel.Item("↺", "Restart AI DJ", "Both decks and the engine start afresh from this song") { DjSet.restart(ctx); panel.hide() })
             items.add(OverlayPanel.Item("♫", "Genres", DjMusic.genresLabel(ctx)) { showDjGenres(ctx, panel, ui, self) })
             items.add(voiceItem(ctx, self))
             items.add(analysisItem(ctx, self))
         } else {
+            DjSet.lastSong(ctx)?.let { last ->
+                items.add(OverlayPanel.Item("↺", "Restart AI DJ", "From ${last.title} · both decks start afresh") { DjSet.restart(ctx); panel.hide() })
+            }
             val ids = Playlists.ids(ctx)
             fun startWith(name: String, which: List<String>) {
                 // make sure every chosen playlist's song list is loaded, then start

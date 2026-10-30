@@ -375,11 +375,12 @@ object DjEngine {
     }
 
     /**
-     * Beat grid of a deck over capture frames [from, to): tempo from the hint (also half / double, +-1.5 BPM: Deezer is
-     * approximate) or scanned 70-180 BPM, refined to 0.05 BPM; phase by comb sum; the downbeat is the beat of four with
-     * the most bass onsets. preferNear favours the reading closest to the other song's tempo.
+     * Beat grid of a deck over capture frames [from, to): tempo within `span` BPM of the hint (the song's reference
+     * tempo, checked against Deezer; only that octave, so a reggae one-drop isn't read at half time and its bars stay
+     * 4 real beats long) or scanned 70-180 BPM, refined to 0.05 BPM; phase by comb sum; the downbeat is the beat of
+     * four with the most bass onsets. preferNear favours the reading closest to the other song's tempo.
      */
-    private fun analyze(d: Deck, from: Long, to: Long, hint: Double, preferNear: Double = 0.0): Grid? {
+    private fun analyze(d: Deck, from: Long, to: Long, hint: Double, preferNear: Double = 0.0, span: Double = 2.0): Grid? {
         val (k0, env) = envelope(d, from, to) ?: return null
         val n = env.size
         val low = FloatArray(n) { d.envLow[((k0 + it) % ENV).toInt()] }
@@ -390,9 +391,7 @@ object DjEngine {
             return v
         }
         val coarse = ArrayList<Double>()
-        if (hint > 0) for (base in listOf(hint, hint / 2, hint * 2)) if (base in 60.0..190.0) {
-            var b = base - 1.5; while (b <= base + 1.5) { coarse.add(b); b += 0.25 }
-        }
+        if (hint > 0) { var b = hint - span; while (b <= hint + span) { coarse.add(b); b += 0.25 } }
         if (coarse.isEmpty()) { var b = 70.0; while (b <= 180.0) { coarse.add(b); b += 0.25 } }
         var bestBpm = 0.0; var bestScore = -1.0
         for (bpm in coarse) {
@@ -518,19 +517,21 @@ object DjEngine {
             for (d in decks) try {
                 val cap = d.cap
                 if (d.level < 0.01 && d.x.at(outClock) <= 0.0) continue
-                // search around the tempo already known (last measurement or the song's BPM); a full scan is costly
-                val known = if (d.beatFrames > 0) 60.0 * SR / d.beatFrames else d.hint
+                // the tempo is measured once (around the song's reference BPM) and then locked: later readings only
+                // nudge it (within 0.5 BPM, smoothed), so the hub doesn't wander and the hands keep a steady bar
+                val locked = d.beatFrames > 0
+                val known = if (locked) 60.0 * SR / d.beatFrames else d.hint
                 if (known <= 0 && System.currentTimeMillis() - d.lastScan < 8000) continue
                 if (known <= 0) d.lastScan = System.currentTimeMillis()
-                val g = analyze(d, cap - SR * 8, cap, known) ?: continue
-                d.beatFrames = g.beatFrames
+                val g = analyze(d, cap - SR * 8, cap, known, span = if (locked) 0.5 else 2.0) ?: continue
+                d.beatFrames = if (locked) d.beatFrames * 0.85 + g.beatFrames * 0.15 else g.beatFrames
                 val now = outClock
                 val rate = d.rate.at(now) * (1 + d.corr)
                 val bar = 4 * g.beatFrames
                 var db = g.downbeat
                 while (db < d.pos) db += bar
                 val ms = ((db - d.pos) / rate * 1000 / SR).toLong()
-                out("beat ${d.name} ${"%.2f".format(g.bpm * rate)} $ms")
+                out("beat ${d.name} ${"%.2f".format(60.0 * SR / d.beatFrames * rate)} $ms")
             } catch (e: Throwable) {
                 out("error beat ${d.name}: $e")                 // a measurement must never stop the set
             }
@@ -540,7 +541,7 @@ object DjEngine {
     /** Output clock at which the deck's next downbeat (by its beat grid over the last 6 s) is heard. */
     private fun heardDownbeat(d: Deck): Double? {
         val cap = d.cap
-        val g = analyze(d, cap - SR * 6, cap, 60.0 * SR / d.beatFrames) ?: return null
+        val g = analyze(d, cap - SR * 6, cap, 60.0 * SR / d.beatFrames, span = 0.5) ?: return null
         val bar = 4 * g.beatFrames
         var db = g.downbeat
         while (db < d.pos) db += bar

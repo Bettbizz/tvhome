@@ -130,7 +130,31 @@ internal object DjSet {
         h?.post { startSet(seed) }
     }
 
-    fun stop() {
+    /** The song the last set was playing (kept across installs and reboots), for Restart. */
+    fun lastSong(ctx: Context): Track? {
+        val p = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE)
+        val uri = p.getString("last_uri", null) ?: return null
+        return Track(uri, p.getString("last_title", "") ?: "", p.getString("last_artist", "") ?: "")
+    }
+
+    private fun remember(t: Track) {
+        app?.getSharedPreferences("dj_set", Context.MODE_PRIVATE)?.edit()
+            ?.putString("last_uri", t.uri)?.putString("last_title", t.title)?.putString("last_artist", t.artist)?.apply()
+    }
+
+    /**
+     * Restart the whole AI DJ: the engine and the hidden deck are shut down and brought up again, and a fresh set
+     * starts from the song that was playing (or, with no set running, e.g. after an update, the last set's song).
+     */
+    fun restart(ctx: Context) {
+        val a = ctx.applicationContext
+        val seed = current ?: lastSong(a) ?: return say("AI DJ: no song to restart from yet")
+        if (!running) return startFrom(a, seed)
+        say("AI DJ: restarting from ${seed.title}…")
+        stop(quiet = true) { startFrom(a, seed) }
+    }
+
+    fun stop(quiet: Boolean = false, then: (() -> Unit)? = null) {
         if (!running) return
         running = false
         status = ""
@@ -154,8 +178,9 @@ internal object DjSet {
             app?.let { DjDeck.sleep(it) }
             thread?.quitSafely()
             thread = null
+            then?.invoke()
         }
-        say("AI DJ stopped. Spotify plays on as normal.")
+        if (!quiet) say("AI DJ stopped. Spotify plays on as normal.")
     }
 
     /** Mix into the next song now instead of at its planned point. */
@@ -331,6 +356,7 @@ internal object DjSet {
     }
 
     private fun startOn(d: Deck, t: Track): Boolean {
+        remember(t)
         val a = app ?: return false
         val ok = SpotifyApi.play(a, d.api, d.device ?: return false, t.uri, 0)
         if (ok) {

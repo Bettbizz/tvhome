@@ -95,7 +95,41 @@ internal object DjBrain {
                 Log.w(TAG, "brain: $e"); unreachableAt = System.currentTimeMillis(); return false
             }
         }
+        tracks.distinctBy { it.uri }.forEach { checkBpm(ctx, it) }     // once per song (kept as "dz")
         return true
+    }
+
+    /**
+     * Deezer's BPM as a reference for the measured one: when they agree (same groove, half / double time aside) the
+     * measured one stays (it's the more precise); when the measurement is off by a typical tracking slip (3:2 or 4:3,
+     * e.g. reading the skank as the beat) it's corrected to match Deezer; when they have nothing in common (Deezer's
+     * figure is sometimes plain wrong) the measured one stays and both are logged. Kept as "dz" in dj_music.
+     */
+    private fun checkBpm(ctx: Context, t: DjSet.Track) {
+        val p = ctx.getSharedPreferences("dj_music", Context.MODE_PRIVATE)
+        val o = p.getString(t.uri, null)?.let { JSONObject(it) } ?: return
+        if (o.has("dz")) return
+        val measured = o.optDouble("bpm", 0.0)
+        val dz = try {
+            val a = t.artist.split(", ", " & ", " feat").first()
+            val q = java.net.URLEncoder.encode("$a ${t.title.substringBefore(" - ").substringBefore(" (")}", "UTF-8")
+            val hits = JSONObject(URL("https://api.deezer.com/search?q=$q&limit=1").readText()).getJSONArray("data")
+            if (hits.length() == 0) 0.0
+            else JSONObject(URL("https://api.deezer.com/track/${hits.getJSONObject(0).getLong("id")}").readText()).optDouble("bpm", 0.0)
+        } catch (e: Exception) { Log.w(TAG, "deezer bpm ${t.title}: $e"); return }
+        o.put("dz", dz)
+        if (dz > 0 && measured > 0) {
+            val ref = DjMusic.fold(dz)
+            fun off(b: Double) = Math.abs(DjMusic.fold(b) / ref - 1)
+            if (off(measured) > 0.04) {
+                val fix = listOf(1.5, 2.0 / 3, 4.0 / 3, 0.75).map { measured * it }.filter { off(it) <= 0.03 }.minByOrNull { off(it) }
+                if (fix != null) {
+                    o.put("bpm", DjMusic.fold(fix))
+                    Log.i(TAG, "bpm check ${t.title}: measured ${"%.1f".format(measured)}, Deezer ${"%.1f".format(dz)} -> ${"%.1f".format(DjMusic.fold(fix))}")
+                } else Log.i(TAG, "bpm check ${t.title}: measured ${"%.1f".format(measured)}, Deezer ${"%.1f".format(dz)}: no match, measured kept")
+            } else Log.i(TAG, "bpm check ${t.title}: measured ${"%.1f".format(measured)} agrees with Deezer ${"%.1f".format(dz)}")
+        }
+        p.edit().putString(t.uri, o.toString()).apply()
     }
 
     private fun store(ctx: Context, res: JSONObject) {

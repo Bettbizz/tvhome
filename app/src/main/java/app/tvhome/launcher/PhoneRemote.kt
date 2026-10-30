@@ -246,6 +246,7 @@ internal object PhoneRemote {
             .put("running", DjSet.running).put("status", DjSet.status)
             .put("msg", if (System.currentTimeMillis() - DjSet.lastMessageAt < 90_000) DjSet.lastMessage else "")
             .put("now", DjSet.current?.let { track(it) }).put("next", DjSet.next?.let { track(it) })
+            .put("last", DjSet.lastSong(app)?.let { track(it) })
             .put("playlists", JSONArray(Playlists.ids(app).map { id ->
                 val pl = Playlists.cached(app, id)
                 JSONObject().put("id", id).put("name", pl?.name ?: "Playlist").put("count", pl?.songs?.size ?: 0)
@@ -285,6 +286,7 @@ internal object PhoneRemote {
             "mixnow" -> DjSet.mixNow()
             "skipnext" -> DjSet.skipNext()
             "stop" -> onMain { DjSet.stop() }
+            "restart" -> onMain { DjSet.restart(app) }
             "playlist" -> if (!DjSet.running) {
                 val ids = Playlists.ids(app)
                 val which = if (q["id"] == "all") ids else ids.filter { it == q["id"] }

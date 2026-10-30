@@ -150,7 +150,7 @@ async function loadApps(){try{const a=await get('/api/apps');const e=document.ge
 let D=null,sq='',st=null,R=null,said='',saidAt=0,fastUntil=0;
 const say={song:o=>'Starting the AI DJ from "'+o.t+'"… both decks take about a minute to get ready.',
  playlist:o=>'Starting the AI DJ from '+(o.id=='all'?'all your playlists':'that playlist')+'… both decks take about a minute to get ready.',
- mixnow:()=>'Mixing into the next song at the next bar…',skipnext:()=>'Choosing a different next song…',stop:()=>'Stopping the AI DJ… Spotify carries on playing.',
+ mixnow:()=>'Mixing into the next song at the next bar…',skipnext:()=>'Choosing a different next song…',stop:()=>'Stopping the AI DJ… Spotify carries on playing.',restart:()=>'Restarting the AI DJ… both decks take about a minute to get ready.',
  genre:()=>'Genres updated.',genreauto:()=>'Genres: Auto (stays in the genre that is playing).',
  analysis:o=>o.to=='brain'?'Analysis on Hugging Face: the TV only mixes.':'Analysis on the TV.',
  voice:o=>o.on==1?'Voice drops on: Bizzfy Entertainment between songs, about one mix in three.':'Voice drops off.'};
@@ -171,8 +171,11 @@ async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
   np.append(a,a2,n);box.appendChild(np);
   const r=document.createElement('div');r.className='row';r.style.marginTop='12px';
   r.append(b('⇄ Mix now',0,()=>dj('mixnow')),b('↻ Different next',0,()=>dj('skipnext')));box.appendChild(r);
-  const r2=document.createElement('div');r2.className='row';r2.style.marginTop='10px';const stop=b('■ Stop DJ',0,()=>{if(confirm('Stop the AI DJ?'))dj('stop')});stop.className='red';r2.append(stop);box.appendChild(r2);
- }else{box.appendChild(sub('Start from a playlist'));const r=document.createElement('div');r.className='row';
+  const r2=document.createElement('div');r2.className='row';r2.style.marginTop='10px';const stop=b('■ Stop DJ',0,()=>{if(confirm('Stop the AI DJ?'))dj('stop')});stop.className='red';
+  r2.append(b('↺ Restart DJ',0,()=>{if(confirm('Restart the AI DJ from this song?'))dj('restart')}),stop);box.appendChild(r2);
+ }else{if(D.last){box.appendChild(sub('Restart'));const rr=document.createElement('div');rr.className='row';
+   rr.appendChild(b('↺ Restart from "'+D.last.t+'"',0,()=>dj('restart')));box.appendChild(rr)}
+  box.appendChild(sub('Start from a playlist'));const r=document.createElement('div');r.className='row';
   if(D.playlists.length>1)r.appendChild(b('🎧 All playlists',0,()=>dj('playlist',{id:'all'})));
   D.playlists.forEach(p=>r.appendChild(b(p.name+(p.count?' ('+p.count+')':''),0,()=>dj('playlist',{id:p.id}))));box.appendChild(r);
   box.appendChild(sub('Start from a song'));
