@@ -182,6 +182,8 @@ object DjEngine {
             .build()
         recs.forEach { it.startRecording() }
         track.play()
+        outTrack = track
+        Thread { tapServer() }.start()
         val threads = listOf(
             Thread { capture(recs[0], decks[0]) }, Thread { capture(recs[1], decks[1]) }, Thread { play(track) },
             Thread { phaseLock() }, Thread { beatReport() }
@@ -305,6 +307,8 @@ object DjEngine {
             }
             // the DJ's voice: voice <mp3 path> <dB above the music>
             "voice" -> c.getOrNull(1)?.let { voice(it, c.getOrNull(2)?.toDoubleOrNull() ?: 6.0) }
+            // the TV's own speakers: local 0 (silent, e.g. while you listen on the phone) or local 1
+            "local" -> outTrack?.setVolume(if (c.getOrNull(1) == "0") 0f else 1f)
             "stop" -> running = false
         }
     }
@@ -825,6 +829,36 @@ object DjEngine {
         return outV * 0.25f
     }
 
+    // ---------------- the mix for the phone (PhoneRemote /live.aac) ----------------
+
+    @Volatile private var outTrack: AudioTrack? = null
+    private val tapQ = java.util.concurrent.ArrayBlockingQueue<ShortArray>(300)     // 3 s of 10 ms blocks
+    @Volatile private var tapOn = false
+
+    /**
+     * The finished mix (voice drops included) as 48 kHz 16-bit stereo PCM on 127.0.0.1:8766, one listener at a
+     * time: the launcher encodes it for the phone. Local only, so nothing outside the TV can connect.
+     */
+    private fun tapServer() {
+        val ss = try { java.net.ServerSocket(8766, 1, java.net.InetAddress.getByName("127.0.0.1")) } catch (e: Throwable) { out("error tap: $e"); return }
+        val bytes = ByteArray(BLOCK * 4)
+        while (running) try {
+            ss.accept().use { s ->
+                val o = java.io.BufferedOutputStream(s.getOutputStream(), 16384)
+                tapQ.clear(); tapOn = true
+                try {
+                    while (running) {
+                        val b = tapQ.poll(1, java.util.concurrent.TimeUnit.SECONDS) ?: continue
+                        for (i in b.indices) { bytes[2 * i] = b[i].toInt().toByte(); bytes[2 * i + 1] = (b[i].toInt() shr 8).toByte() }
+                        o.write(bytes, 0, b.size * 2)
+                        if (tapQ.isEmpty()) o.flush()
+                    }
+                } finally { tapOn = false }
+            }
+        } catch (_: Throwable) { tapOn = false }
+        try { ss.close() } catch (_: Throwable) {}
+    }
+
     private fun play(track: AudioTrack) {
         val outBuf = ShortArray(BLOCK * 2)
         val mix = FloatArray(BLOCK * 2)
@@ -930,6 +964,7 @@ object DjEngine {
             }
             for (i in outBuf.indices) outBuf[i] = mix[i].coerceIn(-32768f, 32767f).toInt().toShort()
             track.write(outBuf, 0, outBuf.size)
+            if (tapOn) tapQ.offer(outBuf.copyOf())                  // to the phone stream (dropped if it falls behind)
         }
     }
 }

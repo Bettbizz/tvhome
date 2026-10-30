@@ -80,6 +80,76 @@ internal object PhoneRemote {
 
     private fun json(o: Any) = "application/json" to o.toString().toByteArray()
 
+    /**
+     * The AI DJ's mix as a live stream (GET /live.aac) for listening on the phone, at home or from anywhere over
+     * Tailscale: the engine hands over its finished output (voice drops included) as PCM on 127.0.0.1:8766; it's
+     * encoded here to 128 kbps AAC (MediaCodec) and sent as ADTS frames, which phones play like an internet radio.
+     */
+    private fun streamLive(c: Socket) {
+        c.soTimeout = 0
+        val out = c.getOutputStream()
+        val pcm = try { Socket("127.0.0.1", 8766) } catch (_: Exception) {
+            val msg = "The AI DJ isn't playing".toByteArray()
+            out.write("HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: ${msg.size}\r\nConnection: close\r\n\r\n".toByteArray())
+            out.write(msg); return
+        }
+        out.write("HTTP/1.1 200 OK\r\nContent-Type: audio/aac\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
+        val fmt = android.media.MediaFormat.createAudioFormat(android.media.MediaFormat.MIMETYPE_AUDIO_AAC, 48000, 2).apply {
+            setInteger(android.media.MediaFormat.KEY_AAC_PROFILE, android.media.MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(android.media.MediaFormat.KEY_BIT_RATE, 128_000)
+            setInteger(android.media.MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
+        }
+        val enc = android.media.MediaCodec.createEncoderByType(android.media.MediaFormat.MIMETYPE_AUDIO_AAC)
+        enc.configure(fmt, null, null, android.media.MediaCodec.CONFIGURE_FLAG_ENCODE)
+        enc.start()
+        Log.i(TAG, "live stream: listener connected")
+        val info = android.media.MediaCodec.BufferInfo()
+        val buf = ByteArray(4096)                                    // 1024 stereo frames, ~21 ms
+        var pts = 0L
+        try {
+            val inp = java.io.DataInputStream(pcm.getInputStream())
+            while (true) {
+                inp.readFully(buf)
+                var off = 0
+                while (off < buf.size) {
+                    val i = enc.dequeueInputBuffer(20_000)
+                    if (i < 0) continue
+                    val ib = enc.getInputBuffer(i)!!
+                    ib.clear()
+                    val len = minOf(ib.remaining() / 4 * 4, buf.size - off)
+                    ib.put(buf, off, len)
+                    enc.queueInputBuffer(i, 0, len, pts, 0)
+                    pts += len / 4 * 1_000_000L / 48000
+                    off += len
+                }
+                while (true) {
+                    val o = enc.dequeueOutputBuffer(info, 0)
+                    if (o < 0) break
+                    if (info.flags and android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0) {
+                        val ob = enc.getOutputBuffer(o)!!
+                        val frame = ByteArray(info.size)
+                        ob.position(info.offset); ob.get(frame)
+                        out.write(adts(frame.size)); out.write(frame)
+                    }
+                    enc.releaseOutputBuffer(o, false)
+                }
+                out.flush()
+            }
+        } catch (_: Exception) {
+        } finally {
+            try { enc.stop(); enc.release() } catch (_: Exception) {}
+            try { pcm.close() } catch (_: Exception) {}
+            Log.i(TAG, "live stream: listener gone")
+        }
+    }
+
+    /** The 7-byte ADTS header in front of each AAC frame (AAC LC, 48 kHz, stereo). */
+    private fun adts(len: Int): ByteArray {
+        val full = len + 7
+        return byteArrayOf(0xFF.toByte(), 0xF1.toByte(), ((1 shl 6) or (3 shl 2)).toByte(), ((2 shl 6) or (full shr 11)).toByte(),
+            ((full shr 3) and 0xFF).toByte(), (((full and 7) shl 5) or 0x1F).toByte(), 0xFC.toByte())
+    }
+
     private fun handle(app: Context, c: Socket) {
         c.soTimeout = 15000
         val r = BufferedReader(InputStreamReader(c.getInputStream()))
@@ -87,6 +157,7 @@ internal object PhoneRemote {
         while (true) { val l = r.readLine() ?: break; if (l.isEmpty()) break }
         val target = first.split(" ").getOrNull(1) ?: "/"
         val path = target.substringBefore("?")
+        if (path == "/live.aac") return streamLive(c)
         val q = target.substringAfter("?", "").split("&").filter { it.contains("=") }
             .associate { it.substringBefore("=") to java.net.URLDecoder.decode(it.substringAfter("="), "UTF-8") }
         val ok = JSONObject().put("ok", true)
@@ -168,11 +239,19 @@ internal object PhoneRemote {
     /** The TV screen as a small JPEG (taken at most every 1.5 s, whoever asks). Video in some apps may show black. */
     @Synchronized
     private fun screen(app: Context): ByteArray {
-        if (System.currentTimeMillis() - shotAt < 1500 && shot.isNotEmpty()) return shot
-        val f = File(app.cacheDir, "screen.png")
+        // a capture costs the TV's processor, which a DJ set needs for the sound: every 8 s then, else 1.5 s
+        if (System.currentTimeMillis() - shotAt < (if (DjSet.running) 8000 else 1500) && shot.isNotEmpty()) return shot
+        val f = File(app.cacheDir, "screen.raw")
         val uid = app.applicationInfo.uid
-        TvSystem.rootShell(app, "screencap -p ${f.absolutePath} && chown $uid:$uid ${f.absolutePath} && chmod 600 ${f.absolutePath} && restorecon ${f.absolutePath}")
-        val bmp = BitmapFactory.decodeFile(f.absolutePath) ?: return shot
+        // raw pixels (no PNG compression, the slow part): a small header (width, height, format...) then RGBA
+        TvSystem.rootShell(app, "screencap ${f.absolutePath} && chown $uid:$uid ${f.absolutePath} && chmod 600 ${f.absolutePath} && restorecon ${f.absolutePath}")
+        val raw = try { f.readBytes() } catch (_: Exception) { return shot }
+        val hb = java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val rw = hb.getInt(0); val rh = hb.getInt(4)
+        val hdr = raw.size - rw * rh * 4
+        if (rw <= 0 || rh <= 0 || hdr !in 12..16) return shot
+        val bmp = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
+        bmp.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(raw, hdr, rw * rh * 4))
         val w = 720; val h = bmp.height * w / bmp.width
         val small = Bitmap.createScaledBitmap(bmp, w, h, true)
         val out = ByteArrayOutputStream()
@@ -255,7 +334,7 @@ internal object PhoneRemote {
             .put("auto", chosen.isEmpty())
             .put("recent", JSONArray(DjRecent.load(app).map { track(it) }))
             .put("voice", DjVoice.enabled(app)).put("voiceKey", DjVoice.hasKey(app)).put("voiceChars", DjVoice.charsThisMonth(app))
-            .put("voiceOver", DjSet.voiceOverDb(app))
+            .put("voiceOver", DjSet.voiceOverDb(app)).put("tvSpeakers", DjSet.tvSpeakers(app))
             .put("brainSet", DjBrain.configured(app)).put("brain", DjBrain.useBrain(app))
             .put("brainDown", DjBrain.unreachableAt > 0 && System.currentTimeMillis() - DjBrain.unreachableAt < 600_000)
     }
@@ -308,6 +387,7 @@ internal object PhoneRemote {
             }
             "genreauto" -> DjMusic.setGenres(app, emptySet())
             "voice" -> DjVoice.setEnabled(app, q["on"] == "1")
+            "speakers" -> DjSet.setTvSpeakers(app, q["on"] == "1")
             "voiceover" -> q["db"]?.toDoubleOrNull()?.let { DjSet.setVoiceOverDb(app, it.coerceIn(-6.0, 12.0)) }
             "testdrop" -> DjSet.testDrop()
             "analysis" -> if (DjBrain.configured(app)) DjBrain.setMode(app, q["to"] == "brain")

@@ -316,6 +316,7 @@ internal object DjSet {
         DjDeck.wakeMain(a)
         if (!DjDeck.wake(a)) return fail("the hidden deck didn't start")
         if (!openEngine(a, uidA, uidB)) return fail("couldn't take over the sound")
+        if (!tvSpeakers(a)) send("local 0")
         val until = SystemClock.uptimeMillis() + 90_000
         while (running && SystemClock.uptimeMillis() < until && (decks[0].device == null || decks[1].device == null)) {
             for (d in decks) if (d.device == null) d.device = SpotifyApi.tvDevice(a, d.api)?.id
@@ -768,6 +769,13 @@ internal object DjSet {
         voiceDone = next
         send("voice ${files.first().path} ${app?.let { voiceOverDb(it) } ?: VOICE_OVER_DB}")
         main.postDelayed({ if (voiceDone === next) { voiceDone = null; next() } }, 15_000)
+    }
+
+    /** Whether the mix plays on the TV's speakers (off while you listen on the phone; kept across sets). */
+    fun tvSpeakers(ctx: Context) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).getBoolean("tv_speakers", true)
+    fun setTvSpeakers(ctx: Context, on: Boolean) {
+        ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).edit().putBoolean("tv_speakers", on).apply()
+        if (running) send("local ${if (on) 1 else 0}")
     }
 
     /** How far the voice sits above the music, in dB (adb: MusicCmdReceiver --es voiceOver <dB>). */

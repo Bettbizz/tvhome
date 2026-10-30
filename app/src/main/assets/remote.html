@@ -148,12 +148,18 @@ async function loadApps(){try{const a=await get('/api/apps');const e=document.ge
 
 // ---- AI DJ ----
 let D=null,sq='',st=null,R=null,said='',saidAt=0,fastUntil=0;
+// the AI DJ's mix, live, on this phone (works away from home too, over Tailscale)
+let au=null,listening=false;
+function toggleListen(){if(listening){au.pause();au.removeAttribute('src');au.load();listening=false}
+ else{au=au||new Audio();au.src='/live.aac?t='+Date.now();au.play().catch(()=>{});listening=true;
+  au.onerror=()=>{listening=false;said='The mix stream stopped (is the AI DJ playing?).';saidAt=Date.now();banner();loadDj()}}
+ loadDj()}
 const say={song:o=>'Starting the AI DJ from "'+o.t+'"… both decks take about a minute to get ready.',
  playlist:o=>'Starting the AI DJ from '+(o.id=='all'?'all your playlists':'that playlist')+'… both decks take about a minute to get ready.',
  mixnow:()=>'Mixing into the next song at the next bar…',skipnext:()=>'Choosing a different next song…',stop:()=>'Stopping the AI DJ… Spotify carries on playing.',restart:()=>'Restarting the AI DJ… both decks take about a minute to get ready.',
  genre:()=>'Genres updated.',genreauto:()=>'Genres: Auto (stays in the genre that is playing).',
  analysis:o=>o.to=='brain'?'Analysis on Hugging Face: the TV only mixes.':'Analysis on the TV.',
- voiceover:o=>'Drop level: '+(o.db>0?'+':'')+o.db+' dB above the music (from the next drop; Test drop to hear it).',testdrop:()=>'Playing a test drop over the music…',voice:o=>o.on==1?'Voice drops on: Bizzfy Entertainment between songs, about one mix in three.':'Voice drops off.'};
+ speakers:o=>o.on==1?'TV speakers on.':'TV speakers off: the mix plays only on phones listening.',voiceover:o=>'Drop level: '+(o.db>0?'+':'')+o.db+' dB above the music (from the next drop; Test drop to hear it).',testdrop:()=>'Playing a test drop over the music…',voice:o=>o.on==1?'Voice drops on: Bizzfy Entertainment between songs, about one mix in three.':'Voice drops off.'};
 function banner(){const e=document.getElementById('banner');let t='';
  if(D&&D.msg)t=D.msg;if(said&&Date.now()-saidAt<20000)t=said;if(D&&D.running&&!D.now&&D.status)t=D.status;
  e.textContent=t;e.style.display=t?'block':'none'}
@@ -173,6 +179,9 @@ async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
   r.append(b('⇄ Mix now',0,()=>dj('mixnow')),b('↻ Different next',0,()=>dj('skipnext')));box.appendChild(r);
   const r2=document.createElement('div');r2.className='row';r2.style.marginTop='10px';const stop=b('■ Stop DJ',0,()=>{if(confirm('Stop the AI DJ?'))dj('stop')});stop.className='red';
   r2.append(b('↺ Restart DJ',0,()=>{if(confirm('Restart the AI DJ from this song?'))dj('restart')}),stop);box.appendChild(r2);
+  box.appendChild(sub('Listen on this phone'));const L=document.createElement('div');L.className='row';
+  L.append(b(listening?'⏹ Stop listening':'🎧 Listen',listening,toggleListen),b(D.tvSpeakers?'🔊 TV speakers on':'🔇 TV speakers off',D.tvSpeakers,()=>dj('speakers',{on:D.tvSpeakers?0:1})));
+  box.appendChild(L);
  }else{if(D.last){box.appendChild(sub('Restart'));const rr=document.createElement('div');rr.className='row';
    rr.appendChild(b('↺ Restart from "'+D.last.t+'"',0,()=>dj('restart')));box.appendChild(rr)}
   box.appendChild(sub('Start from a playlist'));const r=document.createElement('div');r.className='row';
