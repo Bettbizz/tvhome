@@ -537,12 +537,17 @@ object DjEngine {
             var dF = gF.downbeat
             while (dF < posF + 2 * gF.beatFrames) dF += barF
             val inOut = (dF - posF) / fromRate                       // output frames until that downbeat
+            // The new song keeps a cushion of its own audio (up to 7 s of what its 8 s pre-roll buffered): played
+            // faster than normal, from then on (tempo only goes up), it eats into the cushion instead of running into
+            // the live stream and having to jump (3 % faster for 4 minutes uses ~7 s)
             val mixFrames = SR * 24.0
             val minLag = LAG + max(0.0, (r - 1) * mixFrames) + SR * 0.05
+            val wantLag = max(minLag, min(SR * 7.0, (capT - start - SR / 2).toDouble()))
             val barT = 4 * gT.beatFrames
             var dT = gT.downbeat
-            while (dT + barT - r * inOut <= capT - minLag) dT += barT
-            while (dT - r * inOut > capT - minLag) dT -= barT
+            while (dT + barT - r * inOut <= capT - wantLag) dT += barT
+            while (dT - r * inOut > capT - wantLag) dT -= barT
+            while (dT - r * inOut < start && dT + barT - r * inOut <= capT - minLag) dT += barT
             val posT = dT - r * inOut
             if (posT < capT - RING + SR) { out("nomatch buffer"); return }
             to.pos = posT
@@ -606,9 +611,6 @@ object DjEngine {
                 val known = if (locked) 60.0 * SR / d.beatFrames else d.hint
                 if (known <= 0 && System.currentTimeMillis() - d.lastScan < 8000) continue
                 if (known <= 0) d.lastScan = System.currentTimeMillis()
-                // the BPM test: ~30 s in, the song's tempo read with no reference at all (every tempo 70-180 over
-                // 12 s of the real song), to see whether Deezer's figure or the measured one was closer
-                if (++d.reports == 15) analyze(d, cap - SR * 12, cap, 0.0)?.let { out("truth ${d.name} ${"%.2f".format(it.bpm)}") }
                 val g = analyze(d, cap - SR * 8, cap, known, span = if (locked) 0.5 else 2.0) ?: continue
                 d.beatFrames = if (locked) d.beatFrames * 0.85 + g.beatFrames * 0.15 else g.beatFrames
                 val now = outClock
@@ -617,7 +619,7 @@ object DjEngine {
                 var db = g.downbeat
                 while (db < d.pos) db += bar
                 val ms = ((db - d.pos) / rate * 1000 / SR).toLong()
-                out("beat ${d.name} ${"%.2f".format(60.0 * SR / d.beatFrames * rate)} $ms")
+                out("beat ${d.name} ${"%.2f".format(60.0 * SR / d.beatFrames * rate)} $ms ${((d.cap - d.pos) * 1000 / SR).toLong()}")
             } catch (e: Throwable) {
                 out("error beat ${d.name}: $e")                 // a measurement must never stop the set
             }

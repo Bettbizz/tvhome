@@ -208,7 +208,6 @@ class MusicCmdReceiver : BroadcastReceiver() {
         // AI DJ voice drops: --es voiceKey <ElevenLabs API key> (or "" to remove it)
         if (intent.hasExtra("voiceTest")) DjVoice.test(ctx)
         if (intent.hasExtra("djRestart")) DjSet.restart(ctx)
-        if (intent.hasExtra("bpmTest")) Log.i("TvDj", DjSet.bpmTestSummary(ctx))
         intent.getStringExtra("bpmSource")?.let { DjBrain.setBpmSource(ctx, it) }      // deezer | measured
         intent.getStringExtra("voiceOver")?.toDoubleOrNull()?.let { DjSet.setVoiceOverDb(ctx, it.coerceIn(0.0, 15.0)) }        // adb: MusicCmdReceiver --es djRestart 1
         // AI DJ brain service: --es brainUrl https://<space>.hf.space --es brainKey <key>

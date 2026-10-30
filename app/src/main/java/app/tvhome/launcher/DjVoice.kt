@@ -104,7 +104,7 @@ internal object DjVoice {
     private fun dir(ctx: Context) = File(ctx.filesDir, "voice").apply { mkdirs() }
 
     private fun fileFor(ctx: Context, voice: String, text: String): File {
-        val h = MessageDigest.getInstance("SHA-1").digest("$voice|$text".toByteArray()).joinToString("") { "%02x".format(it) }
+        val h = MessageDigest.getInstance("SHA-1").digest("$voice|$text|v2".toByteArray()).joinToString("") { "%02x".format(it) }
         return File(dir(ctx), "$h.mp3")
     }
 
@@ -123,7 +123,9 @@ internal object DjVoice {
             c.setRequestProperty("xi-api-key", key)
             c.setRequestProperty("Content-Type", "application/json")
             c.setRequestProperty("Accept", "audio/mpeg")
-            val body = JSONObject().put("text", text).put("model_id", "eleven_flash_v2_5")
+            // spoken as written, except the brand: "Bizzfy" is said Biz-fye
+            val spoken = text.replace("Bizzfy", "Biz-fye")
+            val body = JSONObject().put("text", spoken).put("model_id", "eleven_flash_v2_5")
                 .put("voice_settings", JSONObject().put("stability", 0.45).put("similarity_boost", 0.8).put("style", 0.35))
             c.outputStream.use { it.write(body.toString().toByteArray()) }
             if (c.responseCode != 200) {

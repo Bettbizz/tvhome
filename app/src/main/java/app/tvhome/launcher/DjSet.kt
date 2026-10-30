@@ -57,6 +57,7 @@ internal object DjSet {
         var level = 0f
         var mixAtMs = 0L             // when this song hands over to the next (chosen when it starts)
         @Volatile var beatBpm = 0.0  // tempo as heard (engine "beat" reports)
+        @Volatile var lagMs = 0L     // how far behind Spotify's position the deck is heard (the engine's cushion)
         @Volatile var downbeatAt = 0L
         var chorusEndMs = 0L         // > 0: the handover is a blend over the chorus from mixAtMs to here
         @Volatile var choruses: List<DjLyrics.Chorus>? = null   // null: not looked up yet
@@ -274,6 +275,7 @@ internal object DjSet {
         val d = decks.firstOrNull { it.name == w.getOrNull(1) } ?: return
         d.beatBpm = w.getOrNull(2)?.toDoubleOrNull() ?: return
         d.downbeatAt = SystemClock.uptimeMillis() + (w.getOrNull(3)?.toLongOrNull() ?: return)
+        w.getOrNull(4)?.toLongOrNull()?.let { d.lagMs = it }
     }
 
     private fun closeEngine() {
@@ -343,6 +345,7 @@ internal object DjSet {
         Thread {
             if (DjBrain.useBrain(a)) {
                 if (!DjBrain.prefill(a, listOf(first) + pool.toList())) brainUnreachable()
+                DjStyle.fill(a, listOf(first) + pool.toList())
                 for (t in pool.toList()) { t.bpm = null; lookup(t) }      // take the service's tempos
                 return@Thread                                            // the TV analyses nothing itself
             }
@@ -368,7 +371,7 @@ internal object DjSet {
         if (ok) {
             send("hint ${d.name} ${t.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0}")
             d.beatBpm = 0.0; d.downbeatAt = 0L
-            d.track = t; d.progressMs = 0; d.durationMs = 0; d.progressAt = SystemClock.uptimeMillis(); d.playing = true
+            d.track = t; d.progressMs = 0; d.durationMs = 0; d.progressAt = SystemClock.uptimeMillis(); d.playing = true; d.lagMs = 0
             d.mixAtMs = 0; d.chorusEndMs = 0; d.choruses = null; d.lookingUp = false
         }
         return ok
@@ -529,7 +532,8 @@ internal object DjSet {
         val a = app ?: return
         val st = SpotifyApi.state(a, d.api) ?: return
         d.playing = st.playing
-        d.progressMs = st.progressMs; d.durationMs = st.durationMs; d.progressAt = SystemClock.uptimeMillis()
+        // the position you hear: the engine plays a deck a little behind Spotify (a cushion for speeding up)
+        d.progressMs = (st.progressMs - d.lagMs).coerceAtLeast(0); d.durationMs = st.durationMs; d.progressAt = SystemClock.uptimeMillis()
         val uri = st.uri ?: return
         val mine = d.track
         // the song we asked for, possibly under another id (Spotify relinks songs, e.g. to a regional copy)
@@ -721,40 +725,6 @@ internal object DjSet {
     fun voiceOverDb(ctx: Context) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).getFloat("voice_over", VOICE_OVER_DB.toFloat()).toDouble()
     fun setVoiceOverDb(ctx: Context, db: Double) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).edit().putFloat("voice_over", db.toFloat()).apply()
 
-    /**
-     * The BPM test: the engine's reference-free reading of the song playing vs Deezer's figure and the measured one
-     * (all folded to 75-150, so half / double time isn't an error). Kept in prefs "dj_bpmtest" per song; summary
-     * with bpmTestSummary().
-     */
-    private fun bpmTest(line: String) {
-        val a = app ?: return
-        val d = decks.firstOrNull { it.name == line.split(" ").getOrNull(1) } ?: return
-        val truth = line.split(" ").getOrNull(2)?.toDoubleOrNull()?.let { DjMusic.fold(it) } ?: return
-        val t = d.track ?: return
-        val o = a.getSharedPreferences("dj_music", Context.MODE_PRIVATE).getString(t.uri, null)?.let { org.json.JSONObject(it) } ?: return
-        val dz = o.optDouble("dz", 0.0).takeIf { it > 0 }?.let { DjMusic.fold(it) }
-        val me = o.optDouble("measured", 0.0).takeIf { it > 0 }?.let { DjMusic.fold(it) }
-        a.getSharedPreferences("dj_bpmtest", Context.MODE_PRIVATE).edit().putString(t.uri,
-            org.json.JSONObject().put("title", t.title).put("truth", truth).put("deezer", dz ?: 0.0).put("measured", me ?: 0.0).toString()).apply()
-        fun e(x: Double?) = x?.let { "%.1f (off %.1f)".format(it, Math.abs(it - truth)) } ?: "none"
-        Log.i(TAG, "bpm test ${t.title}: song ${"%.1f".format(truth)} · Deezer ${e(dz)} · measured ${e(me)}")
-    }
-
-    /** The BPM test so far: songs, how often each source was the closer one, and their median error. */
-    fun bpmTestSummary(ctx: Context): String {
-        val p = ctx.getSharedPreferences("dj_bpmtest", Context.MODE_PRIVATE)
-        val rows = p.all.values.mapNotNull { (it as? String)?.let { s -> org.json.JSONObject(s) } }
-            .filter { it.optDouble("deezer") > 0 && it.optDouble("measured") > 0 }
-        if (rows.isEmpty()) return "bpm test: no songs yet"
-        val dErr = rows.map { Math.abs(it.optDouble("deezer") - it.optDouble("truth")) }.sorted()
-        val mErr = rows.map { Math.abs(it.optDouble("measured") - it.optDouble("truth")) }.sorted()
-        val dWins = rows.count { Math.abs(it.optDouble("deezer") - it.optDouble("truth")) < Math.abs(it.optDouble("measured") - it.optDouble("truth")) }
-        val mWins = rows.count { Math.abs(it.optDouble("measured") - it.optDouble("truth")) < Math.abs(it.optDouble("deezer") - it.optDouble("truth")) }
-        val dOk = dErr.count { it <= 1.0 }; val mOk = mErr.count { it <= 1.0 }
-        return "bpm test: ${rows.size} songs · Deezer closer ${dWins}x, within 1 BPM ${dOk}x, median off ${"%.1f".format(dErr[dErr.size / 2])}" +
-            " · measured closer ${mWins}x, within 1 BPM ${mOk}x, median off ${"%.1f".format(mErr[mErr.size / 2])}"
-    }
-
     private fun finishMix() {
         val a = app ?: return
         val old = decks[live]
@@ -790,7 +760,6 @@ internal object DjSet {
     private fun onEvent(line: String) {
         if (line == "voiceend" || line.startsWith("voicefail")) { voiceDone?.let { voiceDone = null; main.post(it) }; return }
         if (!running) return
-        if (line.startsWith("truth ")) return bpmTest(line)
         when {
             line.startsWith("needup") -> if (state == State.MATCHING) {
                 // the next song is faster: speed the playing song up to it gradually (never slow the new one down)

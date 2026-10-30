@@ -151,6 +151,13 @@ internal object SpotifyApi {
     }
 
     /** One song's details (album name tells a riddim compilation). */
+    /** A GET on the Web API with the main account (JSON, or null). */
+    fun get(ctx: Context, path: String): JSONObject? {
+        val (code, text) = call(ctx, "main", "GET", path)
+        if (code != 200) { Log.w(TAG, "GET $path: $code ${text.take(120)}"); return null }
+        return try { JSONObject(text) } catch (_: Exception) { null }
+    }
+
     fun track(ctx: Context, uri: String): Song? {
         val (code, text) = call(ctx, "main", "GET", "/tracks/${uri.substringAfterLast(":")}")
         return if (code == 200) song(JSONObject(text)) else null

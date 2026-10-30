@@ -156,6 +156,7 @@ internal object DjMusic {
             (inGenre + unknown).ifEmpty { tempoPool }
         }
         val rel = ci?.let { relatedTo(it.artistId) } ?: emptySet()
+        val curStyle = cur?.let { DjStyle.of(ctx, it, fetch = true) }
         // energy moves in small steps (as a DJ builds a set): from the current song toward the arc, at most 0.08
         val arc = energyTarget(n)
         val curE = cur?.let { energyOf(ctx, it, ci).first } ?: arc
@@ -165,6 +166,9 @@ internal object DjMusic {
             var s = 0.0
             // genre: songs whose genre isn't known yet only when nothing better is there
             if (wanted.isNotEmpty() && (i?.genreId ?: 0) !in wanted) s += 1.5
+            // style and era within the genre: dancehall into roots reggae (or a 1979 song after a 2020 riddim) kills
+            // the mood even though both are "reggae"
+            s += DjStyle.distance(curStyle, DjStyle.of(ctx, t, fetch = false))
             // tempo first: a gap the beatmatch can absorb (under ~6 %) costs little, beyond that a lot
             s += if (ci != null && ci.bpm > 0 && i != null && i.bpm > 0) {
                 val g = tempoGap(ci.bpm, i.bpm); if (g < 0.06) g * 10 else 0.8 + g * 12
