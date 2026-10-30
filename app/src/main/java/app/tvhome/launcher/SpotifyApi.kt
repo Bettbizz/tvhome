@@ -61,8 +61,16 @@ internal object SpotifyApi {
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
+    /** Until when look-ups (search, albums, tracks) wait because Spotify said "too many requests" (uptime ms). */
+    @Volatile private var lookupsBlockedUntil = 0L
+
+    private fun isLookup(method: String, path: String) =
+        method == "GET" && (path.startsWith("/search") || path.startsWith("/albums") || path.startsWith("/tracks") || path.startsWith("/artists"))
+
     /** One Web API call; returns (HTTP code, body). */
     private fun call(ctx: Context, deck: String, method: String, path: String, body: JSONObject? = null): Pair<Int, String> {
+        // while Spotify is refusing, look-ups aren't sent (playing the decks always is)
+        if (isLookup(method, path) && android.os.SystemClock.uptimeMillis() < lookupsBlockedUntil) return 429 to "waiting (too many requests)"
         val t = token(ctx, deck) ?: return -1 to "not approved"
         return try {
             val c = URL("https://api.spotify.com/v1$path").openConnection() as HttpURLConnection
@@ -77,6 +85,11 @@ internal object SpotifyApi {
             }
             val code = c.responseCode
             val text = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.readText() ?: ""
+            if (code == 429) {
+                val wait = (c.getHeaderField("Retry-After")?.toLongOrNull() ?: 60L).coerceIn(10, 3600)
+                lookupsBlockedUntil = android.os.SystemClock.uptimeMillis() + wait * 1000
+                Log.w(TAG, "Spotify: too many requests, look-ups wait $wait s")
+            }
             code to text
         } catch (e: Exception) {
             -1 to e.toString()
@@ -163,7 +176,7 @@ internal object SpotifyApi {
         return if (code == 200) song(JSONObject(text)) else null
     }
 
-    /** Songs on an album, with popularity when Spotify gives it (looked up in batches of 50). */
+    /** Songs on an album, in album order. */
     fun albumTracks(ctx: Context, album: Album): List<Song> {
         // pages of 10 (the development-mode limit), up to 40 songs
         val albumObj = JSONObject().put("name", album.name).put("id", album.id)
@@ -177,16 +190,8 @@ internal object SpotifyApi {
             if (arr.length() < 10) break
             offset += 10
         }
-        if (list.isEmpty()) return list
-        // popularity, 10 ids per request; if Spotify refuses, the album order is kept
-        val pop = HashMap<String, Int>()
-        for (chunk in list.chunked(10)) {
-            val (c2, t2) = call(ctx, "main", "GET", "/tracks?ids=${chunk.joinToString(",") { it.uri.substringAfterLast(":") }}")
-            if (c2 != 200) { Log.w(TAG, "popularity: $c2 ${t2.take(200)}"); break }
-            val full = JSONObject(t2).getJSONArray("tracks")
-            (0 until full.length()).mapNotNull { full.optJSONObject(it) }.forEach { pop[it.optString("uri")] = it.optInt("popularity", -1) }
-        }
-        return list.map { Song(it.uri, it.title, it.artist, it.album, it.albumId, pop[it.uri] ?: -1) }
+        // (popularity would need /tracks?ids, which development-mode apps are refused: the album order is kept)
+        return list
     }
 
     /** "premium", "free" or null. */

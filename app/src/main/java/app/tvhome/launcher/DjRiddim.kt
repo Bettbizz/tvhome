@@ -8,7 +8,7 @@ import android.util.Log
  * Riddim), the DJ plays 3-5 of that riddim's most popular songs back to back, the way DJs juggle a riddim, before
  * moving on. Riddim songs are released on albums named after the riddim, so: the song's album name says it, or a
  * Spotify search for "<song> riddim" finds the same song on a riddim album; then that album's tracks, most popular
- * first (Spotify popularity). Looked up once per song / riddim.
+ * first. Looked up once per song / riddim and remembered for a week.
  */
 internal object DjRiddim {
     /**
@@ -35,6 +35,19 @@ internal object DjRiddim {
     }
 
     private const val TAG = "TvDj"
+    private const val KEEP_MS = 7L * 24 * 3600 * 1000
+
+    // riddim look-ups are remembered for a week (prefs "dj_riddim_cache"), so a set doesn't search Spotify for the
+    // same riddims again at every mix: "<kind>:<key>" -> {"at": ms, "v": [...]}
+    private fun cache(ctx: Context) = ctx.getSharedPreferences("dj_riddim_cache", Context.MODE_PRIVATE)
+
+    private fun cached(ctx: Context, key: String): org.json.JSONArray? {
+        val o = cache(ctx).getString(key, null)?.let { org.json.JSONObject(it) } ?: return null
+        return if (System.currentTimeMillis() - o.optLong("at") < KEEP_MS) o.optJSONArray("v") else null
+    }
+
+    private fun keep(ctx: Context, key: String, v: org.json.JSONArray) =
+        cache(ctx).edit().putString(key, org.json.JSONObject().put("at", System.currentTimeMillis()).put("v", v).toString()).apply()
     private val nameRe = Regex("""(?i)([\p{L}\p{N}'’&.\- ]{2,40}?\s(?:riddim|rhythm))\b""")
     private val songRiddim = HashMap<String, String?>()
 
@@ -56,8 +69,10 @@ internal object DjRiddim {
      */
     fun riddimsOf(ctx: Context, t: DjSet.Track): List<String> {
         songRiddims[t.uri]?.let { return it }
+        cached(ctx, "of:${t.uri}")?.let { a -> return (0 until a.length()).map { a.getString(it) }.also { songRiddims[t.uri] = it } }
         val names = LinkedHashSet<String>()
-        SpotifyApi.track(ctx, t.uri)?.album?.let { nameFrom(it) }?.let { names.add(it) }
+        val own = SpotifyApi.track(ctx, t.uri)
+        own?.album?.let { nameFrom(it) }?.let { names.add(it) }
         val key = norm(t.title)
         val artist = norm(t.artist.split(", ").first())
         val title = t.title.substringBefore(" - ").substringBefore(" (")
@@ -72,6 +87,7 @@ internal object DjRiddim {
         // the same riddim under slightly different spellings counts once
         val list = names.distinctBy { norm(it) }
         songRiddims[t.uri] = list
+        if (own != null && SpotifyApi.lastSearchOk) keep(ctx, "of:${t.uri}", org.json.JSONArray(list))
         Log.i(TAG, "riddims of ${t.title}: $list")
         return list
     }
@@ -85,8 +101,10 @@ internal object DjRiddim {
         val doneN = done.map { norm(it) }.toSet()
         val names = LinkedHashSet<String>()
         for (a in artists.map { it.split(", ").first() }.distinct().take(4)) {
-            SpotifyApi.searchTracks(ctx, "artist:\"$a\" riddim", 10).mapNotNull { nameFrom(it.album) }
-                .filter { norm(it) !in doneN }.forEach { names.add(it) }
+            val voiced = cached(ctx, "artist:${norm(a)}")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
+                ?: SpotifyApi.searchTracks(ctx, "artist:\"$a\" riddim", 10).mapNotNull { nameFrom(it.album) }.distinct()
+                    .also { if (SpotifyApi.lastSearchOk) keep(ctx, "artist:${norm(a)}", org.json.JSONArray(it)) }
+            voiced.filter { norm(it) !in doneN }.forEach { names.add(it) }
             if (names.size >= 6) break
         }
         if (names.isEmpty()) SpotifyApi.searchAlbums(ctx, "riddim", 10).mapNotNull { nameFrom(it.name) }.filter { norm(it) !in doneN }.forEach { names.add(it) }
@@ -117,12 +135,19 @@ internal object DjRiddim {
     /** Up to `count` popular songs on the riddim, not counting `skip` (by title). Worker thread only. */
     fun mates(ctx: Context, riddim: String, skip: Set<String>, count: Int): List<DjSet.Track> {
         val want = norm(riddim)
-        val albums = SpotifyApi.searchAlbums(ctx, riddim, 10).filter { norm(it.name).contains(want) }.take(2)
+        // the riddim's songs: from its albums on Spotify (remembered for a week once found)
+        val all: List<DjSet.Track> = cached(ctx, "mates:$want")?.let { a ->
+            (0 until a.length()).map { a.getJSONObject(it) }.map { DjSet.Track(it.getString("u"), it.getString("t"), it.getString("a")) }
+        } ?: run {
+            val albums = SpotifyApi.searchAlbums(ctx, riddim, 10).filter { norm(it.name).contains(want) }.take(2)
+            val found = albums.flatMap { SpotifyApi.albumTracks(ctx, it) }.map { DjSet.Track(it.uri, it.title, it.artist) }
+            Log.i(TAG, "riddim $riddim: ${albums.map { it.name }} -> ${found.size} songs")
+            if (found.isNotEmpty()) keep(ctx, "mates:$want", org.json.JSONArray(found.map { org.json.JSONObject().put("u", it.uri).put("t", it.title).put("a", it.artist) }))
+            found
+        }
         val seen = HashSet(skip.map { norm(it) })
-        val songs = albums.flatMap { SpotifyApi.albumTracks(ctx, it) }
-            .sortedByDescending { it.popularity }
-            .filter { seen.add(norm(it.title)) }
-        Log.i(TAG, "riddim $riddim: ${albums.map { it.name }} -> ${songs.take(count).map { it.title }}")
-        return songs.take(count).map { DjSet.Track(it.uri, it.title, it.artist).also { tr -> tr.riddim = riddim } }
+        val songs = all.filter { seen.add(norm(it.title)) }.take(count)
+        songs.forEach { it.riddim = riddim }
+        return songs
     }
 }

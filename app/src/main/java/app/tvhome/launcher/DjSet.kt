@@ -451,6 +451,19 @@ internal object DjSet {
             }
         }
         if (riddimMix && riddimQueue.size <= 2) findNextRiddim()
+        // a riddim mix stays on riddim albums: while the next riddim is still being found, the song plays on; only
+        // with under 75 s of it left does a song from your playlists step in
+        if (riddimMix && riddimQueue.isEmpty()) {
+            val d = decks[live]
+            val left = if (d.durationMs > 0) d.durationMs - (d.progressMs + SystemClock.uptimeMillis() - d.progressAt) else Long.MAX_VALUE
+            if (left > 75_000) {
+                if (!waitingForRiddim) Log.i(TAG, "riddim mix: waiting for the next riddim")
+                waitingForRiddim = true
+                return
+            }
+            Log.i(TAG, "riddim mix: no riddim found in time, one song from the playlists")
+        }
+        waitingForRiddim = false
         // riddim songs too must be within 2 BPM of the tempo playing (versions on one riddim aren't always recorded
         // at the same tempo); one that isn't is skipped
         val now0 = decks[live].beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: current?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
@@ -470,9 +483,14 @@ internal object DjSet {
     }
 
     /** In the background: the next riddim for the riddim mix, at an energy and tempo close to what's playing. */
+    private var waitingForRiddim = false
+    private var riddimSearchAt = 0L
+
     private fun findNextRiddim() {
         val a = app ?: return
         if (findingRiddim || nextRiddim != null) return
+        if (SystemClock.uptimeMillis() - riddimSearchAt < 30_000) return     // a search that found nothing: try again in 30 s
+        riddimSearchAt = SystemClock.uptimeMillis()
         findingRiddim = true
         val cur = current
         val artists = (listOfNotNull(cur) + riddimQueue + pool.filter { it.riddim != null && it.riddim == cur?.riddim }).map { it.artist }.filter { it.isNotBlank() }
