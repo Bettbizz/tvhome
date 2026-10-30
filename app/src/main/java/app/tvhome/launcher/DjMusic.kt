@@ -139,10 +139,7 @@ internal object DjMusic {
         // for counts as reggae when its artist is tagged dancehall / roots); the tempo window then works within them.
         // Only if none of your genres is left at all does the set play on with what there is
         val chosen0 = chosenGenres(ctx)
-        val inChosen = if (chosen0.isEmpty()) left else left.filter { t ->
-            val g = info(ctx, t, fetch = false)?.genreId ?: 0
-            g in chosen0 || (g == 0L && REGGAE in chosen0 && DjStyle.of(ctx, t, fetch = false)?.kind != null)
-        }
+        val inChosen = if (chosen0.isEmpty()) left else left.filter { inGenres(ctx, it) }
         if (chosen0.isNotEmpty()) Log.i(TAG, "genres: ${inChosen.size} of ${left.size} songs left are in your genres")
         @Suppress("NAME_SHADOWING") val left = inChosen.ifEmpty { left }
         // tempo first, strictly, and tempo only goes up: the next song is at most 2 BPM faster than what's playing
@@ -154,7 +151,9 @@ internal object DjMusic {
             listOf(1.0, 2.0, 3.0).asSequence()
                 .map { tol -> withBpm.filter { val d = it.second - now; d <= minOf(tol, maxUp) && it.second >= now / 1.03 && Math.abs(d) <= tol }.map { it.first } }
                 .firstOrNull { it.isNotEmpty() }?.also { p -> if (p.isNotEmpty()) Log.i(TAG, "tempo ${"%.1f".format(now)}: ${p.size} songs within reach") }
-                ?: left
+                // none within reach: the closest ones, not any song (a slower one costs more: the tempo would drop)
+                ?: withBpm.sortedBy { (_, b) -> if (b >= now) b - now else (now - b) * 3 }.take(3).map { it.first }
+                    .also { p -> Log.i(TAG, "tempo ${"%.1f".format(now)}: none within reach, the ${p.size} closest") }.ifEmpty { left }
         }
         val ci = cur?.let { info(ctx, it) }
         val chosen = chosenGenres(ctx)
@@ -206,6 +205,15 @@ internal object DjMusic {
     }
 
     /** Whether a riddim run fits the genres you chose (riddims are reggae / dancehall). */
+    /** Whether a song is in the genres you chose (one Deezer has no genre for counts as reggae when its artist is
+     *  tagged dancehall / roots); with none chosen (Auto), every song is. */
+    fun inGenres(ctx: Context, t: DjSet.Track): Boolean {
+        val chosen = chosenGenres(ctx)
+        if (chosen.isEmpty()) return true
+        val g = info(ctx, t, fetch = false)?.genreId ?: 0
+        return g in chosen || (g == 0L && REGGAE in chosen && DjStyle.of(ctx, t, fetch = false)?.kind != null)
+    }
+
     fun riddimsAllowed(ctx: Context) = chosenGenres(ctx).let { it.isEmpty() || REGGAE in it }
 
     /** Whether a song fits the chosen genres (Auto: anything; not looked up yet: yes). */

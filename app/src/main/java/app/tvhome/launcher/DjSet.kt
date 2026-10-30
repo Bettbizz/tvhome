@@ -104,6 +104,13 @@ internal object DjSet {
     private var seedUri: String? = null
     // tempo is held, as DJs do: the set stays at one tempo and steps up (2-3 BPM) only after TEMPO_HOLD_MS at it
     private var tempoStepAt = 0L
+    private var heldBpm = 0.0                                   // the tempo the set holds (0: not known yet)
+    /** The tempo the next song is chosen against: the held one, else (first song) the one heard now. */
+    private fun tempoRef(): Double {
+        if (heldBpm <= 0) heldBpm = decks[live].beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) }
+            ?: current?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
+        return heldBpm
+    }
     private const val TEMPO_HOLD_MS = 10 * 60_000L
     /** How far above the tempo playing the next song may be: a step up once the tempo has been held long enough. */
     private fun maxUp() = if (SystemClock.uptimeMillis() - tempoStepAt >= TEMPO_HOLD_MS) 3.0 else 0.5
@@ -135,7 +142,7 @@ internal object DjSet {
         decks.forEach { it.track = null; it.device = null; it.playing = false; it.mixAtMs = 0 }
         decks[0].gain = 1f; decks[1].gain = 0f
         live = 0; next = null; state = State.IDLE; mixNow = false; songNo = 0
-        tempoStepAt = SystemClock.uptimeMillis()
+        tempoStepAt = SystemClock.uptimeMillis(); heldBpm = 0.0
         val t = HandlerThread("djset").apply { start() }
         thread = t
         h = Handler(t.looper)
@@ -512,7 +519,7 @@ internal object DjSet {
         // songs on the riddim that's playing share its instrumental, so its tempo: they always follow (a gap between
         // their readings is a measuring slip). Songs of the next riddim must be within 2 BPM of the tempo playing
         // (tempo only goes up); one that isn't is skipped
-        val now0 = decks[live].beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: current?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
+        val now0 = tempoRef().takeIf { it > 0 }
         val hadRiddimSongs = riddimQueue.isNotEmpty()
         while (riddimQueue.isNotEmpty()) {
             val t = riddimQueue.removeFirst()
@@ -534,9 +541,14 @@ internal object DjSet {
             played.clear(); playedNames.clear(); cur?.let { played.add(it.uri); playedNames.add(nameKey(it)) }
             left = pool.filter { !wasPlayed(it) }
         }
-        // the tempo you hear now (measured, after any speed change), else the song's own BPM
-        val tempoNow = decks[live].beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: cur?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
-        next = DjMusic.pick(a, cur, left, songNo + 1, playedKeys, tempoNow, maxUp())
+        // your reggae has all been played: the set goes on with riddims (riddim mix rules) rather than leave reggae
+        if (!riddimMix && DjMusic.REGGAE in DjMusic.chosenGenres(a) && left.none { DjMusic.inGenres(a, it) }) {
+            Log.i(TAG, "reggae: none of your songs left, topping up from riddim albums")
+            riddimMix = true
+            findNextRiddim()
+        }
+        // the tempo the set holds (not each song's own, so small differences don't add up)
+        next = DjMusic.pick(a, cur, left, songNo + 1, playedKeys, tempoRef(), maxUp())
         Log.i(TAG, "next after ${describe(cur)}: ${describe(next)} (arc ${"%.2f".format(DjMusic.energyTarget(songNo + 1))})")
     }
 
@@ -551,9 +563,11 @@ internal object DjSet {
         riddimSearchAt = SystemClock.uptimeMillis()
         findingRiddim = true
         val cur = current
-        val artists = (listOfNotNull(cur) + riddimQueue + pool.filter { it.riddim != null && it.riddim == cur?.riddim }).map { it.artist }.filter { it.isNotBlank() }
+        val reggae = pool.filter { it.riddim != null || (DjMusic.REGGAE in DjMusic.chosenGenres(a) && DjMusic.inGenres(a, it)) }.shuffled()
+        val artists = (listOfNotNull(cur?.takeIf { DjMusic.inGenres(a, it) }) + riddimQueue +
+            pool.filter { it.riddim != null && it.riddim == cur?.riddim } + reggae).map { it.artist }.filter { it.isNotBlank() }
         val energy = cur?.let { DjEnergy.of(a, it.uri) }
-        val bpm = cur?.bpm?.takeIf { it > 0 }
+        val bpm = heldBpm.takeIf { it > 0 } ?: cur?.bpm?.takeIf { it > 0 }
         Thread {
             try {
                 val found = DjRiddim.nextRiddim(a, artists, riddimsDone + listOfNotNull(cur?.riddim), energy, bpm, RIDDIM_SONGS)
@@ -656,7 +670,15 @@ internal object DjSet {
                     val n = next!!
                     lookup(n)
                     markPlayed(n)
-                    if (faster && nextBpm > heardNow + 1.0) { tempoStepAt = now; Log.i(TAG, "tempo steps up to ${"%.1f".format(nextBpm)}, held from now") }
+                    if (nextBpm > 0 && !(n.riddim != null && n.riddim == cur.track?.riddim)) {
+                        if (heldBpm > 0 && nextBpm > heldBpm + 1.0) {
+                            tempoStepAt = now; heldBpm = nextBpm
+                            Log.i(TAG, "tempo steps up to ${"%.1f".format(nextBpm)}, held from now")
+                        } else if (heldBpm <= 0 || nextBpm < heldBpm / 1.03) {
+                            heldBpm = nextBpm
+                            Log.i(TAG, "tempo now held at ${"%.1f".format(nextBpm)}")
+                        }
+                    }
                     if (startOn(other, n)) { setState(State.STARTING_NEXT); prepareDrop(cur.track, n) } else next = null
                 }
                 status = "Now: ${cur.track?.title} · ${bpmText(cur.track)}  →  Next: ${next?.title ?: "choosing…"} · ${bpmText(next)}"
