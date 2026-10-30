@@ -34,6 +34,36 @@ internal object DjRiddim {
         return name
     }
 
+    /**
+     * The next riddim for a riddim mix: other riddims the artists of this one have voiced (same scene and era), each
+     * judged by its most popular song's energy (measured, DjEnergy) and tempo against what's playing; the closest
+     * one not played yet, with its `count` most popular songs. Null when none is found. Worker thread only.
+     */
+    fun nextRiddim(ctx: Context, artists: List<String>, done: Set<String>, energy: Double?, bpm: Double?, count: Int): Pair<String, List<DjSet.Track>>? {
+        val doneN = done.map { norm(it) }.toSet()
+        val names = LinkedHashSet<String>()
+        for (a in artists.map { it.split(", ").first() }.distinct().take(4)) {
+            SpotifyApi.searchTracks(ctx, "artist:\"$a\" riddim", 10).mapNotNull { nameFrom(it.album) }
+                .filter { norm(it) !in doneN }.forEach { names.add(it) }
+            if (names.size >= 6) break
+        }
+        if (names.isEmpty()) SpotifyApi.searchAlbums(ctx, "riddim", 10).mapNotNull { nameFrom(it.name) }.filter { norm(it) !in doneN }.forEach { names.add(it) }
+        var best: Pair<String, List<DjSet.Track>>? = null; var bestScore = Double.MAX_VALUE
+        for (name in names.take(5)) {
+            val songs = mates(ctx, name, emptySet(), count)
+            if (songs.size < 3) continue
+            val top = songs.first()
+            val e = DjEnergy.measure(ctx, top)
+            val b = DjMusic.info(ctx, top)?.bpm?.takeIf { it > 0 }
+            var score = 0.0
+            score += if (energy != null && e != null) 3.0 * Math.abs(e - energy) else 0.5
+            score += if (bpm != null && b != null) 8.0 * DjMusic.tempoGap(bpm, b) else 0.4
+            Log.i(TAG, "next riddim candidate $name: energy ${e?.let { "%.2f".format(it) }}, ${b?.toInt()} BPM, score ${"%.2f".format(score)}")
+            if (score < bestScore) { bestScore = score; best = name to songs }
+        }
+        return best
+    }
+
     /** Up to `count` popular songs on the riddim, not counting `skip` (by title). Worker thread only. */
     fun mates(ctx: Context, riddim: String, skip: Set<String>, count: Int): List<DjSet.Track> {
         val want = norm(riddim)

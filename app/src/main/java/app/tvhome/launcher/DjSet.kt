@@ -81,7 +81,11 @@ internal object DjSet {
     private var stateSince = 0L
     private var mixNow = false
     private var songNo = 0
-    // riddim runs
+    // riddim runs; a riddim mix (set started from a song on a riddim) plays 5 songs per riddim, riddim after riddim
+    private const val RIDDIM_SONGS = 5
+    @Volatile private var riddimMix = false
+    @Volatile private var nextRiddim: Pair<String, List<Track>>? = null
+    @Volatile private var findingRiddim = false
     private val riddimQueue = ArrayDeque<Track>()
     private val riddimsDone = HashSet<String>()
     @Volatile private var riddimChecked: String? = null        // uri of the song whose riddim has been looked up
@@ -90,6 +94,7 @@ internal object DjSet {
     private var mixStartAt = 0L
     @Volatile private var pendingDrop: List<java.io.File>? = null   // voice pieces ready for the coming mix                                 // uptime when it starts (later than the command for a chorus)
 
+    private var seedUri: String? = null
     private var dadb: Dadb? = null
     private var stream: AdbShellStream? = null
 
@@ -110,6 +115,8 @@ internal object DjSet {
         running = true
         pool.clear(); pool.addAll(tracks)
         played.clear(); riddimQueue.clear(); riddimsDone.clear(); riddimChecked = null
+        riddimMix = false; nextRiddim = null; findingRiddim = false
+        seedUri = seed?.uri
         decks.forEach { it.track = null; it.device = null; it.playing = false; it.mixAtMs = 0 }
         decks[0].gain = 1f; decks[1].gain = 0f
         live = 0; next = null; state = State.IDLE; mixNow = false; songNo = 0
@@ -348,7 +355,10 @@ internal object DjSet {
                 if (r != null && known == null && r !in riddimsDone && DjMusic.riddimsAllowed(a)) {
                     t.riddim = r
                     riddimsDone.add(r)
-                    val mates = DjRiddim.mates(a, r, setOf(t.title), (3..5).random())
+                    // a set started from a song on a riddim becomes a riddim mix: that riddim (5 songs), then the next
+                    val mix = t.uri == seedUri
+                    if (mix) { riddimMix = true; say("Riddim mix: $r") }
+                    val mates = DjRiddim.mates(a, r, setOf(t.title), if (mix) RIDDIM_SONGS - 1 else (3..5).random())
                     h?.post {
                         riddimQueue.clear(); riddimQueue.addAll(mates.filter { it.uri !in played })
                         if (state == State.IDLE) { next = null; decks[live].mixAtMs = 0 }
@@ -363,12 +373,43 @@ internal object DjSet {
 
     private fun pickNext() {
         val a = app ?: return
+        // riddim mix: when this riddim's songs are used up, the next riddim (found in the background) takes over
+        if (riddimQueue.isEmpty() && riddimMix) {
+            nextRiddim?.let { (name, songs) ->
+                nextRiddim = null
+                riddimsDone.add(name)
+                riddimQueue.addAll(songs.filter { it.uri !in played })
+                Log.i(TAG, "riddim mix: next riddim $name")
+            }
+        }
+        if (riddimMix && riddimQueue.size <= 2) findNextRiddim()
         if (riddimQueue.isNotEmpty()) { next = riddimQueue.removeFirst(); return }
         val cur = current
         var left = pool.filter { it.uri !in played && it.uri != cur?.uri }
         if (left.isEmpty()) { played.clear(); cur?.let { played.add(it.uri) }; left = pool.filter { it.uri != cur?.uri } }
         next = DjMusic.pick(a, cur, left, songNo + 1)
         Log.i(TAG, "next after ${describe(cur)}: ${describe(next)} (arc ${"%.2f".format(DjMusic.energyTarget(songNo + 1))})")
+    }
+
+    /** In the background: the next riddim for the riddim mix, at an energy and tempo close to what's playing. */
+    private fun findNextRiddim() {
+        val a = app ?: return
+        if (findingRiddim || nextRiddim != null) return
+        findingRiddim = true
+        val cur = current
+        val artists = (listOfNotNull(cur) + riddimQueue + pool.filter { it.riddim != null && it.riddim == cur?.riddim }).map { it.artist }.filter { it.isNotBlank() }
+        val energy = cur?.let { DjEnergy.of(a, it.uri) }
+        val bpm = cur?.bpm?.takeIf { it > 0 }
+        Thread {
+            try {
+                val found = DjRiddim.nextRiddim(a, artists, riddimsDone + listOfNotNull(cur?.riddim), energy, bpm, RIDDIM_SONGS)
+                nextRiddim = found
+                Log.i(TAG, "riddim mix: found ${found?.first}")
+            } catch (e: Exception) {
+                Log.w(TAG, "next riddim: $e")
+            }
+            findingRiddim = false
+        }.start()
     }
 
     /**
