@@ -130,7 +130,9 @@ internal object DjMusic {
         if (style != null && style > DANCEHALL) return style
         val id = info(ctx, t, fetch = true)?.genreId ?: 0L
         val kind = DjStyle.of(ctx, t, fetch = true)?.kind
-        if (id == REGGAE || kind != null || style != null)
+        // the reggae styles' artist lists only count for songs Deezer files as reggae, or not at all: a hip-hop artist
+        // can be on a dancehall playlist
+        if (id == REGGAE || kind != null || (style != null && id == 0L))
             return when (kind) { "dancehall" -> DANCEHALL; "roots" -> ROOTS; else -> style ?: SOFT_RIDDIM }
         return id.takeIf { g -> g > 0 && genres.any { it.first == g } }
     }
@@ -138,6 +140,8 @@ internal object DjMusic {
     /** A song in one of the styles: dancehall and roots go by the artist's tags when known, soft riddim by being on a riddim. */
     private fun inStyle(ctx: Context, t: DjSet.Track, id: Long): Boolean {
         val kind = DjStyle.of(ctx, t, fetch = false)?.kind
+        val g = info(ctx, t, fetch = false)?.genreId ?: 0L
+        if (id in REGGAES && g != 0L && g != REGGAE && kind == null) return false
         return when (id) {
             DANCEHALL -> kind == "dancehall" || (kind == null && DjSource.inStyle(ctx, t, id))
             ROOTS -> kind == "roots" || (kind == null && DjSource.inStyle(ctx, t, id))
