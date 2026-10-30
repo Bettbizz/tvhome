@@ -141,7 +141,16 @@ internal object DjMusic {
         val chosen0 = chosenGenres(ctx)
         val inChosen = if (chosen0.isEmpty()) left else left.filter { inGenres(ctx, it) }
         if (chosen0.isNotEmpty()) Log.i(TAG, "genres: ${inChosen.size} of ${left.size} songs left are in your genres")
-        @Suppress("NAME_SHADOWING") val left = inChosen.ifEmpty { left }
+        // none of them left (or Auto): stay near, before tempo is even looked at: genres related to the ones you chose
+        // (soul -> R&B, pop), then the family of the genre playing, and only then anything
+        fun genreOf(t: DjSet.Track) = info(ctx, t, fetch = false)?.genreId ?: 0L
+        val curG = cur?.let { genreOf(it) }?.takeIf { it > 0 }
+        @Suppress("NAME_SHADOWING") val left = inChosen.takeIf { chosen0.isNotEmpty() && it.isNotEmpty() }
+            ?: left.filter { genreOf(it) in family(chosen0) }.takeIf { chosen0.isNotEmpty() && it.isNotEmpty() }
+                ?.also { Log.i(TAG, "genres: ${it.size} songs left in genres related to yours") }
+            ?: curG?.let { g -> left.filter { genreOf(it) in family(setOf(g)) || genreOf(it) == 0L } }?.takeIf { it.isNotEmpty() }
+                ?.also { if (chosen0.isNotEmpty()) Log.i(TAG, "genres: ${it.size} songs left near the genre playing") }
+            ?: left
         // tempo first, strictly, and tempo only goes up: the next song is at most 2 BPM faster than what's playing
         // (the playing song is then sped up to it) or slightly slower (it's then sped up, 3 % at most); closest first,
         // a wider window only when no song that close is left
@@ -205,6 +214,13 @@ internal object DjMusic {
     }
 
     /** Whether a riddim run fits the genres you chose (riddims are reggae / dancehall). */
+    /** Deezer genres that sit well together: a set leaving its genre moves within its family first. */
+    private val FAMILIES = listOf(setOf(169L, 165L, 132L), setOf(144L), setOf(2L), setOf(116L), setOf(113L, 106L),
+        setOf(197L, 75L), setOf(152L, 85L, 464L), setOf(129L, 153L), setOf(466L, 84L))
+
+    /** The genres given plus the rest of their families. */
+    fun family(ids: Set<Long>): Set<Long> = ids + FAMILIES.filter { f -> f.any { it in ids } }.flatten()
+
     /** Whether a song is in the genres you chose (one Deezer has no genre for counts as reggae when its artist is
      *  tagged dancehall / roots); with none chosen (Auto), every song is. */
     fun inGenres(ctx: Context, t: DjSet.Track): Boolean {
