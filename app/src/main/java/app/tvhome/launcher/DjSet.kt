@@ -119,6 +119,28 @@ internal object DjSet {
     private var dadb: Dadb? = null
     private var stream: AdbShellStream? = null
 
+    @Volatile private var genreLocked = false
+
+    /** A set in one genre (or style) without picking a song: it starts from one of the genre's top songs. */
+    fun startGenre(ctx: Context, id: Long) {
+        val a = ctx.applicationContext
+        if (running) return
+        DjMusic.setGenres(a, setOf(id))
+        say("AI DJ: finding a ${DjMusic.genresLabel(a)} song to start with…")
+        Thread {
+            val seed = try {
+                DjSource.starters(a, id).shuffled().take(6).firstNotNullOfOrNull { (title, artist) ->
+                    SpotifyApi.searchTracks(a, "track:\"$title\" artist:\"$artist\"", 1).firstOrNull()?.let { Track(it.uri, it.title, it.artist) }
+                }
+            } catch (e: Exception) { Log.w(TAG, "genre start: $e"); null }
+            Log.i(TAG, "genre set ${DjMusic.genresLabel(a)}: ${seed?.title ?: "no song found"}")
+            main.post {
+                if (seed == null) say("AI DJ: couldn't find a ${DjMusic.genresLabel(a)} song on Spotify right now")
+                else { genreLocked = true; DjRecent.add(a, seed); startFrom(a, seed) }
+            }
+        }.start()
+    }
+
     /** A set that starts with one song you chose and grows from it (its riddim, its artist, related artists). */
     fun startFrom(ctx: Context, seed: Track) {
         val a = ctx.applicationContext
@@ -358,8 +380,11 @@ internal object DjSet {
         live = 0
         status = "Now: ${first.title}"
         say("AI DJ: ${first.title}")
-        // the song that starts the set sets its genre: your genre choice (and the menu showing it) follow it
-        (DjMusic.info(a, first, fetch = true)?.genreId?.takeIf { g -> g > 0 && DjMusic.genres.any { it.first == g } }
+        // the song that starts the set sets its genre: your genre choice (and the menu showing it) follow it (a set
+        // started in a genre keeps that genre); Amapiano, Genge and Bongo before Deezer's broad genres
+        if (genreLocked) genreLocked = false
+        else (DjSource.styleOf(a, first, fetch = true)
+            ?: DjMusic.info(a, first, fetch = true)?.genreId?.takeIf { g -> g > 0 && DjMusic.genres.any { it.first == g } }
             ?: DjMusic.REGGAE.takeIf { DjStyle.of(a, first, fetch = true)?.kind != null })?.let { g ->
             if (DjMusic.chosenGenres(a) != setOf(g)) {
                 DjMusic.setGenres(a, setOf(g))
@@ -741,8 +766,13 @@ internal object DjSet {
         val sameRiddim = other.track?.riddim != null && other.track?.riddim == cur.track?.riddim
         val r = Math.random()
         val chorus = cur.chorusEndMs > 0
+        // Amapiano (chosen, or both songs): a long clean blend on the beat, no echo, reverb or effects
+        val ap = app
+        val smooth = matchedOk && ap != null && (DjSource.AMAPIANO in DjMusic.chosenGenres(ap) ||
+            (cur.track?.let { DjSource.styleOf(ap, it) } == DjSource.AMAPIANO && other.track?.let { DjSource.styleOf(ap, it) } == DjSource.AMAPIANO))
         // echo-outs one changeover in twenty (any kind, chorus ones too); no rewinds (they sounded odd in a set)
         val style = when {
+            smooth -> "blend"
             Math.random() < 0.05 -> "echo"
             chorus -> "blend"
             !matchedOk -> "cut"                       // beats can't line up: keep the overlap short (two bars)
@@ -753,13 +783,15 @@ internal object DjSet {
         val barSec = 240.0 / bpm
         var bars = listOf(8, 16, 32).minByOrNull { abs(it * barSec - 24) } ?: 16
         var inMs = 0L
-        if (chorus) {
+        // Amapiano: 30-40 s, in whole 8-bar phrases
+        if (smooth) bars = maxOf(8, (35.0 / barSec / 8).roundToInt() * 8)
+        if (chorus && !smooth) {
             // over the chorus: start at its first line, last as many bars as it does
             val progress = cur.progressMs + (SystemClock.uptimeMillis() - cur.progressAt)
             inMs = (cur.mixAtMs - progress).coerceAtLeast(0)
             bars = ((cur.chorusEndMs - cur.mixAtMs) / 1000.0 / barSec).roundToInt().coerceIn(8, 24)
         }
-        val fx = if (style == "blend" || style == "quick") listOf("none", "none", "flanger", "phaser").random() else "none"
+        val fx = if (smooth) "clean" else if (style == "blend" || style == "quick") listOf("none", "none", "flanger", "phaser").random() else "none"
         send("mix ${cur.name} ${other.name} $style $bars $fx $inMs")
         mixStartAt = SystemClock.uptimeMillis() + inMs
         playDrop(inMs + 600)

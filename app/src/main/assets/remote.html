@@ -151,7 +151,7 @@ const say={song:o=>'Starting the AI DJ from "'+o.t+'"… both decks take about a
  mixnow:()=>'Mixing into the next song at the next bar…',skipnext:()=>'Choosing a different next song…',stop:()=>'Stopping the AI DJ… Spotify carries on playing.',restart:()=>'Restarting the AI DJ… both decks take about a minute to get ready.',
  genre:()=>'Genres updated.',genreauto:()=>'Genres: Auto (stays in the genre that is playing).',
  analysis:o=>o.to=='brain'?'Analysis on Hugging Face: the TV only mixes.':'Analysis on the TV.',
- songlen:()=>'Song length changed: from the next song on.',speakers:o=>o.on==1?'TV speakers on.':'TV speakers off: the mix plays only on phones listening.',voiceover:o=>'Drop level: '+(o.db>0?'+':'')+o.db+' dB above the music (from the next drop; Test drop to hear it).',testdrop:()=>'Playing a test drop over the music…',voice:o=>o.on==1?'Voice drops on: Bizzfy Entertainment between songs, about one mix in three.':'Voice drops off.'};
+ genrestart:()=>'Starting the AI DJ in that genre: finding one of its songs, then both decks get ready (about a minute).',songlen:()=>'Song length changed: from the next song on.',speakers:o=>o.on==1?'TV speakers on.':'TV speakers off: the mix plays only on phones listening.',voiceover:o=>'Drop level: '+(o.db>0?'+':'')+o.db+' dB above the music (from the next drop; Test drop to hear it).',testdrop:()=>'Playing a test drop over the music…',voice:o=>o.on==1?'Voice drops on: Bizzfy Entertainment between songs, about one mix in three.':'Voice drops off.'};
 function banner(){const e=document.getElementById('banner');let t='';
  if(D&&D.msg)t=D.msg;if(said&&Date.now()-saidAt<20000)t=said;if(D&&D.running&&!D.now&&D.status)t=D.status;
  e.textContent=t;e.style.display=t?'block':'none'}
@@ -174,13 +174,15 @@ async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
   box.appendChild(sub('Listen on this phone'));const L=document.createElement('div');L.className='row';
   L.append(b(listening?'⏹ Stop listening':'🎧 Listen',listening,toggleListen),b(D.tvSpeakers?'🔊 TV speakers on':'🔇 TV speakers off',D.tvSpeakers,()=>dj('speakers',{on:D.tvSpeakers?0:1})));
   box.appendChild(L);
- }else{if(D.last){box.appendChild(sub('Restart'));const rr=document.createElement('div');rr.className='row';
-   rr.appendChild(b('↺ Restart from "'+D.last.t+'"',0,()=>dj('restart')));box.appendChild(rr)}
-  box.appendChild(sub('Start from a song'));
-  const i=document.createElement('input');i.id='sq';i.placeholder='Search Spotify';i.value=sq;
+ }else{box.appendChild(sub('Start from a song'));
+  const i=document.createElement('input');i.id='sq';i.placeholder='🔎 Search Spotify for a song or artist';i.value=sq;
   i.oninput=()=>{sq=i.value;R=null;renderRes();clearTimeout(st);st=setTimeout(search,600)};box.appendChild(i);
   const res=document.createElement('div');res.id='res';box.appendChild(res);
-  if(had){i.focus();i.setSelectionRange(sq.length,sq.length)}renderRes()}
+  if(had){i.focus();i.setSelectionRange(sq.length,sq.length)}renderRes();
+  box.appendChild(sub('Start in a genre'));const sg=document.createElement('div');sg.className='row';
+  D.genres.forEach(x=>sg.appendChild(b('▶ '+x.name,0,()=>{if(confirm('Start the AI DJ in '+x.name+'?'))dj('genrestart',{id:x.id})})));box.appendChild(sg);
+  if(D.last){box.appendChild(sub('Restart'));const rr=document.createElement('div');rr.className='row';
+   rr.appendChild(b('↺ Restart from "'+D.last.t+'"',0,()=>dj('restart')));box.appendChild(rr)}}
  box.appendChild(sub('Genres'));const g=document.createElement('div');g.className='row';
  g.appendChild(b('Auto',D.auto,()=>dj('genreauto')));D.genres.forEach(x=>g.appendChild(b(x.name,x.on,()=>dj('genre',{id:x.id,on:x.on?0:1}))));
  box.appendChild(g);

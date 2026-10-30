@@ -740,7 +740,7 @@ object DjEngine {
                 from.bass.ramp(at(n / 2), bar.toLong(), 1.0, 0.0)
                 // effect builds on the old song through the second half, with a gentle reverb wash at the end
                 if (from.fx != 0) from.fxWet.ramp(at(n / 2), (n / 2 * bar).toLong(), 0.0, 0.85)
-                from.reverbSend.ramp(at(n / 2), (n / 2 * bar).toLong(), 0.0, 0.45)
+                if (fx != "clean") from.reverbSend.ramp(at(n / 2), (n / 2 * bar).toLong(), 0.0, 0.45)   // clean: no reverb either
                 lockFrom = start - SR; lockUntil = at(n)
                 mixEnd = at(n) + SR * 3
             }

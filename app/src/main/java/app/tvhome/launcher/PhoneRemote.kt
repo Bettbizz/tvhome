@@ -333,6 +333,7 @@ internal object PhoneRemote {
 
     private fun djState(app: Context): JSONObject {
         val chosen = DjMusic.chosenGenres(app)
+        DjSource.warm(app)
         return JSONObject()
             .put("running", DjSet.running).put("status", DjSet.status)
             .put("msg", if (System.currentTimeMillis() - DjSet.lastMessageAt < 90_000) DjSet.lastMessage else "")
@@ -377,6 +378,7 @@ internal object PhoneRemote {
             "genreauto" -> DjMusic.setGenres(app, emptySet())
             "voice" -> DjVoice.setEnabled(app, q["on"] == "1")
             "speakers" -> DjSet.setTvSpeakers(app, q["on"] == "1")
+            "genrestart" -> if (!DjSet.running) q["id"]?.toLongOrNull()?.let { id -> onMain { DjSet.startGenre(app, id) } }
             "songlen" -> q["v"]?.takeIf { v -> DjSet.SONG_LENGTHS.any { it.first == v } }?.let { DjSet.setSongLength(app, it) }
             "voiceover" -> q["db"]?.toDoubleOrNull()?.let { DjSet.setVoiceOverDb(app, it.coerceIn(-6.0, 12.0)) }
             "testdrop" -> DjSet.testDrop()

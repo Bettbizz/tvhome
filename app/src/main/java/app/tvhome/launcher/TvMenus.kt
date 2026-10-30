@@ -244,6 +244,9 @@ internal object TvMenus {
             items.add(voiceItem(ctx, self))
             items.add(songLengthItem(ctx, panel, self))
             items.add(analysisItem(ctx, self))
+            items.add(OverlayPanel.Item("▶", "Start in a genre…", "No song to pick: it starts from one of the genre's hits") {
+                showDjStartGenre(ctx, panel, self)
+            })
             items.add(OverlayPanel.Item("🔎", "Start from a song…", "Search Spotify; the set grows from it") {
                 panel.hide()
                 ctx.startActivity(android.content.Intent(ctx, DjSearchActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -274,6 +277,18 @@ internal object TvMenus {
             OverlayPanel.Item("▶", "Test drop", if (DjSet.running) "A short drop over the music now" else "Start the AI DJ first") { DjSet.testDrop() }
         )
         panel.show("djdrop", "Drop level", items, selectedIndex = focus, back = back)
+    }
+
+    /** Start a set in a genre: OK on one starts it from one of that genre's hits. */
+    fun showDjStartGenre(ctx: Context, panel: OverlayPanel, back: () -> Unit) {
+        DjSource.warm(ctx)
+        val items = DjMusic.genres.map { (id, name) ->
+            OverlayPanel.Item("▶", name, "Start the AI DJ in $name") {
+                DjSet.startGenre(ctx, id); panel.hide()
+                Toast.makeText(ctx, "AI DJ: starting in $name…", Toast.LENGTH_SHORT).show()
+            }
+        }
+        panel.show("djstartgenre", "Start in a genre", items, back = back)
     }
 
     private fun songLengthItem(ctx: Context, panel: OverlayPanel, back: () -> Unit) = OverlayPanel.Item(

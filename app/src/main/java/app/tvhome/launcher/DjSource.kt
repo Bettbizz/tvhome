@@ -15,6 +15,75 @@ internal object DjSource {
     /** An artist's name as it leads a song's artist list ("A, B" or "A feat. B" -> "A"). */
     fun lead(artist: String) = artist.split(", ", " & ", " feat", " ft.").first().trim()
 
+    // ---------------- styles Deezer has no genre for ----------------
+
+    /** Amapiano, Genge, Bongo: ids below 0 (beside Deezer's genre ids); known by the songs on Deezer playlists of that name. */
+    val STYLES = listOf(
+        Triple(-1L, "Amapiano", listOf("amapiano")),
+        Triple(-2L, "Genge", listOf("genge", "gengetone")),
+        Triple(-3L, "Bongo", listOf("bongo flava"))
+    )
+    const val AMAPIANO = -1L
+    private val artistsMemo = HashMap<Long, Set<String>>()
+
+    /** A style's songs (title to artist), from the top Deezer playlists named after it (cached a week). */
+    fun styleSongs(ctx: Context, id: Long, fetch: Boolean): List<Pair<String, String>> {
+        val p = ctx.getSharedPreferences("dj_source", Context.MODE_PRIVATE)
+        val key = "style:$id"
+        p.getString(key, null)?.split("\n")?.let { lines ->
+            val at = lines[0].toLongOrNull()
+            if (at != null && (System.currentTimeMillis() - at < WEEK || !fetch))
+                return lines.drop(1).mapNotNull { l -> l.split("\t").takeIf { it.size == 2 }?.let { it[0] to it[1] } }
+        }
+        if (!fetch) return emptyList()
+        val words = STYLES.firstOrNull { it.first == id }?.third ?: return emptyList()
+        val songs = LinkedHashMap<String, Pair<String, String>>()
+        for (w in words) {
+            for (pl in DjRiddim.items(DjRiddim.deezer("/search/playlist?q=${DjRiddim.enc(w)}&limit=4")).take(3)) {
+                for (t in DjRiddim.items(DjRiddim.deezer("/playlist/${pl.optLong("id")}/tracks?limit=100"))) {
+                    val title = t.optString("title"); val artist = t.optJSONObject("artist")?.optString("name") ?: ""
+                    if (title.isNotBlank() && artist.isNotBlank()) songs.putIfAbsent(norm(title) + "|" + norm(artist), title to artist)
+                }
+            }
+        }
+        if (songs.isNotEmpty()) {
+            p.edit().putString(key, (listOf("${System.currentTimeMillis()}") + songs.values.map { "${it.first}\t${it.second}" }).joinToString("\n")).apply()
+            synchronized(artistsMemo) { artistsMemo.remove(id) }
+        }
+        return songs.values.toList()
+    }
+
+    /** The artists of a style (from what's cached). */
+    fun styleArtists(ctx: Context, id: Long): Set<String> = synchronized(artistsMemo) {
+        artistsMemo.getOrPut(id) { styleSongs(ctx, id, fetch = false).map { norm(lead(it.second)) }.toSet() }
+    }
+
+    /** The style a song is in (by its main artist), or null; fetch (worker thread) fills the style lists first. */
+    fun styleOf(ctx: Context, t: DjSet.Track, fetch: Boolean = false): Long? {
+        if (fetch) STYLES.forEach { styleSongs(ctx, it.first, fetch = true) }
+        val a = norm(lead(t.artist))
+        return STYLES.firstOrNull { a in styleArtists(ctx, it.first) }?.first
+    }
+
+    @Volatile private var warmedAt = 0L
+
+    /** Fill the style lists in the background (looked at every 6 hours; each refreshed once a week). */
+    fun warm(ctx: Context) {
+        val now = System.currentTimeMillis()
+        if (now - warmedAt < 6 * 3600_000L) return
+        warmedAt = now
+        val app = ctx.applicationContext
+        Thread { try { STYLES.forEach { styleSongs(app, it.first, fetch = true) } } catch (_: Exception) {} }.start()
+    }
+
+    /** Songs to start a set in a genre or style with: Deezer's chart for a genre, the style's songs for a style. */
+    fun starters(ctx: Context, id: Long): List<Pair<String, String>> =
+        if (id < 0) styleSongs(ctx, id, fetch = true)
+        else DjRiddim.items(DjRiddim.deezer("/chart/$id/tracks?limit=50")).mapNotNull { t ->
+            val title = t.optString("title"); val artist = t.optJSONObject("artist")?.optString("name") ?: ""
+            if (title.isBlank() || artist.isBlank()) null else title to artist
+        }
+
     /** Artists Deezer relates to this one, most related first (cached a week). Worker thread only. */
     fun related(ctx: Context, artist: String): List<String> {
         val p = ctx.getSharedPreferences("dj_source", Context.MODE_PRIVATE)

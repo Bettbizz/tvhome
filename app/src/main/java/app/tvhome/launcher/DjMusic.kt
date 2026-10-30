@@ -111,7 +111,7 @@ internal object DjMusic {
         169L to "Soul & funk", 113L to "Dance", 106L to "Electro", 197L to "Latin", 75L to "Brazilian", 152L to "Rock",
         85L to "Alternative", 466L to "Folk", 84L to "Country", 153L to "Blues", 129L to "Jazz", 98L to "Classical",
         464L to "Metal"
-    )
+    ) + DjSource.STYLES.map { it.first to it.second }      // Amapiano, Genge, Bongo (no Deezer genre: see DjSource)
     const val REGGAE = 144L
 
     /** The genres you chose for DJ sets; empty means Auto (stay in the genre that's playing). */
@@ -216,7 +216,8 @@ internal object DjMusic {
     /** Whether a riddim run fits the genres you chose (riddims are reggae / dancehall). */
     /** Deezer genres that sit well together: a set leaving its genre moves within its family first. */
     private val FAMILIES = listOf(setOf(169L, 165L, 132L), setOf(144L), setOf(2L), setOf(116L), setOf(113L, 106L),
-        setOf(197L, 75L), setOf(152L, 85L, 464L), setOf(129L, 153L), setOf(466L, 84L))
+        setOf(197L, 75L), setOf(152L, 85L, 464L), setOf(129L, 153L), setOf(466L, 84L),
+        setOf(DjSource.AMAPIANO, 113L, 2L), setOf(-2L, -3L, 2L))
 
     /** The genres given plus the rest of their families. */
     fun family(ids: Set<Long>): Set<Long> = ids + FAMILIES.filter { f -> f.any { it in ids } }.flatten()
@@ -227,7 +228,8 @@ internal object DjMusic {
         val chosen = chosenGenres(ctx)
         if (chosen.isEmpty()) return true
         val g = info(ctx, t, fetch = false)?.genreId ?: 0
-        return g in chosen || (g == 0L && REGGAE in chosen && DjStyle.of(ctx, t, fetch = false)?.kind != null)
+        return g in chosen || (g == 0L && REGGAE in chosen && DjStyle.of(ctx, t, fetch = false)?.kind != null) ||
+            (chosen.any { it < 0 } && DjSource.styleOf(ctx, t)?.let { it in chosen } == true)
     }
 
     fun riddimsAllowed(ctx: Context) = chosenGenres(ctx).let { it.isEmpty() || REGGAE in it }
