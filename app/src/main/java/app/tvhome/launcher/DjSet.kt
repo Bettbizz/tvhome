@@ -31,7 +31,7 @@ internal object DjSet {
     private const val TAG = "TvDj"
     private const val SPOTIFY = "com.spotify.tv.android"
     private const val PREROLL_MS = 8_000L
-    private const val SPEED_UP_MS = 12_000L                  // how gradually the playing song speeds up to a faster next one                    // the next song plays silently this long so its beat can be found
+    private const val SPEED_UP_BPM_PER_S = 0.05             // how gently the playing song speeds up to a faster next one                    // the next song plays silently this long so its beat can be found
 
     class Track(val uri: String, val title: String, val artist: String) {
         var bpm: Double? = null      // null: not looked up yet; 0: unknown
@@ -43,7 +43,8 @@ internal object DjSet {
     class DeckView(
         val title: String?, val artist: String?, val bpm: Double?, val progressMs: Long, val durationMs: Long,
         val playing: Boolean, val gain: Float, val level: Float,
-        val beatBpm: Double = 0.0, val downbeatAt: Long = 0L      // the real beat as the engine hears it (uptime ms)
+        val beatBpm: Double = 0.0, val downbeatAt: Long = 0L,     // the real beat as the engine hears it (uptime ms)
+        val riddim: String? = null                                 // the riddim the song is on, when known
     )
 
     private class Deck(val name: String, val api: String) {
@@ -207,7 +208,8 @@ internal object DjSet {
             d.track?.title, d.track?.artist,
             d.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: d.track?.measured?.let { DjMusic.fold(it) },
             if (d.playing) d.progressMs + (now - d.progressAt) else d.progressMs, d.durationMs, d.playing, d.gain, d.level,
-            d.beatBpm, d.downbeatAt
+            d.beatBpm, d.downbeatAt,
+            d.track?.let { it.riddim ?: DjRiddim.known(it.uri) }
         )
         val a = decks[0].gain; val b = decks[1].gain
         return Triple(view(decks[0]), view(decks[1]), if (a + b > 0) b / (a + b) else 0f)
@@ -412,11 +414,9 @@ internal object DjSet {
                 var r: String? = known
                 var mates: List<Track> = emptyList()
                 if (known == null && DjMusic.riddimsAllowed(a)) {
-                    for (name in DjRiddim.riddimsOf(a, t).filter { it !in riddimsDone }.take(3)) {
-                        val m = DjRiddim.mates(a, name, setOf(t.title), 12)     // counted up to 12 to compare
-                        if (r == null || m.size > mates.size) { r = name; mates = m }
-                    }
-                    mates = mates.take(want)
+                    // the riddim name with the most songs (counted on Deezer), then its songs on Spotify
+                    r = DjRiddim.riddimsOf(a, t).filter { it !in riddimsDone }.take(3).maxByOrNull { DjRiddim.songCount(a, it) }
+                    mates = r?.let { DjRiddim.mates(a, it, setOf(t.title), want) } ?: emptyList()
                     Log.i(TAG, "riddim run for ${t.title}: $r (${mates.size} songs)")
                 }
                 if (r != null && known == null && r !in riddimsDone && DjMusic.riddimsAllowed(a)) {
@@ -583,11 +583,11 @@ internal object DjSet {
                 val progress = cur.progressMs + (now - cur.progressAt)
                 if (cur.mixAtMs == 0L && next != null && (cur.choruses != null || progress > 15_000)) chooseMixPoint(cur)
                 // a chorus handover needs the next song ready (found its beat) before the chorus starts
-                // ...and when the next song is faster, the playing song first speeds up to it (SPEED_UP_MS) too
+                // ...and when the next song is faster, the playing song first speeds up to it (speedUpMs) too
                 val heardNow = cur.beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: cur.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
                 val nextBpm = next?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
                 val faster = heardNow > 0 && nextBpm > heardNow + 0.3
-                val lead = PREROLL_MS + (if (cur.chorusEndMs > 0) 5_000 else 0) + (if (faster) SPEED_UP_MS else 0)
+                val lead = PREROLL_MS + (if (cur.chorusEndMs > 0) 5_000 else 0) + (if (faster) speedUpMs(heardNow, nextBpm) else 0)
                 val due = cur.mixAtMs > 0 && progress >= cur.mixAtMs - lead
                 val late = cur.durationMs > 0 && cur.durationMs - progress < 30_000
                 if (next != null && cur.playing && (mixNow || due || late) && progress > 15_000) {
@@ -613,7 +613,7 @@ internal object DjSet {
             }
             State.MATCHING -> if (now - stateSince > 6000) startMix(null)
             // the playing song is being sped up to the next one's tempo; then match again (they're equal now)
-            State.SPEEDING_UP -> if (now - stateSince > SPEED_UP_MS + 800) {
+            State.SPEEDING_UP -> if (now - stateSince > speedingUpMs + 800) {
                 send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0}")
                 setState(State.MATCHING)
             }
@@ -726,6 +726,27 @@ internal object DjSet {
         }, delayMs)
     }
 
+    private var speedingUpMs = 20_000L
+
+    /**
+     * How long the playing song takes to speed up from one tempo to the other: 0.05 BPM a second, too slow for the
+     * ear to notice (2 BPM over 40 s); at least 20 s, at most 60 s.
+     */
+    private fun speedUpMs(fromBpm: Double, toBpm: Double) =
+        ((toBpm - fromBpm).coerceAtLeast(0.0) / SPEED_UP_BPM_PER_S * 1000).toLong().coerceIn(20_000, 60_000)
+
+    /** A short voice drop now, over the music, to try the drop level (Menu > AI DJ > Drop level, or the phone). */
+    fun testDrop() {
+        val a = app ?: return
+        if (!running || !DjVoice.hasKey(a)) return
+        DjVoice.init(a)
+        Thread {
+            val (voice, parts) = DjVoice.script(null, current ?: return@Thread, null, false)
+            val files = DjVoice.prepare(a, voice, parts.take(2))
+            main.post { send("duck 0.9 300"); playVoice(files, gapMs = { 180 }) { main.postDelayed({ send("duck 1 900") }, 300) } }
+        }.start()
+    }
+
     @Volatile private var voiceDone: (() -> Unit)? = null
 
     /**
@@ -783,7 +804,8 @@ internal object DjSet {
             line.startsWith("needup") -> if (state == State.MATCHING) {
                 // the next song is faster: speed the playing song up to it gradually (never slow the new one down)
                 val w = line.split(" ")
-                send("speed ${decks[live].name} ${w.getOrNull(1)} $SPEED_UP_MS")
+                speedingUpMs = speedUpMs(w.getOrNull(2)?.toDoubleOrNull() ?: 0.0, w.getOrNull(3)?.toDoubleOrNull() ?: 0.0)
+                send("speed ${decks[live].name} ${w.getOrNull(1)} $speedingUpMs")
                 Log.i(TAG, "speeding up ${current?.title} from ${w.getOrNull(2)} to ${w.getOrNull(3)} BPM")
                 setState(State.SPEEDING_UP)
             }

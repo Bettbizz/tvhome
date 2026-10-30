@@ -153,7 +153,7 @@ const say={song:o=>'Starting the AI DJ from "'+o.t+'"… both decks take about a
  mixnow:()=>'Mixing into the next song at the next bar…',skipnext:()=>'Choosing a different next song…',stop:()=>'Stopping the AI DJ… Spotify carries on playing.',restart:()=>'Restarting the AI DJ… both decks take about a minute to get ready.',
  genre:()=>'Genres updated.',genreauto:()=>'Genres: Auto (stays in the genre that is playing).',
  analysis:o=>o.to=='brain'?'Analysis on Hugging Face: the TV only mixes.':'Analysis on the TV.',
- voice:o=>o.on==1?'Voice drops on: Bizzfy Entertainment between songs, about one mix in three.':'Voice drops off.'};
+ voiceover:o=>'Drop level: '+(o.db>0?'+':'')+o.db+' dB above the music (from the next drop; Test drop to hear it).',testdrop:()=>'Playing a test drop over the music…',voice:o=>o.on==1?'Voice drops on: Bizzfy Entertainment between songs, about one mix in three.':'Voice drops off.'};
 function banner(){const e=document.getElementById('banner');let t='';
  if(D&&D.msg)t=D.msg;if(said&&Date.now()-saidAt<20000)t=said;if(D&&D.running&&!D.now&&D.status)t=D.status;
  e.textContent=t;e.style.display=t?'block':'none'}
@@ -189,7 +189,9 @@ async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
  box.appendChild(sub('Voice drops'));const v=document.createElement('div');v.className='row';
  if(!D.voiceKey){const n=document.createElement('div');n.style.color='var(--dim)';n.textContent='Needs the ElevenLabs key on the TV.';v.appendChild(n)}
  else{v.append(b('🎙 On',D.voice,()=>dj('voice',{on:1})),b('Off',!D.voice,()=>dj('voice',{on:0})));
-  const u=document.createElement('div');u.style.cssText='width:100%;color:var(--dim);font-size:13px';u.textContent=D.voiceChars+' of ~9,000 free characters used this month';v.appendChild(u)}
+  const u=document.createElement('div');u.style.cssText='width:100%;color:var(--dim);font-size:13px';u.textContent=D.voiceChars+' of ~9,000 free characters used this month';v.appendChild(u);
+  const lv=document.createElement('div');lv.style.cssText='width:100%;margin-top:6px';lv.textContent='Drop level: '+(D.voiceOver>0?'+':'')+D.voiceOver.toFixed(0)+' dB above the music';v.appendChild(lv);
+  v.append(b('− 1 dB',0,()=>dj('voiceover',{db:D.voiceOver-1})),b('+ 1 dB',0,()=>dj('voiceover',{db:D.voiceOver+1})),b('▶ Test drop',0,()=>dj('testdrop')))}
  box.appendChild(v);
  box.appendChild(sub('Analysis'));const an=document.createElement('div');an.className='row';
  if(!D.brainSet){const n=document.createElement('div');n.style.color='var(--dim)';n.textContent='On the TV (no service set up).';an.appendChild(n)}
@@ -233,6 +235,7 @@ function drawDecks(){requestAnimationFrame(drawDecks);if(!showDecks||!K)return;
   const tw=W*0.46;let y=cy+r+22;c.fillStyle='#8B95A5';c.font='bold 14px system-ui';
   c.fillText(ell(c,d.t||(d.playing||d.dur>0?'Unknown song':(i?'—':'Nothing playing')),tw),cx,y);
   y+=18;c.fillStyle='#6B7280';c.font='12px system-ui';c.fillText(ell(c,d.a||'',tw),cx,y);
+  if(d.rd){y+=17;c.fillStyle=acc[i];c.font='bold 11px system-ui';c.fillText(ell(c,d.rd.toUpperCase(),tw),cx,y);c.font='12px system-ui'}
   if(d.dur>0){y+=17;const left=Math.max(0,Math.round((d.dur-pos)/1000));c.fillStyle='#5B6472';c.fillText('-'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'),cx,y)}});
  c.globalAlpha=1;const x0=W*0.46,x1=W*0.54;c.strokeStyle='#262B33';c.lineWidth=2;c.beginPath();c.moveTo(x0,cy);c.lineTo(x1,cy);c.stroke();
  c.fillStyle='#6B7280';c.beginPath();c.arc(x0+(x1-x0)*K.xf,cy,3.5,0,7);c.fill();

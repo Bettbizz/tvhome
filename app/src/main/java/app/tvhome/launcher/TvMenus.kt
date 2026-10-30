@@ -240,6 +240,7 @@ internal object TvMenus {
             items.add(OverlayPanel.Item("↺", "Restart AI DJ", "Both decks and the engine start afresh from this song") { DjSet.restart(ctx); panel.hide() })
             items.add(OverlayPanel.Item("♫", "Genres", DjMusic.genresLabel(ctx)) { showDjGenres(ctx, panel, ui, self) })
             items.add(voiceItem(ctx, self))
+            items.add(dropLevelItem(ctx, panel, ui, self))
             items.add(analysisItem(ctx, self))
         } else {
             DjSet.lastSong(ctx)?.let { last ->
@@ -284,6 +285,23 @@ internal object TvMenus {
     }
 
     /** Voice drops on / off (Bizzfy Entertainment between songs, about one mix in three). */
+    /** How loud the voice drops sit above the music: − / + in 1 dB steps (Back keeps it), with a test drop. */
+    private fun dropLevelItem(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, back: () -> Unit) = OverlayPanel.Item(
+        "🔉", "Drop level", "%+.0f dB above the music".format(DjSet.voiceOverDb(ctx))
+    ) { showDropLevel(ctx, panel, ui, back) }
+
+    fun showDropLevel(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, back: () -> Unit, focus: Int = 0) {
+        val now = DjSet.voiceOverDb(ctx)
+        val again = { f: Int -> showDropLevel(ctx, panel, ui, back, f) }
+        val items = listOf(
+            OverlayPanel.Item("🔉", "%+.0f dB above the music".format(now), "Louder or quieter from the next drop"),
+            OverlayPanel.Item("−", "Quieter (−1 dB)", "") { DjSet.setVoiceOverDb(ctx, (now - 1).coerceAtLeast(-6.0)); again(1) },
+            OverlayPanel.Item("+", "Louder (+1 dB)", "") { DjSet.setVoiceOverDb(ctx, (now + 1).coerceAtMost(12.0)); again(2) },
+            OverlayPanel.Item("▶", "Test drop", if (DjSet.running) "A short drop over the music now" else "Start the AI DJ first") { DjSet.testDrop() }
+        )
+        panel.show("djdrop", "Drop level", items, selectedIndex = focus, back = back)
+    }
+
     private fun voiceItem(ctx: Context, self: () -> Unit) = OverlayPanel.Item(
         "🎙", "Voice drops",
         when { !DjVoice.hasKey(ctx) -> "Needs the ElevenLabs key"; DjVoice.enabled(ctx) -> "On · Bizzfy Entertainment between songs"; else -> "Off" }

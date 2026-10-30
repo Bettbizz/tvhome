@@ -43,6 +43,7 @@ class DjScreenView(ctx: Context) : View(ctx) {
     private val titleP = text("#8B95A5", 24f, bold = true)
     private val artistP = text("#6B7280", 19f)
     private val infoP = text("#5B6472", 16f, track = 0.12f)
+    private val riddimP = text("#3E8E7E", 17f, bold = true, track = 0.14f)
     private val nextP = text("#4B5563", 16f, track = 0.15f)
     // the digital clock face's time: bold, dim grey
     private val timeP = text("#4B5563", 64f, bold = true)
@@ -59,7 +60,8 @@ class DjScreenView(ctx: Context) : View(ctx) {
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(frame) }
 
     private class Show(val title: String?, val artist: String?, val bpm: Double?, val pos: Long, val dur: Long,
-                       val playing: Boolean, val gain: Float, val beatBpm: Double = 0.0, val downbeatAt: Long = 0L)
+                       val playing: Boolean, val gain: Float, val beatBpm: Double = 0.0, val downbeatAt: Long = 0L,
+                       val riddim: String? = null)
 
     override fun onDraw(cv: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
@@ -68,7 +70,7 @@ class DjScreenView(ctx: Context) : View(ctx) {
         val xf: Float
         if (dj) {
             val (da, db, x) = DjSet.decksForScreen()
-            shows = listOf(da, db).map { Show(it.title, it.artist, it.bpm, it.progressMs, it.durationMs, it.playing, it.gain, it.beatBpm, it.downbeatAt) }
+            shows = listOf(da, db).map { Show(it.title, it.artist, it.bpm, it.progressMs, it.durationMs, it.playing, it.gain, it.beatBpm, it.downbeatAt, it.riddim) }
             xf = x
         } else {
             val np = MusicWatcher.latest
@@ -146,6 +148,12 @@ class DjScreenView(ctx: Context) : View(ctx) {
         y += dp(30f)
         s.artist?.let { cv.drawText(TextUtils.ellipsize(it, artistP, textW, TextUtils.TruncateAt.END).toString(), cx, y, artistP) }
         y += dp(28f)
+        // the riddim (when the song is on one), in the deck's colour, then the time left
+        s.riddim?.let {
+            riddimP.color = Color.parseColor(accent[i]); riddimP.alpha = a
+            cv.drawText(TextUtils.ellipsize(it.uppercase(), riddimP, textW, TextUtils.TruncateAt.END).toString(), cx, y, riddimP)
+            y += dp(26f)
+        }
         val info = if (s.dur > 0) ((s.dur - s.pos) / 1000).coerceAtLeast(0).let { "-${it / 60}:${"%02d".format(it % 60)}" } else ""
         if (info.isNotEmpty()) cv.drawText(info, cx, y, infoP)
     }

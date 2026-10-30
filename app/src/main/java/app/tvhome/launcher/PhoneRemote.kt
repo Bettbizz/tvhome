@@ -216,14 +216,14 @@ internal object PhoneRemote {
     /** The two decks as the DJ screensaver draws them (DjScreenView), for the phone's Decks panel. */
     private fun decks(): JSONObject {
         val now = android.os.SystemClock.uptimeMillis()
-        fun deck(t: String?, a: String?, bpm: Double?, pos: Long, dur: Long, playing: Boolean, gain: Float, beatBpm: Double = 0.0, downbeatAt: Long = 0L) = JSONObject()
-            .put("t", t ?: "").put("a", a ?: "").put("bpm", bpm ?: 0.0).put("pos", pos).put("dur", dur)
+        fun deck(t: String?, a: String?, bpm: Double?, pos: Long, dur: Long, playing: Boolean, gain: Float, beatBpm: Double = 0.0, downbeatAt: Long = 0L, riddim: String? = null) = JSONObject()
+            .put("t", t ?: "").put("a", a ?: "").put("rd", riddim ?: "").put("bpm", bpm ?: 0.0).put("pos", pos).put("dur", dur)
             .put("playing", playing).put("gain", gain.toDouble())
             .put("beatBpm", beatBpm).put("downIn", if (downbeatAt > 0) downbeatAt - now else 0)
         val o = JSONObject().put("dj", DjSet.running).put("next", DjSet.next?.title ?: "")
         if (DjSet.running) {
             val (a, b, xf) = DjSet.decksForScreen()
-            o.put("decks", JSONArray(listOf(a, b).map { deck(it.title, it.artist, it.bpm, it.progressMs, it.durationMs, it.playing, it.gain, it.beatBpm, it.downbeatAt) }))
+            o.put("decks", JSONArray(listOf(a, b).map { deck(it.title, it.artist, it.bpm, it.progressMs, it.durationMs, it.playing, it.gain, it.beatBpm, it.downbeatAt, it.riddim) }))
             o.put("xf", xf.toDouble())
         } else {
             val np = MusicWatcher.latest
@@ -255,6 +255,7 @@ internal object PhoneRemote {
             .put("auto", chosen.isEmpty())
             .put("recent", JSONArray(DjRecent.load(app).map { track(it) }))
             .put("voice", DjVoice.enabled(app)).put("voiceKey", DjVoice.hasKey(app)).put("voiceChars", DjVoice.charsThisMonth(app))
+            .put("voiceOver", DjSet.voiceOverDb(app))
             .put("brainSet", DjBrain.configured(app)).put("brain", DjBrain.useBrain(app))
             .put("brainDown", DjBrain.unreachableAt > 0 && System.currentTimeMillis() - DjBrain.unreachableAt < 600_000)
     }
@@ -307,6 +308,8 @@ internal object PhoneRemote {
             }
             "genreauto" -> DjMusic.setGenres(app, emptySet())
             "voice" -> DjVoice.setEnabled(app, q["on"] == "1")
+            "voiceover" -> q["db"]?.toDoubleOrNull()?.let { DjSet.setVoiceOverDb(app, it.coerceIn(-6.0, 12.0)) }
+            "testdrop" -> DjSet.testDrop()
             "analysis" -> if (DjBrain.configured(app)) DjBrain.setMode(app, q["to"] == "brain")
         }
     }

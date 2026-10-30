@@ -23,7 +23,7 @@ internal object SpotifyApi {
 
     fun save(ctx: Context, packed: String) {
         val parts = packed.split(":")
-        if (parts.size != 3 || parts[0] !in listOf("main", "hidden")) { Log.w(TAG, "djAuth: expected deck:clientId:token"); return }
+        if (parts.size != 3 || parts[0] !in listOf("main", "hidden", "lookup")) { Log.w(TAG, "djAuth: expected deck:clientId:token"); return }
         prefs(ctx).edit().putString("${parts[0]}_client", parts[1]).putString("${parts[0]}_refresh", parts[2]).apply()
         tokens.remove(parts[0])
         Log.i(TAG, "djAuth saved for ${parts[0]}")
@@ -61,16 +61,31 @@ internal object SpotifyApi {
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    /** Until when look-ups (search, albums, tracks) wait because Spotify said "too many requests" (uptime ms). */
-    @Volatile private var lookupsBlockedUntil = 0L
+    /** Per account: until when its look-ups wait because Spotify said "too many requests" (uptime ms). */
+    private val blockedUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     private fun isLookup(method: String, path: String) =
         method == "GET" && (path.startsWith("/search") || path.startsWith("/albums") || path.startsWith("/tracks") || path.startsWith("/artists"))
 
-    /** One Web API call; returns (HTTP code, body). */
+    /**
+     * One Web API call; returns (HTTP code, body). Look-ups (search, albums, tracks) go through the second app
+     * ("lookup", MusicCmdReceiver --es djAuth lookup:<its Client ID>:<token>) when it's set up: Spotify's request
+     * allowance is per app, so playing the decks keeps the main app's to itself. An app Spotify has told to wait is
+     * skipped and the other one used; playing the decks is never held back.
+     */
     private fun call(ctx: Context, deck: String, method: String, path: String, body: JSONObject? = null): Pair<Int, String> {
-        // while Spotify is refusing, look-ups aren't sent (playing the decks always is)
-        if (isLookup(method, path) && android.os.SystemClock.uptimeMillis() < lookupsBlockedUntil) return 429 to "waiting (too many requests)"
+        if (!isLookup(method, path)) return send(ctx, deck, method, path, body)
+        val now = android.os.SystemClock.uptimeMillis()
+        var last: Pair<Int, String> = 429 to "waiting (too many requests)"
+        for (acct in (if (approved(ctx, "lookup")) listOf("lookup", deck) else listOf(deck)).distinct()) {
+            if (now < (blockedUntil[acct] ?: 0L)) continue
+            last = send(ctx, acct, method, path, body)
+            if (last.first != 429) return last
+        }
+        return last
+    }
+
+    private fun send(ctx: Context, deck: String, method: String, path: String, body: JSONObject?): Pair<Int, String> {
         val t = token(ctx, deck) ?: return -1 to "not approved"
         return try {
             val c = URL("https://api.spotify.com/v1$path").openConnection() as HttpURLConnection
@@ -87,8 +102,8 @@ internal object SpotifyApi {
             val text = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.readText() ?: ""
             if (code == 429) {
                 val wait = (c.getHeaderField("Retry-After")?.toLongOrNull() ?: 60L).coerceIn(10, 3600)
-                lookupsBlockedUntil = android.os.SystemClock.uptimeMillis() + wait * 1000
-                Log.w(TAG, "Spotify: too many requests, look-ups wait $wait s")
+                blockedUntil[deck] = android.os.SystemClock.uptimeMillis() + wait * 1000
+                Log.w(TAG, "Spotify ($deck): too many requests, its look-ups wait $wait s")
             }
             code to text
         } catch (e: Exception) {
