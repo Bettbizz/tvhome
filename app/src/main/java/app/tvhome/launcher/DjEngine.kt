@@ -183,7 +183,7 @@ object DjEngine {
         recs.forEach { it.startRecording() }
         track.play()
         outTrack = track
-        Thread { tapServer() }.start()
+        Thread { tapServer() }.apply { isDaemon = true }.start()     // never keeps the engine alive after "stop"
         val threads = listOf(
             Thread { capture(recs[0], decks[0]) }, Thread { capture(recs[1], decks[1]) }, Thread { play(track) },
             Thread { phaseLock() }, Thread { beatReport() }
@@ -840,7 +840,11 @@ object DjEngine {
      * time: the launcher encodes it for the phone. Local only, so nothing outside the TV can connect.
      */
     private fun tapServer() {
-        val ss = try { java.net.ServerSocket(8766, 1, java.net.InetAddress.getByName("127.0.0.1")) } catch (e: Throwable) { out("error tap: $e"); return }
+        // the phone stream is extra: if its port can't be had, the set plays on without it (no "error" line, which
+        // would stop the engine starting)
+        val ss = try {
+            java.net.ServerSocket().apply { reuseAddress = true; bind(java.net.InetSocketAddress("127.0.0.1", 8766), 1) }
+        } catch (e: Throwable) { out("note: no phone stream ($e)"); return }
         val bytes = ByteArray(BLOCK * 4)
         while (running) try {
             ss.accept().use { s ->
