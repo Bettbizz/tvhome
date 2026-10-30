@@ -158,6 +158,24 @@ internal object PhoneRemote {
         val target = first.split(" ").getOrNull(1) ?: "/"
         val path = target.substringBefore("?")
         if (path == "/live.aac") return streamLive(c)
+        // the same mix as HLS, for iPhones (LiveHls): the playlist and its ~2 s pieces
+        if (path == "/live.m3u8" || (path.startsWith("/seg") && path.endsWith(".aac"))) {
+            val data = if (path == "/live.m3u8") LiveHls.playlist()?.toByteArray()
+                else path.removePrefix("/seg").removeSuffix(".aac").toLongOrNull()?.let { LiveHls.segment(it) }
+            val type = if (path == "/live.m3u8") "application/vnd.apple.mpegurl" else "audio/aac"
+            val head = if (data != null) "200 OK" else "404 Not Found"
+            val body = data ?: ByteArray(0)
+            val out = c.getOutputStream()
+            out.write("HTTP/1.1 $head
+Content-Type: $type
+Content-Length: ${body.size}
+Cache-Control: no-store
+Connection: close
+
+".toByteArray())
+            out.write(body); out.flush()
+            return
+        }
         val q = target.substringAfter("?", "").split("&").filter { it.contains("=") }
             .associate { it.substringBefore("=") to java.net.URLDecoder.decode(it.substringAfter("="), "UTF-8") }
         val ok = JSONObject().put("ok", true)
