@@ -49,6 +49,19 @@ internal object DjBrain {
         }.start()
     }
 
+    /** One spoken line (MP3) from the service's free voice (Kokoro: e.g. "am_michael", "bm_george"); null if it can't. Worker thread. */
+    fun speak(ctx: Context, text: String, voice: String): ByteArray? {
+        val url = prefs(ctx).getString("url", null) ?: return null
+        val key = prefs(ctx).getString("key", null) ?: return null
+        return try {
+            val o = JSONObject(call(url, "speak", JSONArray().put(key).put(text).put(voice)) ?: return null)
+            o.optString("mp3").takeIf { it.isNotEmpty() }?.let { android.util.Base64.decode(it, android.util.Base64.DEFAULT) }
+                ?: run { Log.w(TAG, "brain speak: ${o.optString("error")}"); null }
+        } catch (e: Exception) {
+            Log.w(TAG, "brain speak: $e"); null
+        }
+    }
+
     /** One Gradio API call: the function's (single, text) result, or null. Worker thread. */
     private fun call(url: String, fn: String, data: JSONArray): String? {
         val c = URL("$url/gradio_api/call/$fn").openConnection() as HttpURLConnection

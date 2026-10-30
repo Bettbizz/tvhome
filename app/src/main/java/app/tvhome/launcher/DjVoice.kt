@@ -142,8 +142,33 @@ internal object DjVoice {
         }
     }
 
-    /** Record (or find) every piece of a drop; pieces that can't be had are left out. Worker thread. */
-    fun prepare(ctx: Context, voice: String, parts: List<String>): List<File> = parts.mapNotNull { clip(ctx, voice, it) }
+    /**
+     * The same line from the free voice on the brain service (Kokoro, no monthly limit), for when ElevenLabs can't:
+     * Daniel's lines in a British voice, the others in a deep American one. Kept like the rest.
+     */
+    private fun free(ctx: Context, voice: String, text: String): File? {
+        val kv = if (voice == "onwK4e9ZLuTAKqWW03F9") "bm_george" else "am_michael"
+        val f = fileFor(ctx, "kokoro:$kv", text)
+        if (f.exists() && f.length() > 0) { f.setLastModified(System.currentTimeMillis()); return f }
+        if (!DjBrain.configured(ctx)) return null
+        val mp3 = DjBrain.speak(ctx, text.replace("Bizzfy", "Biz-fye"), kv) ?: return null
+        val tmp = File(f.path + ".part")
+        tmp.writeBytes(mp3)
+        tmp.renameTo(f)
+        Log.i(TAG, "voice: free voice ($kv) for \"$text\"")
+        return f
+    }
+
+    /**
+     * Record (or find) every piece of a drop. All from ElevenLabs if it can give them all; otherwise all from the free
+     * voice (one voice per drop, never mixed); failing that, whatever pieces there are. Worker thread.
+     */
+    fun prepare(ctx: Context, voice: String, parts: List<String>): List<File> {
+        val el = parts.map { clip(ctx, voice, it) }
+        if (el.all { it != null }) return el.filterNotNull()
+        val fr = parts.map { free(ctx, voice, it) }
+        return if (fr.all { it != null }) fr.filterNotNull() else el.filterNotNull()
+    }
 
     fun charsThisMonth(ctx: Context) = prefs(ctx).getInt(monthKey(), 0)
 

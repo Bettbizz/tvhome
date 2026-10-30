@@ -14,6 +14,9 @@ is used). The TV calls its API function "analyze" through Gradio's HTTP API:
   GET  /gradio_api/call/analyze/<event_id>   -> "event: complete" / data: ["<JSON {uri: {bpm,key,energy,genre,
        artist,rank,choruses:[[start_ms,end_ms]...]}}>"]
 Results are cached in memory for the life of the Space; the TV keeps its own copy of everything it receives.
+
+It also speaks the DJ's drops when the TV's ElevenLabs allowance is used up ("speak": key, text, Kokoro voice ->
+{"mp3": base64}), with Kokoro, a free open voice model that runs on the Space's CPU.
 """
 import os
 import re
@@ -211,8 +214,56 @@ def analyze(key, tracks_json):
     return json.dumps({t.get("uri", ""): r for t, r in zip(tracks, results)})
 
 
+# ---------------- the DJ's voice (when ElevenLabs' free allowance is used up) ----------------
+
+# Kokoro (82M parameters, Apache licence) runs on the Space's CPU. American voices start "a", British ones "b".
+VOICES = {"am_michael", "am_adam", "am_fenrir", "af_heart", "bm_george", "bm_daniel", "bm_lewis", "bf_emma"}
+tts_lock = threading.Lock()
+pipelines = {}
+
+
+def pipeline(lang):
+    from kokoro import KPipeline
+    if lang not in pipelines:
+        pipelines[lang] = KPipeline(lang_code=lang, repo_id="hexgrad/Kokoro-82M")
+    return pipelines[lang]
+
+
+def to_mp3(audio, sr):
+    import io
+    import subprocess
+    import soundfile as sf
+    buf = io.BytesIO()
+    try:
+        sf.write(buf, audio, sr, format="MP3")
+        return buf.getvalue()
+    except Exception:
+        wav = io.BytesIO()
+        sf.write(wav, audio, sr, format="WAV")
+        return subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "wav", "-i", "pipe:0", "-b:a", "128k", "-f", "mp3", "pipe:1"],
+                              input=wav.getvalue(), capture_output=True, check=True).stdout
+
+
+def speak(key, text, voice):
+    """Gradio API function: one spoken line as MP3; returns a JSON string {"mp3": "<base64>"} or {"error": ...}."""
+    import base64
+    if not API_KEY or key != API_KEY:
+        return json.dumps({"error": "wrong key"})
+    text = (text or "").strip()[:300]
+    if not text:
+        return json.dumps({"error": "nothing to say"})
+    voice = voice if voice in VOICES else "am_michael"
+    try:
+        with tts_lock:
+            parts = [a for _, _, a in pipeline(voice[0])(text, voice=voice, speed=1.0)]
+        audio = np.concatenate([p.numpy() if hasattr(p, "numpy") else np.asarray(p) for p in parts]).astype(np.float32)
+        return json.dumps({"mp3": base64.b64encode(to_mp3(audio, 24000)).decode()})
+    except Exception as e:
+        return json.dumps({"error": str(e)[:200]})
+
+
 def health():
-    return json.dumps({"ok": True, "cached": len(cache)})
+    return json.dumps({"ok": True, "cached": len(cache), "voice": True})
 
 
 # ZeroGPU hardware expects at least one GPU function to be declared; this one is never called (no GPU is needed)
@@ -232,6 +283,8 @@ with gr.Blocks(title="Bizzfy DJ brain") as demo:
     out = gr.Textbox(visible=False)
     gr.Button("Analyze", visible=False).click(analyze, [k, t], out, api_name="analyze", concurrency_limit=2)
     gr.Button("Health", visible=False).click(health, [], out, api_name="health")
+    v = gr.Textbox(visible=False)
+    gr.Button("Speak", visible=False).click(speak, [k, t, v], out, api_name="speak", concurrency_limit=1)
 
 if __name__ == "__main__":
     demo.queue(default_concurrency_limit=2).launch()
