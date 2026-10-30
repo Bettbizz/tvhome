@@ -67,8 +67,7 @@ canvas{width:100%;display:block}
 </style></head><body>
 <header><b>BIZZFY TV</b><span id="front"></span></header>
 
-<div class="card"><div class="lbl"><span>TV screen</span><a id="shotToggle" onclick="toggleShot()">Hide</a></div>
-<img id="screen" alt="" src="">
+<div class="card"><div class="lbl"><span>Remote</span></div>
 <div class="remote">
  <div class="topkeys"><button class="round red" onclick="if(confirm('Turn the TV off?'))go('sleep')" title="Power"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></button>
   <button class="round" onclick="key('source')" title="Source">⇆</button><button class="round" onclick="key('home')" title="Home">⌂</button>
@@ -104,21 +103,13 @@ canvas{width:100%;display:block}
 <script>
 function q(o){return Object.entries(o||{}).map(([k,v])=>k+'='+encodeURIComponent(v)).join('&')}
 function get(u){return fetch(u).then(r=>r.json())}
-async function go(a,o){await fetch('/api/do?a='+a+'&'+q(o));setTimeout(load,350);setTimeout(load,1200);setTimeout(loadNow,800);bumpShot()}
+async function go(a,o){await fetch('/api/do?a='+a+'&'+q(o));setTimeout(load,350);setTimeout(load,1200);setTimeout(loadNow,800)}
 function key(k){go('key',{k})}
 function b(label,on,fn){const x=document.createElement('button');x.textContent=label;if(on)x.className='on';x.onclick=fn;return x}
 function fill(id,items){const e=document.getElementById(id);e.innerHTML='';items.forEach(i=>e.appendChild(i))}
 function pref(k,d){try{const v=localStorage.getItem(k);return v==null?d:v=='1'}catch(e){return d}}
 function setPref(k,v){try{localStorage.setItem(k,v?'1':'0')}catch(e){}}
 
-// ---- TV screen picture (every 2 s while shown; right after a key press too) ----
-let showShot=pref('shot',true),shotBusy=false;
-function toggleShot(){showShot=!showShot;setPref('shot',showShot);shotUi()}
-function shotUi(){document.getElementById('screen').style.display=showShot?'block':'none';document.getElementById('shotToggle').textContent=showShot?'Hide':'Show';if(showShot)shot()}
-function shot(){if(!showShot||shotBusy||document.hidden)return;shotBusy=true;const i=new Image();
- i.onload=()=>{document.getElementById('screen').src=i.src;shotBusy=false};i.onerror=()=>{shotBusy=false};i.src='/api/screen.jpg?t='+Date.now()}
-function bumpShot(){setTimeout(shot,700);setTimeout(shot,1700)}
-setInterval(shot,2000);
 
 // ---- now playing ----
 async function loadNow(){try{const n=await get('/api/now');
@@ -251,9 +242,9 @@ function drawDecks(){requestAnimationFrame(drawDecks);if(!showDecks||!K)return;
  c.textAlign='center';c.fillStyle='#4B5563';c.font='11px system-ui';c.fillText(ell(c,K.dj?(K.next?'NEXT · '+K.next:''):'AI DJ IS OFF',W*0.9),W/2,H-6)}
 
 // ---- start and refresh ----
-shotUi();decksUi();load();loadNow();loadDj();loadApps();requestAnimationFrame(drawDecks);
+decksUi();load();loadNow();loadDj();loadApps();requestAnimationFrame(drawDecks);
 setInterval(load,4000);setInterval(loadNow,3000);setInterval(loadDecks,1500);
 let tick=0;setInterval(()=>{tick++;const i=document.getElementById('sq');if((i&&document.activeElement===i)||sq)return;
  if(Date.now()<fastUntil||tick%5==0)loadDj()},1000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();loadNow();loadDj();shot()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();loadNow();loadDj()}});
 </script></body></html>
