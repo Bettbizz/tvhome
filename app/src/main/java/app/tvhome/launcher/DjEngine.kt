@@ -425,7 +425,10 @@ object DjEngine {
         if (capT - start < SR * 4) { out("nomatch short"); return }
         val gF = analyze(from, capF - SR * 14, capF, bpmFrom) ?: run { out("nomatch no-beat-from"); return }
         val gT = analyze(to, start + SR / 4, capT, bpmTo, preferNear = gF.bpm) ?: run { out("nomatch no-beat-to"); return }
-        val rate = gT.beatFrames / gF.beatFrames             // > 1: the new song is slower and gets sped up
+        // the new song's speed so its tempo equals deck A's tempo AS HEARD (deck A may itself be running sped up or
+        // slowed down since its own mix): A's beat in output frames is gF.beatFrames / A's speed
+        val fromSpeed = from.rate.at(outClock) * (1 + from.corr)
+        val rate = gT.beatFrames / gF.beatFrames * fromSpeed  // > 1: the new song is slower and gets sped up
         val close = abs(ln(rate)) < 0.065
         val r = if (close) rate else 1.0
         synchronized(lock) {
@@ -450,7 +453,7 @@ object DjEngine {
             from.beatFrames = gF.beatFrames; to.beatFrames = gT.beatFrames
             t0 = outClock + inOut.toLong()
             barOut = barF / fromRate
-            out("matched ${"%.2f".format(gF.bpm)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()}")
+            out("matched ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()}")
         }
     }
 
