@@ -79,6 +79,7 @@ internal object DjSet {
     @Volatile var status = ""; private set
     private val pool = ArrayList<Track>()
     private val played = HashSet<String>()
+    private val playedNames = HashSet<String>()                 // titles played (the same song on another album has another uri)
     var next: Track? = null; private set
     val current: Track? get() = decks[live].track
     private var state = State.IDLE
@@ -88,6 +89,7 @@ internal object DjSet {
     private val playedKeys = ArrayList<String>()                // keys of the songs played, for harmonic mixing
     // riddim runs; a riddim mix (set started from a song on a riddim) plays 5 songs per riddim, riddim after riddim
     private const val RIDDIM_SONGS = 5
+    private const val HISTORY_MS = 12 * 3600_000L
     @Volatile private var riddimMix = false
     @Volatile private var nextRiddim: Pair<String, List<Track>>? = null
     @Volatile private var findingRiddim = false
@@ -120,7 +122,9 @@ internal object DjSet {
         app = ctx.applicationContext
         running = true
         pool.clear(); pool.addAll(tracks)
-        played.clear(); riddimQueue.clear(); riddimsDone.clear(); riddimChecked = null; playedKeys.clear()
+        played.clear(); playedNames.clear(); riddimQueue.clear(); riddimsDone.clear(); riddimChecked = null; playedKeys.clear()
+        // songs played in the last 12 hours (before a restart too) aren't played again while others are left
+        loadHistory(ctx)
         riddimMix = false; nextRiddim = null; findingRiddim = false
         seedUri = seed?.uri
         decks.forEach { it.track = null; it.device = null; it.playing = false; it.mixAtMs = 0 }
@@ -194,7 +198,7 @@ internal object DjSet {
     fun skipNext() {
         h?.post {
             if (state != State.IDLE) return@post
-            next?.let { played.add(it.uri) }
+            next?.let { played.add(it.uri); playedNames.add(nameKey(it)) }
             next = null
             riddimQueue.clear()
             pickNext()
@@ -343,7 +347,7 @@ internal object DjSet {
             ?.let { pool.remove(it); pool.add(0, it) }
         val first = pool.first()
         lookup(first)
-        played.add(first.uri)
+        markPlayed(first)
         if (!startOn(decks[0], first)) return fail("Spotify didn't start the first song")
         live = 0
         status = "Now: ${first.title}"
@@ -437,7 +441,7 @@ internal object DjSet {
                     if (DjBrain.useBrain(a) && !DjBrain.prefill(a, listOf(t) + mates)) brainUnreachable()
                     DjRiddim.agreeTempo(a, listOf(t) + mates)
                     h?.post {
-                        riddimQueue.clear(); riddimQueue.addAll(mates.filter { it.uri !in played })
+                        riddimQueue.clear(); riddimQueue.addAll(mates.filter { !wasPlayed(it) })
                         if (state == State.IDLE) { next = null; decks[live].mixAtMs = 0 }
                     }
                 }
@@ -448,6 +452,32 @@ internal object DjSet {
         }.start()
     }
 
+    /** A song's title without versions and features ("Khadija - Remix", "Fire (feat. X)" -> "khadija", "fire"). */
+    private fun nameKey(t: Track) = t.title.lowercase().replace(Regex("\\(.*?\\)|\\[.*?\\]| - .*$"), "").replace(Regex("[^\\p{L}0-9]"), "")
+
+    private fun wasPlayed(t: Track) = t.uri in played || nameKey(t).let { it.isNotEmpty() && it in playedNames }
+
+    /** Marks a song played, for this set and (prefs dj_history, 12 hours) for sets after a restart. */
+    private fun markPlayed(t: Track) {
+        played.add(t.uri); playedNames.add(nameKey(t))
+        val a = app ?: return
+        val now = System.currentTimeMillis()
+        val p = a.getSharedPreferences("dj_history", Context.MODE_PRIVATE)
+        val kept = p.getString("songs", "")!!.split("\n").filter { line ->
+            line.substringBefore('\t').toLongOrNull()?.let { now - it < HISTORY_MS } == true
+        }.takeLast(400)
+        p.edit().putString("songs", (kept + "$now\t${t.uri}\t${nameKey(t)}").joinToString("\n")).apply()
+    }
+
+    private fun loadHistory(ctx: Context) {
+        val now = System.currentTimeMillis()
+        ctx.getSharedPreferences("dj_history", Context.MODE_PRIVATE).getString("songs", "")!!.split("\n").forEach { line ->
+            val f = line.split('\t')
+            if (f.size == 3 && f[0].toLongOrNull()?.let { now - it < HISTORY_MS } == true) { played.add(f[1]); if (f[2].isNotEmpty()) playedNames.add(f[2]) }
+        }
+        Log.i(TAG, "history: ${played.size} songs played in the last 12 hours")
+    }
+
     private fun pickNext() {
         val a = app ?: return
         // riddim mix: when this riddim's songs are used up, the next riddim (found in the background) takes over
@@ -455,7 +485,7 @@ internal object DjSet {
             nextRiddim?.let { (name, songs) ->
                 nextRiddim = null
                 riddimsDone.add(name)
-                riddimQueue.addAll(songs.filter { it.uri !in played })
+                riddimQueue.addAll(songs.filter { !wasPlayed(it) })
                 Log.i(TAG, "riddim mix: next riddim $name")
             }
         }
@@ -492,8 +522,12 @@ internal object DjSet {
             if (left > 75_000) { findNextRiddim(); return }
         }
         val cur = current
-        var left = pool.filter { it.uri !in played && it.uri != cur?.uri }
-        if (left.isEmpty()) { played.clear(); cur?.let { played.add(it.uri) }; left = pool.filter { it.uri != cur?.uri } }
+        var left = pool.filter { !wasPlayed(it) && it.uri != cur?.uri }
+        if (left.isEmpty()) {
+            Log.i(TAG, "every song has been played: starting the list over")
+            played.clear(); playedNames.clear(); cur?.let { played.add(it.uri); playedNames.add(nameKey(it)) }
+            left = pool.filter { !wasPlayed(it) }
+        }
         // the tempo you hear now (measured, after any speed change), else the song's own BPM
         val tempoNow = decks[live].beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: cur?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
         next = DjMusic.pick(a, cur, left, songNo + 1, playedKeys, tempoNow)
@@ -626,7 +660,7 @@ internal object DjSet {
                     mixNow = false
                     val n = next!!
                     lookup(n)
-                    played.add(n.uri)
+                    markPlayed(n)
                     if (startOn(other, n)) { setState(State.STARTING_NEXT); prepareDrop(cur.track, n) } else next = null
                 }
                 status = "Now: ${cur.track?.title} · ${bpmText(cur.track)}  →  Next: ${next?.title ?: "choosing…"} · ${bpmText(next)}"

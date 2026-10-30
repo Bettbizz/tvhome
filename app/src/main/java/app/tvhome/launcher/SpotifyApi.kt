@@ -26,6 +26,7 @@ internal object SpotifyApi {
         if (parts.size != 3 || parts[0] !in listOf("main", "hidden", "lookup")) { Log.w(TAG, "djAuth: expected deck:clientId:token"); return }
         prefs(ctx).edit().putString("${parts[0]}_client", parts[1]).putString("${parts[0]}_refresh", parts[2]).apply()
         tokens.remove(parts[0])
+        blockedUntil.remove(parts[0])                           // a newly approved app isn't under the old one's wait
         Log.i(TAG, "djAuth saved for ${parts[0]}")
     }
 
