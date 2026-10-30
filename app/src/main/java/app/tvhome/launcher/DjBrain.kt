@@ -124,7 +124,7 @@ internal object DjBrain {
         val p = ctx.getSharedPreferences("dj_music", Context.MODE_PRIVATE)
         val o = p.getString(t.uri, null)?.let { JSONObject(it) } ?: return
         val src = bpmSource(ctx)
-        if (o.optString("src") == src) return
+        if (o.optString("src") == src && o.optInt("v") == 2) return
         val measured = if (o.has("measured")) o.optDouble("measured", 0.0) else o.optDouble("bpm", 0.0)
         val dz = if (o.has("dz")) o.optDouble("dz", 0.0) else try {
             val a = t.artist.split(", ", " & ", " feat").first()
@@ -133,8 +133,12 @@ internal object DjBrain {
             if (hits.length() == 0) 0.0
             else JSONObject(URL("https://api.deezer.com/track/${hits.getJSONObject(0).getLong("id")}").readText()).optDouble("bpm", 0.0)
         } catch (e: Exception) { Log.w(TAG, "deezer bpm ${t.title}: $e"); return }
-        o.put("dz", dz).put("measured", measured).put("src", src)
-        val bpm = if (src == "measured" && measured > 0 || dz <= 0) measured else DjMusic.fold(dz)
+        o.put("dz", dz).put("measured", measured).put("src", src).put("v", 2)
+        // reggae measured at 115-150 BPM is the offbeat skank taken for the beat: 4/3 of the real tempo
+        val reggae = t.riddim != null || DjMusic.reggaeChosen(ctx) || DjMusic.info(ctx, t, fetch = false)?.genreId == DjMusic.REGGAE ||
+            DjStyle.of(ctx, t, fetch = false)?.kind != null
+        val heard = if (reggae && measured in 115.0..150.0) measured * 0.75 else measured
+        val bpm = if (src == "measured" && measured > 0 || dz <= 0) heard else DjMusic.fold(dz)
         o.put("bpm", bpm)
         Log.i(TAG, "bpm ${t.title}: ${"%.1f".format(bpm)} (Deezer ${"%.1f".format(dz)}, measured ${"%.1f".format(measured)})")
         p.edit().putString(t.uri, o.toString()).apply()
