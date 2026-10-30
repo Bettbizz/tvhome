@@ -300,7 +300,7 @@ internal object TvMenus {
     fun showSongLength(ctx: Context, panel: OverlayPanel, back: () -> Unit) {
         val now = DjSet.songLength(ctx)
         val items = DjSet.SONG_LENGTHS.mapIndexed { i, (v, label) ->
-            OverlayPanel.Item(if (v == now) "●" else "○", label, if (v == now) "Chosen · riddim runs keep 50-80 s" else "OK to choose") {
+            OverlayPanel.Item(if (v == now) "●" else "○", label, if (v == now) "Chosen · riddims keep 1:30-2:00" else "OK to choose") {
                 DjSet.setSongLength(ctx, v); showSongLength(ctx, panel, back)
             }
         }

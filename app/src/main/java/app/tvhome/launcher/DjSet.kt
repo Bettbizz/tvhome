@@ -679,7 +679,9 @@ internal object DjSet {
             "short" -> false
             else -> DjMusic.info(a, t, fetch = false)?.genreId in LONG_GENRES
         }
-        val window = if (long) 120_000L..150_000L else 45_000L..90_000L
+        // songs on a riddim: 1:30-2:00 (about 1:55 a song in the riddim mixes), whatever the Song length setting
+        val onRiddim = t?.riddim != null || next?.riddim != null
+        val window = if (onRiddim) 90_000L..120_000L else if (long) 120_000L..150_000L else 45_000L..90_000L
         val usable = all.withIndex().filter { (_, c) ->
             c.startMs in window && c.endMs <= dur - 10_000 && c.startMs >= progress + PREROLL_MS + 8_000
         }
@@ -690,8 +692,7 @@ internal object DjSet {
             return
         }
         d.chorusEndMs = 0
-        val inRun = next?.riddim != null && next?.riddim == d.track?.riddim
-        var at = (if (inRun) 50_000..80_000 else if (long) 120_000..150_000 else 50_000..90_000).random().toLong()
+        var at = (if (onRiddim) 90_000..120_000 else if (long) 120_000..150_000 else 50_000..90_000).random().toLong()
         at = at.coerceAtMost(dur - 35_000).coerceAtLeast(PREROLL_MS + 20_000)
         d.mixAtMs = at
         Log.i(TAG, "${d.track?.title}: hands over at ${at / 1000} s of ${dur / 1000} s")
@@ -965,7 +966,7 @@ internal object DjSet {
 
     /** How far the voice sits above the music, in dB (adb: MusicCmdReceiver --es voiceOver <dB>). */
     /** How long each song plays (Song length setting): "short" ~1 min, "long" 2-2.5 min, "soul" long for soul and
-     *  R&B only (the default). Riddim runs keep their own 50-80 s whatever it is. */
+     *  R&B only (the default). Songs on a riddim keep their own 1:30-2:00 whatever it is. */
     val SONG_LENGTHS = listOf("short" to "Short · about a minute each", "soul" to "Long for soul & R&B, short for the rest",
         "long" to "Long · 2 to 2½ minutes each")
     fun songLength(ctx: Context) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).getString("song_len", "soul")!!
