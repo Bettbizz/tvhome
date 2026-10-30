@@ -253,6 +253,7 @@ internal object PhoneRemote {
             .put("genres", JSONArray(DjMusic.genres.map { (id, name) -> JSONObject().put("id", id).put("name", name).put("on", id in chosen) }))
             .put("auto", chosen.isEmpty())
             .put("recent", JSONArray(DjRecent.load(app).map { track(it) }))
+            .put("voice", DjVoice.enabled(app)).put("voiceKey", DjVoice.hasKey(app)).put("voiceChars", DjVoice.charsThisMonth(app))
     }
 
     /** Your playlists' songs matching the words, and up to 20 from Spotify. */
@@ -301,6 +302,7 @@ internal object PhoneRemote {
                 DjMusic.setGenres(app, set)
             }
             "genreauto" -> DjMusic.setGenres(app, emptySet())
+            "voice" -> DjVoice.setEnabled(app, q["on"] == "1")
         }
     }
 }

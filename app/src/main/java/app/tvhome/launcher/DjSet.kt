@@ -87,7 +87,8 @@ internal object DjSet {
     @Volatile private var riddimChecked: String? = null        // uri of the song whose riddim has been looked up
     private var mixLen = 0L                                     // ms the engine's transition takes (for the faders)
     private var lastStyle = ""
-    private var mixStartAt = 0L                                 // uptime when it starts (later than the command for a chorus)
+    private var mixStartAt = 0L
+    @Volatile private var pendingDrop: List<java.io.File>? = null   // voice pieces ready for the coming mix                                 // uptime when it starts (later than the command for a chorus)
 
     private var dadb: Dadb? = null
     private var stream: AdbShellStream? = null
@@ -453,7 +454,7 @@ internal object DjSet {
                     val n = next!!
                     lookup(n)
                     played.add(n.uri)
-                    if (startOn(other, n)) setState(State.STARTING_NEXT) else next = null
+                    if (startOn(other, n)) { setState(State.STARTING_NEXT); prepareDrop(cur.track, n) } else next = null
                 }
                 status = "Now: ${cur.track?.title} · ${bpmText(cur.track)}  →  Next: ${next?.title ?: "choosing…"} · ${bpmText(next)}"
             }
@@ -515,6 +516,7 @@ internal object DjSet {
         val fx = if (style == "blend" || style == "quick") listOf("none", "none", "flanger", "phaser").random() else "none"
         send("mix ${cur.name} ${other.name} $style $bars $fx $inMs")
         mixStartAt = SystemClock.uptimeMillis() + inMs
+        playDrop(inMs + 600)
         lastStyle = style
         mixLen = inMs + when (style) {
             "blend" -> (bars * barSec * 1000).toLong(); "quick" -> (4 * barSec * 1000).toLong(); "cut" -> (2 * barSec * 1000).toLong()
@@ -523,6 +525,37 @@ internal object DjSet {
         setState(State.MIXING)
         Log.i(TAG, "mix ${cur.track?.title} -> ${other.track?.title}: $style $bars bars $fx in $inMs ms${if (chorus) " (chorus)" else ""} (${matched ?: "no match"})")
         say((if (chorus) "In the chorus: mixing into" else when (style) { "echo" -> "Echo out into"; else -> "Mixing into" }) + " ${other.track?.title}")
+    }
+
+    /**
+     * Whether this mix gets a voice drop (about one in three; always when a riddim run starts), and if so its pieces
+     * recorded / found in the background while the next song gets ready.
+     */
+    private fun prepareDrop(prev: Track?, next: Track) {
+        pendingDrop = null
+        val a = app ?: return
+        if (!DjVoice.enabled(a) || !DjVoice.hasKey(a)) return
+        val runStarts = next.riddim != null && next.riddim != prev?.riddim
+        if (!runStarts && Math.random() > 0.33) return
+        val reggae = next.riddim != null || listOf(prev, next).any { t -> t != null && DjMusic.info(a, t, fetch = false)?.genreId == DjMusic.REGGAE }
+        val (voice, parts) = DjVoice.script(prev?.takeIf { it.title.isNotBlank() }, next, if (runStarts) next.riddim else null, reggae)
+        Thread {
+            val files = DjVoice.prepare(a, voice, parts)
+            Log.i(TAG, "voice drop: ${parts.joinToString(" | ")} (${files.size}/${parts.size} pieces, ${DjVoice.charsThisMonth(a)} chars this month)")
+            pendingDrop = files
+        }.start()
+    }
+
+    /** Speak the prepared drop as the changeover starts, with the music dipped under it. */
+    private fun playDrop(delayMs: Long) {
+        val files = pendingDrop ?: return
+        pendingDrop = null
+        if (files.isEmpty()) return
+        main.postDelayed({
+            if (!running) return@postDelayed
+            send("duck 0.4 400")
+            main.postDelayed({ DjVoice.play(files) { send("duck 1 900") } }, 350)
+        }, delayMs)
     }
 
     private fun finishMix() {

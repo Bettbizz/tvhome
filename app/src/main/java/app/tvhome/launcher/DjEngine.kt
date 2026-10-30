@@ -54,6 +54,7 @@ import kotlin.math.sqrt
  *     fx: none, flanger, phaser                       faded <to>
  *   gain <a|b> <0..1> <ms>                            lv <a> <b>   (deck levels after gain, 0..1, 8 per second)
  *   hint <a|b> <bpm>   the song's BPM if known        beat <a|b> <bpm as heard> <ms to its next downbeat> (every 2 s)
+ *   duck <0..1> <ms>   whole-mix level (under the DJ's voice)
  *   stop                                              stopped
  */
 object DjEngine {
@@ -134,6 +135,7 @@ object DjEngine {
     private val aps = Array(2) { ch -> Array(2) { FloatArray(apLen[it] + ch * 25) } }
     private val apIdx = Array(2) { IntArray(2) }
     private var limiterGain = 1f
+    private val master = Auto(1.0)                    // whole-mix level: dipped under the DJ's voice ("duck")
 
     private fun out(s: String) = synchronized(System.out) { println("$s @${android.os.SystemClock.uptimeMillis()}"); System.out.flush() }
 
@@ -262,6 +264,12 @@ object DjEngine {
                     c.getOrNull(6)?.toLongOrNull() ?: 0)
             }
             "hint" -> deck(c.getOrNull(1))?.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0
+            "duck" -> synchronized(lock) {
+                val g = (c.getOrNull(1)?.toDoubleOrNull() ?: 1.0).coerceIn(0.0, 1.0)
+                val now = outClock
+                master.settle(now)
+                master.ramp(now, (c.getOrNull(2)?.toLongOrNull() ?: 300) * SR / 1000, master.at(now), g)
+            }
             "stop" -> running = false
         }
     }
@@ -648,6 +656,8 @@ object DjEngine {
                         mix[2 * i + ch] += wetE + reverb(ch, rev[2 * i + ch] * 0.5f)
                     }
                     echoIdx = (echoIdx + 1) % echo[0].size
+                    val mg = master.at(outClock + i).toFloat()
+                    mix[2 * i] *= mg; mix[2 * i + 1] *= mg
                     val peak = max(abs(mix[2 * i]), abs(mix[2 * i + 1]))
                     val want = if (peak * limiterGain > 30000f) 30000f / peak else 1f
                     limiterGain = if (want < limiterGain) want else limiterGain + (1f - limiterGain) * 0.0002f

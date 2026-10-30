@@ -238,6 +238,7 @@ internal object TvMenus {
             items.add(OverlayPanel.Item("↻", "Different next song", "Pick another one to mix into") { DjSet.skipNext(); ui { self() } })
             items.add(OverlayPanel.Item("■", "Stop DJ", "Spotify carries on as normal") { DjSet.stop(); panel.hide() })
             items.add(OverlayPanel.Item("♫", "Genres", DjMusic.genresLabel(ctx)) { showDjGenres(ctx, panel, ui, self) })
+            items.add(voiceItem(ctx, self))
         } else {
             val ids = Playlists.ids(ctx)
             fun startWith(name: String, which: List<String>) {
@@ -254,6 +255,7 @@ internal object TvMenus {
                 panel.hide()
             }
             items.add(OverlayPanel.Item("♫", "Genres", DjMusic.genresLabel(ctx)) { showDjGenres(ctx, panel, ui, self) })
+            items.add(voiceItem(ctx, self))
             items.add(OverlayPanel.Item("🔎", "Start from a song…", "Pick one from your playlists or search Spotify") {
                 panel.hide()
                 ctx.startActivity(android.content.Intent(ctx, DjSearchActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -268,6 +270,12 @@ internal object TvMenus {
         }
         panel.show("dj", "AI DJ", items, back = back)
     }
+
+    /** Voice drops on / off (Bizzfy Entertainment between songs, about one mix in three). */
+    private fun voiceItem(ctx: Context, self: () -> Unit) = OverlayPanel.Item(
+        "🎙", "Voice drops",
+        when { !DjVoice.hasKey(ctx) -> "Needs the ElevenLabs key"; DjVoice.enabled(ctx) -> "On · Bizzfy Entertainment between songs"; else -> "Off" }
+    ) { DjVoice.setEnabled(ctx, !DjVoice.enabled(ctx)); self() }
 
     /** Which genres DJ sets play: Auto (stay in the genre that's playing) or the ones you tick. Takes effect at once. */
     fun showDjGenres(ctx: Context, panel: OverlayPanel, ui: (() -> Unit) -> Unit, back: () -> Unit, focus: Int = 0) {

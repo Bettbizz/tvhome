@@ -205,6 +205,8 @@ class MusicCmdReceiver : BroadcastReceiver() {
         // AI DJ decks: --es djAuth deck:clientId:refreshToken (from spotify-auth.ps1); --es djApi main|hidden checks a
         // deck (account type, devices, and with --es djPlay <spotify:track:..> [--ei djPos <ms>] plays it there)
         intent.getStringExtra("djAuth")?.let { SpotifyApi.save(ctx, it) }
+        // AI DJ voice drops: --es voiceKey <ElevenLabs API key> (or "" to remove it)
+        if (intent.hasExtra("voiceKey")) { DjVoice.setKey(ctx, intent.getStringExtra("voiceKey")); Log.i("TvDj", "voice key saved: ${DjVoice.hasKey(ctx)}") }
         intent.getStringExtra("djApi")?.let { deck ->
             val app = ctx.applicationContext
             val uri = intent.getStringExtra("djPlay")

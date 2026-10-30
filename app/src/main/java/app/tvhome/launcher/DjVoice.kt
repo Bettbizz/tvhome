@@ -1,0 +1,148 @@
+package app.tvhome.launcher
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.util.Log
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.Calendar
+
+/**
+ * AI DJ voice drops, like a radio presenter: "That was 'Melanin' by Sauti Sol… coming up, Wyre with 'Khadija'…
+ * it's 9:15… Bizzfy Entertainment." Spoken by ElevenLabs voices (your key: MusicCmdReceiver --es voiceKey <key>):
+ * two radio voices for any genre and a Jamaican one that mostly takes reggae, dancehall and riddim runs (plain
+ * English with only a touch of patois). Each drop is a few short pieces picked at random from many versions; every
+ * piece is recorded once and kept (files/voice), so fixed lines, song and riddim names and times are free when they
+ * come back. New recordings use the cheaper Flash model and stop near the free allowance (9,000 characters a month),
+ * after which only saved pieces are used. DjSet decides when (about one mix in three, every new riddim run) and
+ * dips the music under the voice (DjEngine "duck").
+ */
+internal object DjVoice {
+    private const val TAG = "TvDj"
+    private const val MONTHLY_CHARS = 9_000
+    private val RADIO = listOf("mKoqwDP2laxTdq1gEgU6", "zDBYcuJrpuZ6YQ7AgRUw")
+    private const val JAMAICAN = "dhwafD61uVd8h85wAZSE"
+    private const val NAME = "Bizzfy Entertainment"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("dj_voice", Context.MODE_PRIVATE)
+
+    fun setKey(ctx: Context, key: String?) = prefs(ctx).edit().putString("key", key?.trim()?.ifEmpty { null }).apply()
+    fun hasKey(ctx: Context) = !prefs(ctx).getString("key", null).isNullOrBlank()
+    fun enabled(ctx: Context) = prefs(ctx).getBoolean("on", true)
+    fun setEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("on", on).apply()
+
+    // ---------------- what to say ----------------
+
+    private val openers = listOf(
+        NAME, "You're locked in to $NAME.", "$NAME, keeping it moving.", "Non-stop, $NAME.", "Stay with us, $NAME.",
+        "This is $NAME.", "Right here on $NAME."
+    )
+    private val openersJa = listOf(
+        "$NAME, inna di mix.", "Big up everybody tuned in.", "$NAME, we nah stop.", "Yes, $NAME.", "Respect to everybody listening."
+    )
+    private val closers = listOf("Let's go.", "Turn it up.", "Enjoy this one.", "Keep it locked.", "", "")
+    private val closersJa = listOf("Mek it run.", "Respect.", "Big up yourself.", "Hold tight.", "", "")
+
+    /** A song as it is said: the title without "- 2014 Remaster" / "(feat. ...)", the first artist. */
+    private fun say(t: DjSet.Track) = Pair(
+        t.title.substringBefore(" - ").substringBefore(" (").trim(),
+        t.artist.split(", ", " & ", " feat").first().trim()
+    )
+
+    private fun timeLine(): String {
+        val c = Calendar.getInstance()
+        val h = c.get(Calendar.HOUR).let { if (it == 0) 12 else it }
+        val m = c.get(Calendar.MINUTE)
+        val t = if (m == 0) "$h o'clock" else "$h:${"%02d".format(m)}"
+        return listOf("It's $t.", "$t on the clock.", "Time check, $t.").random()
+    }
+
+    /**
+     * The pieces of one drop, in order. prev: the song going out (null at the start), next: the one coming in,
+     * riddim: set when a riddim run starts, reggae: the music is reggae / dancehall (the Jamaican voice may take it).
+     */
+    fun script(prev: DjSet.Track?, next: DjSet.Track, riddim: String?, reggae: Boolean): Pair<String, List<String>> {
+        val voice = if (reggae && Math.random() < 0.6) JAMAICAN else RADIO.random()
+        val ja = voice == JAMAICAN && Math.random() < 0.5            // even then, plain English half the time
+        val parts = ArrayList<String>()
+        if (Math.random() < 0.6) parts.add((if (ja) openersJa else openers).random())
+        val (nt, na) = say(next)
+        prev?.takeIf { Math.random() < 0.5 }?.let { p -> val (pt, pa) = say(p); parts.add(listOf("That was $pt by $pa.", "That's $pa, $pt.").random()) }
+        if (riddim != null) parts.add(listOf("We're on the $riddim now.", "$riddim, all the way.", "The $riddim, one more time.").random())
+        parts.add(listOf("Coming up, $na with $nt.", "Here's $na, $nt.", "This one is $nt, from $na.", "$na, $nt.").random())
+        if (Math.random() < 0.3) parts.add(timeLine())
+        (if (ja) closersJa else closers).random().takeIf { it.isNotEmpty() }?.let { parts.add(it) }
+        return voice to parts
+    }
+
+    // ---------------- recording (cached) ----------------
+
+    private fun dir(ctx: Context) = File(ctx.filesDir, "voice").apply { mkdirs() }
+
+    private fun fileFor(ctx: Context, voice: String, text: String): File {
+        val h = MessageDigest.getInstance("SHA-1").digest("$voice|$text".toByteArray()).joinToString("") { "%02x".format(it) }
+        return File(dir(ctx), "$h.mp3")
+    }
+
+    private fun monthKey(): String = Calendar.getInstance().let { "chars_${it.get(Calendar.YEAR)}_${it.get(Calendar.MONTH)}" }
+
+    /** A recorded piece (from the cache, or ElevenLabs if the month's allowance allows); null if not available. */
+    private fun clip(ctx: Context, voice: String, text: String): File? {
+        val f = fileFor(ctx, voice, text)
+        if (f.exists() && f.length() > 0) return f
+        val key = prefs(ctx).getString("key", null) ?: return null
+        val used = prefs(ctx).getInt(monthKey(), 0)
+        if (used + text.length > MONTHLY_CHARS) { Log.i(TAG, "voice: monthly allowance reached, saved pieces only"); return null }
+        return try {
+            val c = URL("https://api.elevenlabs.io/v1/text-to-speech/$voice?output_format=mp3_44100_128").openConnection() as HttpURLConnection
+            c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 10000; c.readTimeout = 20000
+            c.setRequestProperty("xi-api-key", key)
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("Accept", "audio/mpeg")
+            val body = JSONObject().put("text", text).put("model_id", "eleven_flash_v2_5")
+                .put("voice_settings", JSONObject().put("stability", 0.45).put("similarity_boost", 0.8).put("style", 0.35))
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (c.responseCode != 200) {
+                Log.w(TAG, "voice: HTTP ${c.responseCode} ${c.errorStream?.bufferedReader()?.readText()?.take(200)}")
+                return null
+            }
+            val tmp = File(f.path + ".part")
+            c.inputStream.use { inp -> tmp.outputStream().use { inp.copyTo(it) } }
+            tmp.renameTo(f)
+            prefs(ctx).edit().putInt(monthKey(), used + text.length).apply()
+            f
+        } catch (e: Exception) {
+            Log.w(TAG, "voice: $e"); null
+        }
+    }
+
+    /** Record (or find) every piece of a drop; pieces that can't be had are left out. Worker thread. */
+    fun prepare(ctx: Context, voice: String, parts: List<String>): List<File> = parts.mapNotNull { clip(ctx, voice, it) }
+
+    fun charsThisMonth(ctx: Context) = prefs(ctx).getInt(monthKey(), 0)
+
+    // ---------------- playing ----------------
+
+    /** Play the pieces one after another with a short pause; done() when finished (main thread). */
+    fun play(files: List<File>, done: () -> Unit) {
+        if (files.isEmpty()) { done(); return }
+        val mp = MediaPlayer()
+        try {
+            mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            mp.setDataSource(files.first().path)
+            mp.setOnCompletionListener {
+                it.release()
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ play(files.drop(1), done) }, 180)
+            }
+            mp.setOnErrorListener { p, _, _ -> p.release(); play(files.drop(1), done); true }
+            mp.prepare()
+            mp.start()
+        } catch (e: Exception) {
+            Log.w(TAG, "voice play: $e"); mp.release(); play(files.drop(1), done)
+        }
+    }
+}
