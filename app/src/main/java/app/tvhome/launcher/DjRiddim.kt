@@ -84,7 +84,7 @@ internal object DjRiddim {
      * Every riddim name a song is released under, best first. Riddim songs are often repackaged: the exact version
      * picked may sit on one riddim album (e.g. "Conquest Paradise Riddim") while the riddim is better known, with
      * more songs, under another ("Tweety Bird Riddim"). So: every riddim album the same song by the same artist is on
-     * (Deezer; Spotify only when Deezer has none). The caller tries them until one has enough songs.
+     * (on Deezer and on Spotify). The caller takes the one with the most songs.
      */
     fun riddimsOf(ctx: Context, t: DjSet.Track): List<String> {
         songRiddims[t.uri]?.let { return it }
@@ -104,8 +104,9 @@ internal object DjRiddim {
                 if (sameArtist || names.isEmpty()) names.add(n)
             }
         }
-        if (names.isEmpty()) {
-            // Spotify as the fallback: the song's own album, and the same song on riddim albums
+        run {
+            // and on Spotify: the song's own album, and the same song on riddim albums (the two catalogues file
+            // riddim songs differently: on Deezer "Prayer" is on Soul Food Riddim, on Spotify on Tweety Bird Riddim)
             val own = SpotifyApi.track(ctx, t.uri)
             own?.album?.let { nameFrom(it) }?.let { names.add(it) }
             for (h in SpotifyApi.searchTracks(ctx, "$title $artist riddim", 10)) {
