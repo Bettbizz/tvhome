@@ -88,7 +88,7 @@ internal object DjRiddim {
      */
     fun riddimsOf(ctx: Context, t: DjSet.Track): List<String> {
         songRiddims[t.uri]?.let { return it }
-        cached(ctx, "of:${t.uri}")?.let { a -> return (0 until a.length()).map { a.getString(it) }.also { songRiddims[t.uri] = it } }
+        cached(ctx, "of2:${t.uri}")?.let { a -> return (0 until a.length()).map { a.getString(it) }.also { songRiddims[t.uri] = it } }
         val key = norm(t.title)
         val artist = t.artist.split(", ").first()
         val title = t.title.substringBefore(" - ").substringBefore(" (")
@@ -118,7 +118,7 @@ internal object DjRiddim {
         }
         val list = names.distinctBy { norm(it) }      // the same riddim under slightly different spellings counts once
         songRiddims[t.uri] = list
-        if (ok) keep(ctx, "of:${t.uri}", JSONArray(list))
+        if (ok) keep(ctx, "of2:${t.uri}", JSONArray(list))
         Log.i(TAG, "riddims of ${t.title}: $list")
         return list
     }
