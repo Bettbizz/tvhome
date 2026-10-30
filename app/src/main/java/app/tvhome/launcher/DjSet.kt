@@ -814,7 +814,7 @@ internal object DjSet {
                     }
                     // a faster next song waits: the playing song climbs to its tempo first, then it starts from
                     // the top (started now, it would play silently through the climb and come in halfway through)
-                    if (faster && !urgent && cur.beatBpm > 0) {
+                    if (faster && !urgent && cur.beatBpm > 0 && nextBpm / heardNow <= 1.04) {
                         speedingUpMs = speedUpMs(heardNow, nextBpm)
                         send("speedto ${cur.name} ${"%.2f".format(java.util.Locale.US, cur.beatBpm * nextBpm / heardNow)} $speedingUpMs")
                         Log.i(TAG, "speeding up ${cur.track?.title} from ${"%.2f".format(heardNow)} to ${"%.2f".format(nextBpm)} BPM over ${speedingUpMs / 1000} s, then ${n.title}")
