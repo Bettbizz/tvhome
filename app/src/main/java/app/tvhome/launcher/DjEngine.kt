@@ -654,6 +654,9 @@ object DjEngine {
     private val lockErrs = ArrayDeque<Double>()
 
     private val lockSeen = ArrayList<Double>()
+    private var lockMisreads = 0
+    private var lockRun = 0
+    private const val LOCK_SETTLE = 6                 // readings (3 s) for the two beats to come together
 
     private fun phaseLockOnce() {
         Thread.sleep(500)
@@ -662,11 +665,12 @@ object DjEngine {
         if (from == null || to == null || now < lockFrom || now > lockUntil || from.beatFrames <= 0 || to.beatFrames <= 0) {
             lockErrs.clear()
             // how close the two songs' beats were over the blend, for the log
-            if (lockSeen.isNotEmpty()) {
-                val v = lockSeen.sorted()
-                out("lock ${v[v.size / 2].toInt()} ms typical, ${v.last().toInt()} ms worst, ${v.size} readings")
-                lockSeen.clear()
+            if (lockSeen.size > LOCK_SETTLE) {
+                val first = lockSeen.take(LOCK_SETTLE).maxOrNull() ?: 0.0
+                val v = lockSeen.drop(LOCK_SETTLE).sorted()
+                out("lock ${v[v.size / 2].toInt()} ms typical, ${v.last().toInt()} ms worst, ${first.toInt()} ms at the start, $lockMisreads misreads, ${v.size} readings")
             }
+            lockSeen.clear(); lockMisreads = 0; lockRun = 0
             return
         }
         val hF = heardBeat(from) ?: return
@@ -675,7 +679,11 @@ object DjEngine {
         var e = (hT - hF) % beatOut
         if (e > beatOut / 2) e -= beatOut
         if (e < -beatOut / 2) e += beatOut
-        lockErrs.addLast(e); while (lockErrs.size > 3) lockErrs.removeFirst()
+        // once settled, a reading far off is another drum taken for the beat (often half a beat away), not a real slip:
+        // left out, unless they keep coming
+        if (lockSeen.size >= LOCK_SETTLE && abs(e) > beatOut * 0.12 && lockRun < 5) { lockRun++; lockMisreads++; return }
+        lockRun = 0
+        lockErrs.addLast(e); while (lockErrs.size > 5) lockErrs.removeFirst()
         val em = lockErrs.sorted()[lockErrs.size / 2]
         lockSeen.add(abs(em) * 1000.0 / SR)
         val en = (em / beatOut).coerceIn(-0.5, 0.5)              // > 0: the new song's beat is late
@@ -731,11 +739,17 @@ object DjEngine {
         return outClock + (db - d.pos) / rate
     }
 
-    /** Output clock at which the deck's most recent beat (by its onsets over the last 4 s) is heard. */
+    /**
+     * Output clock at which the deck's most recent beat is heard: by its kick (the low band's onsets over the last 8 s:
+     * voices and hi-hats don't move it), or all its onsets where it has hardly any kick.
+     */
     private fun heardBeat(d: Deck): Double? {
         val cap = d.cap
-        val (k0, env) = envelope(d, cap - SR * 4, cap) ?: return null
-        val (_, ph) = comb(env, d.beatFrames / BLOCK)
+        val (k0, env) = envelope(d, cap - SR * 8, cap) ?: return null
+        val low = FloatArray(env.size) { d.envLow[((k0 + it) % ENV).toInt()] }
+        val (sLow, phLow) = comb(low, d.beatFrames / BLOCK)
+        val kick = low.average() > 0 && sLow > 1.5 * low.average()
+        val ph = if (kick) phLow else comb(env, d.beatFrames / BLOCK).second
         var beat = (k0 + ph) * BLOCK
         while (beat + d.beatFrames < cap) beat += d.beatFrames
         val rate = d.rate.at(outClock) * (1 + d.corr)
