@@ -652,11 +652,22 @@ object DjEngine {
 
     private val lockErrs = ArrayDeque<Double>()
 
+    private val lockSeen = ArrayList<Double>()
+
     private fun phaseLockOnce() {
         Thread.sleep(500)
-        val from = mixFrom ?: return; val to = mixTo ?: return
+        val from = mixFrom; val to = mixTo
         val now = outClock
-        if (now < lockFrom || now > lockUntil || from.beatFrames <= 0 || to.beatFrames <= 0) { lockErrs.clear(); return }
+        if (from == null || to == null || now < lockFrom || now > lockUntil || from.beatFrames <= 0 || to.beatFrames <= 0) {
+            lockErrs.clear()
+            // how close the two songs' beats were over the blend, for the log
+            if (lockSeen.isNotEmpty()) {
+                val v = lockSeen.sorted()
+                out("lock ${v[v.size / 2].toInt()} ms typical, ${v.last().toInt()} ms worst, ${v.size} readings")
+                lockSeen.clear()
+            }
+            return
+        }
         val hF = heardBeat(from) ?: return
         val hT = heardBeat(to) ?: return
         val beatOut = from.beatFrames / from.rate.at(now)
@@ -665,6 +676,7 @@ object DjEngine {
         if (e < -beatOut / 2) e += beatOut
         lockErrs.addLast(e); while (lockErrs.size > 3) lockErrs.removeFirst()
         val em = lockErrs.sorted()[lockErrs.size / 2]
+        lockSeen.add(abs(em) * 1000.0 / SR)
         val en = (em / beatOut).coerceIn(-0.5, 0.5)              // > 0: the new song's beat is late
         val tight = abs(em) < SR * 0.004
         synchronized(lock) {
