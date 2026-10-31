@@ -19,7 +19,10 @@ jobs:
         run: |
           pip install --quiet huggingface_hub
           python - <<'EOF'
-          from huggingface_hub import upload_folder
+          import os
+          from huggingface_hub import HfApi, upload_folder
+          # the song pool saves itself to a private dataset with this same token, kept as a secret of the Space
+          HfApi().add_space_secret("Brianbizz/bizzfy-dj-brain", "HF_TOKEN", os.environ["HF_TOKEN"])
           upload_folder(folder_path="brain", repo_id="Brianbizz/bizzfy-dj-brain", repo_type="space",
                         ignore_patterns=["__pycache__/*", "*.pyc"], commit_message="Deploy from GitHub")
           EOF
