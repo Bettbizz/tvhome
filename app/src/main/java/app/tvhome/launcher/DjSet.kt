@@ -1055,6 +1055,8 @@ internal object DjSet {
         live = 1 - live
         next = null
         songNo++
+        // after a cut the set holds the tempo that came in (read from the sound), not the one before it
+        if (lastStyle != "blend" && lastStyle != "quick") { heldBpm = 0.0; tempoStepSong = songNo }
         // every TEMPO_STEP_SONGS songs: the song that just came in climbs slowly, then the set holds the new tempo
         decks[live].let { d ->
             if (songNo - tempoStepSong >= TEMPO_STEP_SONGS && heldBpm > 0 && d.beatBpm > 0) {
@@ -1156,7 +1158,17 @@ internal object DjSet {
                 }
                 if (added.isNotEmpty() && running) {
                     Log.i(TAG, "songs: +${added.size} ($atTempo at the tempo on Deezer) from artists related to ${from.joinToString()}")
-                    h?.post { pool.addAll(added) }
+                    h?.post {
+                        pool.addAll(added)
+                        // the scan found songs at the tempo: a next song chosen for want of one gives way
+                        val n = next
+                        val nb = n?.let { DjMusic.info(a, it, fetch = false)?.bpm }?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
+                        if (atTempo > 0 && state == State.IDLE && cueUntil == 0L && n != null && n.riddim == null && heldBpm > 0 &&
+                            (nb == null || nb !in (heldBpm - TEMPO_DOWN)..(heldBpm + TEMPO_SLIP))) {
+                            next = null; cueUri = null
+                            decks[live].mixAtMs = 0; decks[live].chorusEndMs = 0
+                        }
+                    }
                     if (DjBrain.useBrain(a)) {
                         DjBrain.prefill(a, added); DjStyle.fill(a, added)
                         for (t in added) { t.bpm = null; lookup(t) }
