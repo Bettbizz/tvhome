@@ -102,6 +102,8 @@ internal object DjSet {
     private var mixLen = 0L                                     // ms the engine's transition takes (for the faders)
     private var lastStyle = ""
     private var mixStartAt = 0L
+    private var dropFor: String? = null                         // the song the drop being prepared is for
+    @Volatile private var dropId = 0
     @Volatile private var pendingDrop: List<java.io.File>? = null   // voice pieces ready for the coming mix                                 // uptime when it starts (later than the command for a chorus)
 
     private var seedUri: String? = null
@@ -334,7 +336,7 @@ internal object DjSet {
                 } catch (_: Throwable) {
                 }
                 ready.offer("error engine ended")
-                if (running) { running = false; status = ""; say("AI DJ stopped (sound engine ended)") }
+                if (running && stream === s) { running = false; status = ""; say("AI DJ stopped (sound engine ended)") }
             }.start()
             val first = ready.poll(20, java.util.concurrent.TimeUnit.SECONDS)
             if (first != "ready") { Log.w(TAG, "engine start: $first"); closeEngine(); false } else true
@@ -453,10 +455,11 @@ internal object DjSet {
     }
 
     private fun startOn(d: Deck, t: Track, cue: Boolean = false): Boolean {
-        if (!cue) { remember(t); if (cueUntil > 0) { cueUntil = 0; send("cue ${d.name} 0") } }
+        if (!cue && cueUntil > 0) { cueUntil = 0; send("cue ${d.name} 0") }
         val a = app ?: return false
         val ok = SpotifyApi.play(a, d.api, d.device ?: return false, t.uri, 0)
         if (ok) {
+            if (!cue) remember(t)
             send("hint ${d.name} ${t.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0}")
             d.beatBpm = 0.0; d.downbeatAt = 0L
             d.track = t; d.progressMs = 0; d.durationMs = 0; d.progressAt = SystemClock.uptimeMillis(); d.playing = true; d.lagMs = 0; d.readAt = 0
@@ -473,10 +476,23 @@ internal object DjSet {
 
     private fun cue(d: Deck, t: Track) {
         cueUri = t.uri
-        if (!startOn(d, t, cue = true)) return
+        if (!startOn(d, t, cue = true)) { cueUri = null; reviveDeck(d); return }
         send("cue ${d.name} 1")
         cueUntil = SystemClock.uptimeMillis() + CUE_MS
         Log.i(TAG, "cue ${t.title} on deck ${d.name}")
+        prepareDrop(decks[live].track, t)
+    }
+
+    // The TV closes a Spotify left idle: an idle deck is looked at every 20 s and started again, and a song it refused
+    // waits for it (it isn't thrown away)
+    private var reviveAt = 0L
+
+    private fun reviveDeck(d: Deck) {
+        val a = app ?: return
+        val now = SystemClock.uptimeMillis()
+        if (now - reviveAt < 20_000) return
+        reviveAt = now
+        Thread { if (d.api == "main") DjDeck.wakeMain(a) else DjDeck.wake(a) }.start()
     }
 
     private fun endCue(d: Deck) {
@@ -764,6 +780,7 @@ internal object DjSet {
         val now = SystemClock.uptimeMillis()
         val cur = decks[live]; val other = decks[1 - live]
         if (cueUntil > 0 && now >= cueUntil) endCue(other)
+        if (other.api == "main") reviveDeck(other)
         // every 10 s; every 2 s in the last stretch before a mix and around the end of a song
         val soon = state != State.IDLE || (cur.mixAtMs > 0 && cur.progressMs > cur.mixAtMs - 45_000) ||
             (cur.durationMs > 0 && cur.durationMs - cur.progressMs < 45_000)
@@ -802,7 +819,6 @@ internal object DjSet {
                     mixNow = false
                     val n = next!!
                     lookup(n)
-                    markPlayed(n)
                     if (nextBpm > 0 && !(n.riddim != null && n.riddim == cur.track?.riddim)) {
                         if (heldBpm > 0 && nextBpm > heldBpm + 1.0) {
                             tempoStepAt = now; heldBpm = nextBpm
@@ -819,14 +835,15 @@ internal object DjSet {
                         send("speedto ${cur.name} ${"%.2f".format(java.util.Locale.US, cur.beatBpm * nextBpm / heardNow)} $speedingUpMs")
                         Log.i(TAG, "speeding up ${cur.track?.title} from ${"%.2f".format(heardNow)} to ${"%.2f".format(nextBpm)} BPM over ${speedingUpMs / 1000} s, then ${n.title}")
                         setState(State.SPEEDING_FIRST)
-                    } else if (startOn(other, n)) { setState(State.STARTING_NEXT); prepareDrop(cur.track, n) } else next = null
+                    } else if (startOn(other, n)) { markPlayed(n); setState(State.STARTING_NEXT); if (dropFor != n.uri) prepareDrop(cur.track, n) }
+                    else { Log.w(TAG, "deck ${other.name} didn't take ${n.title}: waking it"); reviveDeck(other) }
                 }
                 status = "Now: ${cur.track?.title} · ${bpmText(cur.track)}  →  Next: ${next?.title ?: "choosing…"} · ${bpmText(next)}"
             }
             State.SPEEDING_FIRST -> if (now - stateSince > speedingUpMs + 800) {
                 val n = next
-                if (n != null && startOn(other, n)) { setState(State.STARTING_NEXT); prepareDrop(cur.track, n) }
-                else { next = null; setState(State.IDLE) }
+                if (n != null && startOn(other, n)) { markPlayed(n); setState(State.STARTING_NEXT); if (dropFor != n.uri) prepareDrop(cur.track, n) }
+                else { reviveDeck(other); setState(State.IDLE) }
             }
             State.STARTING_NEXT -> {
                 refresh(other, 1_000)
@@ -895,7 +912,7 @@ internal object DjSet {
         val fx = if (matchedOk) listOf("clean-echo", "clean-echo", "clean-filter", "clean-dub").random() else "none"
         send("mix ${cur.name} ${other.name} $style $bars $fx $inMs")
         mixStartAt = SystemClock.uptimeMillis() + inMs
-        playDrop(inMs + 600)
+        playDrop(inMs)
         lastStyle = style
         mixLen = inMs + when (style) {
             "blend" -> (bars * barSec * 1000).toLong(); "quick" -> (8 * barSec * 1000).toLong(); "cut" -> (2 * barSec * 1000).toLong()
@@ -912,6 +929,8 @@ internal object DjSet {
      */
     private fun prepareDrop(prev: Track?, next: Track) {
         pendingDrop = null
+        dropFor = next.uri
+        val id = ++dropId
         val a = app ?: return
         if (!DjVoice.enabled(a) || !DjVoice.hasKey(a)) { Log.i(TAG, "voice drop: off or no key"); return }
         // always on the first changeover of a set (the DJ introduces itself) and on every new riddim; else 1 in 3
@@ -925,6 +944,8 @@ internal object DjSet {
         Thread {
             val files = DjVoice.prepare(a, voice, parts)
             Log.i(TAG, "voice drop: ${parts.joinToString(" | ")} (${files.size}/${parts.size} pieces, ${DjVoice.charsThisMonth(a)} chars this month)")
+            if (id != dropId) return@Thread                  // too late for its mix: never spoken over a later one
+            files.forEach { send("voicepre ${it.path}") }
             pendingDrop = files
         }.start()
     }
@@ -939,16 +960,17 @@ internal object DjSet {
     }
 
     /**
-     * Speak the prepared drop as the changeover starts, in time with the music: the dip starts a beat before, the
-     * voice comes in on a downbeat, each next phrase waits for the next beat, and the music comes back on a beat.
+     * Speak the prepared drop as the changeover starts, in time with the music: the dip starts at once, the
+     * voice comes in on the first beat, each next phrase waits for the next beat, and the music comes back on a beat.
      */
     private fun playDrop(delayMs: Long) {
+        dropId++
         val files = pendingDrop ?: return
         pendingDrop = null
         if (files.isEmpty()) return
         main.postDelayed({
             if (!running) return@postDelayed
-            val toDown = untilBeat(true).let { if (it < 300) it + (240000 / decks[live].beatBpm.coerceAtLeast(60.0)).toLong() else it }
+            val toDown = untilBeat(false).let { if (it < 200) it + (60000 / decks[live].beatBpm.coerceAtLeast(60.0)).toLong() else it }
             send("duck 0.9 ${(toDown - 50).coerceIn(250, 600)}")   // a gentle 10 % dip: the music stays full under the voice
             main.postDelayed({
                 playVoice(files, gapMs = { untilBeat(false).coerceAtLeast(120) }) {

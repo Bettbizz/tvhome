@@ -357,6 +357,10 @@ object DjEngine {
             }
             // the DJ's voice: voice <mp3 path> <dB above the music>
             "voice" -> c.getOrNull(1)?.let { voice(it, c.getOrNull(2)?.toDoubleOrNull() ?: 6.0) }
+            // decoded ahead, so the piece starts the moment it's asked for: voicepre <mp3 path>
+            "voicepre" -> c.getOrNull(1)?.let { p ->
+                Thread { try { decode(p)?.let { if (voicePre.size > 8) voicePre.clear(); voicePre[p] = it } } catch (_: Throwable) {} }.start()
+            }
             // the TV's own speakers: local 0 (silent, e.g. while you listen on the phone) or local 1
             "local" -> outTrack?.setVolume(if (c.getOrNull(1) == "0") 0f else 1f)
             "stop" -> running = false
@@ -367,6 +371,7 @@ object DjEngine {
 
     @Volatile private var voiceBuf: FloatArray? = null     // mono, at SR, already at its level
     private var voicePos = 0
+    private val voicePre = java.util.concurrent.ConcurrentHashMap<String, FloatArray>()
     @Volatile private var musicPow = 0.0                   // the mix's loudness (mean square, ~3 s average), before the voice
 
     /**
@@ -377,7 +382,7 @@ object DjEngine {
     private fun voice(path: String, overDb: Double) {
         Thread {
             try {
-                val pcm = decode(path) ?: run { out("voicefail $path"); return@Thread }
+                val pcm = voicePre.remove(path) ?: decode(path) ?: run { out("voicefail $path"); return@Thread }
                 val w = SR / 20
                 val pw = DoubleArray(pcm.size / w) { k -> var s = 0.0; for (i in k * w until (k + 1) * w) s += pcm[i] * pcm[i]; s / w }
                 val top = pw.maxOrNull() ?: 0.0
