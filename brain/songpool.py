@@ -23,8 +23,25 @@ SAVE_EVERY_S = 300
 MAX_SONGS = 200000
 # Deezer's related artists leave a small style within a step or two (Genge became Nigerian pop, Soft riddim Brazilian), so
 # these styles are exactly their artists, and more songs come from more names here
-GENGE = ["Jua Cali", "Nonini", "Nameless", "E-Sir", "Pilipili", "Wahu", "Mejja", "Longombas", "Kleptomaniax", "Big Pin",
-         "Deux Vultures", "Circuit & Jay A"]
+GENGE = ["Jua Cali", "Juacali", "Nonini", "Nameless", "E-Sir", "Pili Pili", "Pilipili", "Wahu", "Mejja", "Longombas", "Kleptomaniax",
+         "Big Pin", "Bigpin", "Deux Vultures", "Circuit & Jay A", "Jimwat", "P-Unit", "Amani", "Redsan", "Necessary Noize",
+         "Necessary Noise", "Nazizi", "Prezzo", "Czars", "K-South", "Kalamashaka", "Gidi Gidi", "Gidigidi", "Mr. Googz", "Vinnie Banton",
+         "Jaguar", "Madtraxx", "Kunguru", "Abbas Kubaff", "Hardstone", "Poxi Presha"]
+# Old-school Kenyan songs named by Wikipedia (Genge, Boomba music, Kenyan hip-hop), Music in Africa, Mdundo and the Best of Kenyan
+# Local Classics album. Many of these names find a stranger on Deezer, so an artist is only taken from one of their own songs.
+GENGE_SONGS = [("Nonini", "Manzi wa Nairobi"), ("Nonini", "Moyoni"), ("Nonini", "Kadhaa"), ("Nonini", "We Kamu"),
+               ("Jua Cali", "Ruka"), ("Jua Cali", "Bongo La Biashara"), ("Jua Cali", "Ngeli Ya Genge"), ("Jua Cali", "Kiasi"),
+               ("Jua Cali", "Bidii Yangu"), ("Jua Cali", "Kwaheri"), ("Jua Cali", "Nipe Asali"), ("Pili Pili", "Morale"),
+               ("Pili Pili", "Kamata Dame"), ("Jimwat", "Under 18"), ("Jimwat", "Sitoi Kitu Kidogo"), ("P-Unit", "Kare"),
+               ("Kleptomaniax", "Chini ya Maji"), ("Kleptomaniax", "Tuendelee"), ("Nameless", "Ninanoki"), ("Nameless", "Sinzia"),
+               ("Nameless", "Holiday"), ("E-Sir", "Boomba Train"), ("E-Sir", "Moss Moss"), ("E-Sir", "Leo Ni Leo"),
+               ("Amani", "Talk to You"), ("Amani", "Bad Boy"), ("Wahu", "Sitishiki"), ("Longombas", "Vuta Pumz"),
+               ("Big Pin", "Natafuta"), ("Big Pin", "Talk To You"), ("Mejja", "Landlord"), ("Mejja", "Siaka"), ("Mejja", "Chini Chini"), ("Redsan", "Ma Babie"), ("Redsan", "Calling Out"),
+               ("Necessary Noize", "Bless Ma Room"), ("Necessary Noize", "Tension"), ("Necessary Noize", "Kenyan Gal"),
+               ("Nazizi", "Gai Fafa"), ("Prezzo", "Let's Get Down"), ("Czars", "Amka Ukatike"), ("K-South", "Tabia Mbaya"),
+               ("K-South", "Nairoberry"), ("K-South", "Kapuka"), ("Kalamashaka", "Tafsiri Hii"), ("Gidi Gidi", "Unbwogable"),
+               ("Gidi Gidi", "Ting Badi Malo"), ("Hardstone", "Uhiki"), ("Poxi Presha", "Dhako Kelo"), ("Jaguar", "Kigeugeu"),
+               ("Mr. Googz", "Githurai"), ("Deux Vultures", "Monalisa"), ("Madtraxx", "Get Down"), ("Abbas Kubaff", "Makanga")]
 AMAPIANO = ["Kabza De Small", "DJ Maphorisa", "Focalistic", "Major League DJz", "Uncle Waffles", "Tyler ICU", "Vigro Deep",
             "Mellow & Sleazy", "DBN Gogo", "Young Stunna", "Kamo Mphela", "Sha Sha", "Lady Du", "MFR Souls", "De Mthuda",
             "Busta 929", "Daliwonga", "Mas Musiq", "Felo Le Tee", "Myztro", "Ch'cco", "Scotts Maphuma", "TitoM", "Yuppe",
@@ -42,7 +59,7 @@ SOCA = ["Machel Montano", "Bunji Garlin", "Destra Garcia", "Kes", "Iwer George",
 STYLES = {
     "amapiano": {"artists": AMAPIANO},
     "bongo": {"artists": BONGO},
-    "genge": {"artists": GENGE},
+    "genge": {"artists": GENGE, "songs": GENGE_SONGS},
     "dancehall": {"playlists": ["dancehall"]},
     "roots": {"playlists": ["roots reggae"]},
     "soft": {"playlists": ["one drop riddim", "lovers rock reggae"]},
@@ -140,7 +157,18 @@ def seeds(style):
             tracks += items(dz(f"/playlist/{p['id']}/tracks?limit=100"))
     if "chart" in cfg:
         tracks += items(dz(f"/chart/{cfg['chart']}/tracks?limit=100"))
-    for name in cfg.get("artists", []):
+    for artist, title in cfg.get("songs", []):
+        for t in items(dz("/search?limit=10&q=" + requests.utils.quote(f"{artist} {title}"))):
+            if norm(artist) in norm(t["artist"]["name"]) and norm(title) in norm(t["title"]):
+                tracks.append(t)
+                artists.add(t["artist"]["id"])
+                break
+    for artist in dict.fromkeys(a for a, _ in cfg.get("songs", [])):         # Deezer's search misses songs it has: look in each namesake's own
+        titles = [norm(t) for a, t in cfg["songs"] if a == artist]
+        for hit in items(dz("/search/artist?limit=5&q=" + requests.utils.quote(artist))):
+            if norm(artist) in norm(hit["name"]) and any(t in norm(s["title"]) for t in titles for s in items(dz(f"/artist/{hit['id']}/top?limit=100"))):
+                artists.add(hit["id"])
+    for name in [] if "songs" in cfg else cfg.get("artists", []):
         hits = items(dz("/search/artist?limit=5&q=" + requests.utils.quote(name)))
         hit = next((a for a in hits if norm(a["name"]) == norm(name)), hits[0] if hits else None)
         if hit:
