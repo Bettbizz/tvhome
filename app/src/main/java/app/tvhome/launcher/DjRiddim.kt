@@ -211,7 +211,8 @@ internal object DjRiddim {
         val doneN = done.map { norm(it) }.toSet()
         val names = LinkedHashSet<String>()
         val chosenNow = DjMusic.chosenGenres(ctx)
-        val wanted = when {
+        // the riddim playing decides when the catalogue knows it: a genre taken from one song can say dancehall on a reggae riddim
+        val wanted = done.toList().asReversed().firstNotNullOfOrNull { inCatalogue(ctx, it)?.optString("style")?.takeIf { s -> s.isNotBlank() } } ?: when {
             -7L in chosenNow -> "soca"
             DjMusic.SOFT_RIDDIM in chosenNow || DjMusic.ROOTS in chosenNow -> "reggae"
             DjMusic.DANCEHALL in chosenNow || style == "dancehall" -> "dancehall"
