@@ -107,7 +107,8 @@ internal object DjSet {
     @Volatile private var pendingDrop: List<java.io.File>? = null   // voice pieces ready for the coming mix                                 // uptime when it starts (later than the command for a chorus)
 
     private var seedUri: String? = null
-    // tempo is held: every next song is at it or at most 2 BPM below (and sped up to it), never above; every
+    // tempo is held: every next song is at it or at most 4 BPM below (brought up to it before it's heard), never
+    // above; only a song being heard climbs slowly (SPEED_UP_BPM_PER_S): every
     // TEMPO_STEP_SONGS songs the playing song climbs slowly by TEMPO_STEP_BPM and the set holds there
     private var tempoStepSong = 0                               // the song number of the last step (or tempo jump)
     private var heldBpm = 0.0                                   // the tempo the set holds (0: not known yet)
@@ -119,7 +120,7 @@ internal object DjSet {
     }
     private const val TEMPO_STEP_SONGS = 10
     private const val TEMPO_STEP_BPM = 2.0
-    private const val TEMPO_DOWN = 2.0                          // how far below the tempo held the next song may be
+    private const val TEMPO_DOWN = 4.0                          // how far below the tempo held the next song may be
     private const val TEMPO_SLIP = 0.3                          // a reading this far above it still counts as at it
     /** The fastest the set may go right now (0: not known yet). */
     private fun tempoLimit() = if (heldBpm > 0) heldBpm + TEMPO_SLIP else 0.0
@@ -837,7 +838,7 @@ internal object DjSet {
                         if (heldBpm > 0 && nextBpm > tempoLimit()) {
                             tempoStepSong = songNo; heldBpm = nextBpm        // can't be matched: a cut, the set starts over here
                             Log.i(TAG, "tempo jumps to ${"%.1f".format(nextBpm)}: too far to match")
-                        } else if (heldBpm <= 0 || nextBpm < heldBpm / 1.03) {
+                        } else if (heldBpm <= 0 || nextBpm < heldBpm - TEMPO_DOWN - 0.5) {
                             heldBpm = nextBpm
                             Log.i(TAG, "tempo now held at ${"%.1f".format(nextBpm)}")
                         }

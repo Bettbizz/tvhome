@@ -71,7 +71,7 @@ object DjEngine {
     private const val WS_N = 1024                     // key lock slice (21 ms), hop half of it, search +-4 ms
     private const val WS_HOP = WS_N / 2
     private const val WS_SEARCH = 192
-    private const val KEY_LOCK_FROM = 0.031           // key lock only this far off a song's own speed (beyond any match)
+    private const val KEY_LOCK_FROM = 0.056           // key lock only this far off a song's own speed (beyond any match)
     private val hann = FloatArray(WS_N) { (0.5 - 0.5 * Math.cos(2 * Math.PI * it / WS_N)).toFloat() }
 
     /** A value that follows timed ramps (output-clock frames); before the first ramp it holds `base`. */
@@ -602,7 +602,8 @@ object DjEngine {
             val need = fromSpeed / rate
             if (need <= 1.04 && (limit <= 0 || gT.bpm <= limit)) { out("needup ${"%.5f".format(need)} ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)}"); return }
         }
-        val close = rate >= 0.9995 && ln(rate) < 0.03             // speed up by 3 % at most; further apart, no beatmatch
+        // a new song up to 4 BPM slower is brought up to tempo at once, before it's heard; further apart, no beatmatch
+        val close = rate >= 0.9995 && (ln(rate) < 0.03 || gF.bpm * fromSpeed - gT.bpm <= 4.5)
         val r = if (close) maxOf(1.0, rate) else 1.0
         synchronized(lock) {
             val fromRate = from.rate.at(outClock)

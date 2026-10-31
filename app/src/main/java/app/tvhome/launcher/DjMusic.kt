@@ -205,12 +205,12 @@ internal object DjMusic {
             ?: curG?.let { g -> left.filter { genreOf(it) in family(setOf(g)) || genreOf(it) == 0L } }?.takeIf { it.isNotEmpty() }
                 ?.also { if (chosen0.isNotEmpty()) Log.i(TAG, "genres: ${it.size} songs left near the genre playing") }
             ?: left
-        // tempo first, strictly: the next song is at the tempo playing or at most 2 BPM below it (it's then sped up to
+        // tempo first, strictly: the next song is at the tempo playing or at most 4 BPM below it (it's then sped up to
         // it), never above; closest first, a wider window only when no song that close is left
         val tempoPool = if (tempoNow <= 0) left else {
             val withBpm = left.mapNotNull { t -> info(ctx, t, fetch = false)?.bpm?.takeIf { it > 0 }?.let { t to fold(it) } }
             val now = fold(tempoNow)
-            listOf(1.0, 2.0).asSequence()
+            listOf(1.0, 2.0, 3.0, 4.0).asSequence()
                 .map { tol -> withBpm.filter { val d = it.second - now; d <= maxUp && d >= -tol }.map { it.first } }
                 .firstOrNull { it.isNotEmpty() }?.also { p -> inReach = true; Log.i(TAG, "tempo ${"%.1f".format(now)}: ${p.size} songs within reach") }
                 // none within reach: the closest ones, not any song (a faster one costs more: it can't be matched)
