@@ -501,6 +501,7 @@ internal object DjSet {
 
     private fun cue(d: Deck, t: Track) {
         cueUri = t.uri
+        lookup(t)                                            // the engine then measures around its tempo, not from nothing
         if (!startOn(d, t, cue = true)) { cueUri = null; reviveDeck(d); return }
         send("cue ${d.name} 1")
         cueUntil = SystemClock.uptimeMillis() + CUE_MS
@@ -545,8 +546,9 @@ internal object DjSet {
     }
 
     private fun lookup(t: Track) {
-        if (t.bpm != null) return
+        if ((t.bpm ?: 0.0) > 0) return
         val a = app ?: return
+        DjBrain.checkBpmNow(a, t)
         // with the analysis service, only what it has already answered (the TV doesn't fetch or analyse)
         DjMusic.info(a, t, fetch = !DjBrain.useBrain(a))?.let { t.bpm = it.bpm }
     }

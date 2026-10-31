@@ -32,12 +32,15 @@ internal object DjRiddim {
         if (read.size < 3) return
         fun near(a: Double, b: Double) = Math.abs(a / b - 1) < 0.02
         val best = read.map { it.third }.maxWithOrNull(compareBy<Double> { c -> read.count { near(it.third, c) } }.thenBy { -Math.abs(it - 95) }) ?: return
+        // all of them reading 105-150 together is the same false pulse in every song: 4/3 of the riddim's real tempo
+        val truth = if (best in 105.0..150.0) best * 0.75 else best
         val e = p.edit()
+        // one instrumental, one tempo: a song read otherwise (or not at all) takes the riddim's
         for ((t, o, b) in read) {
-            if (near(b, best)) continue
-            val fix = listOf(b * 0.75, b * 4 / 3, b * 1.5, b / 1.5).map { DjMusic.fold(it) }.firstOrNull { near(it, best) } ?: continue
-            e.putString(t.uri, o.put("bpm", fix).toString())
-            Log.i(TAG, "riddim tempo: ${t.title} ${"%.1f".format(b)} -> ${"%.1f".format(fix)} (the riddim's ${"%.1f".format(best)})")
+            if (near(b, truth)) continue
+            e.putString(t.uri, o.put("bpm", truth).toString())
+            t.bpm = truth
+            Log.i(TAG, "riddim tempo: ${t.title} ${"%.1f".format(b)} -> ${"%.1f".format(truth)} (the riddim's)")
         }
         e.apply()
     }

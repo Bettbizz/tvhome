@@ -120,6 +120,11 @@ internal object DjBrain {
      * A song's BPM (in the 75-150 range): Deezer's or the measured one, whichever bpmSource says, the other when it
      * has none. Deezer's figure is kept as "dz" in dj_music (looked up once per song), the measured one as "measured".
      */
+    fun checkBpmNow(ctx: Context, t: DjSet.Track) {
+        val o = ctx.getSharedPreferences("dj_music", Context.MODE_PRIVATE).getString(t.uri, null)?.let { JSONObject(it) } ?: return
+        if (o.has("dz")) checkBpm(ctx, t)                     // nothing to look up: a saved tempo is corrected at once
+    }
+
     private fun checkBpm(ctx: Context, t: DjSet.Track) {
         val p = ctx.getSharedPreferences("dj_music", Context.MODE_PRIVATE)
         val o = p.getString(t.uri, null)?.let { JSONObject(it) } ?: return
