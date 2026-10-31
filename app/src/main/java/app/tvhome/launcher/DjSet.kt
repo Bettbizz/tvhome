@@ -705,7 +705,8 @@ internal object DjSet {
                 return
             }
         }
-        Log.i(TAG, "next after ${describe(cur)}: ${describe(next)} (arc ${"%.2f".format(DjMusic.energyTarget(songNo + 1))})")
+        val gap = cur?.let { c -> next?.let { DjMusic.drumGap(a, c, it) } }
+        Log.i(TAG, "next after ${describe(cur)}: ${describe(next)} (arc ${"%.2f".format(DjMusic.energyTarget(songNo + 1))}, drums ${gap?.let { "%.2f".format(it) } ?: "?"})")
     }
 
     /** In the background: the next riddim for the riddim mix, at an energy and tempo close to what's playing. */

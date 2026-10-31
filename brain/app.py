@@ -81,6 +81,34 @@ def norm(v, lo, hi):
     return float(min(1.0, max(0.0, (v - lo) / (hi - lo))))
 
 
+def drum_pattern(y, sr, beats, hop=512):
+    """The groove as one bar: kick, snare and hat bands on 16 steps (48 numbers, each band's shape around 1), beats
+    tracked on the same hop. Songs at one tempo can still have very different drums; DjMusic compares these."""
+    import librosa
+    if len(beats) < 16:
+        return None
+    S = np.abs(librosa.stft(y, n_fft=1024, hop_length=hop)) ** 2
+    f = librosa.fft_frequencies(sr=sr, n_fft=1024)
+    flux = []
+    for lo, hi in ((20, 150), (200, 2500), (5000, 11000)):
+        e = np.log1p(S[(f >= lo) & (f < hi)].sum(0) * 100)
+        flux.append(np.maximum(0, np.diff(e, prepend=e[0])))
+    flux = np.array(flux)
+    steps = np.zeros((3, 16))
+    n = np.zeros(16)
+    for i in range(len(beats) - 1):
+        a, b = beats[i], beats[i + 1]
+        for s in range(4):
+            t0 = a + (b - a) * s / 4
+            t1 = a + (b - a) * (s + 1) / 4
+            k = (i % 4) * 4 + s
+            steps[:, k] += flux[:, int(t0):max(int(t0) + 1, int(t1))].max(1)
+            n[k] += 1
+    steps /= np.maximum(n, 1)
+    pat = steps / (steps.mean(1, keepdims=True) + 1e-9)
+    return [round(float(v), 2) for v in pat.flatten()]
+
+
 def analyze_audio(url):
     import librosa
     import tempfile
@@ -121,7 +149,7 @@ def analyze_audio(url):
     swing_db = 20 * np.log10(max(1e-6, np.percentile(rms, 95)) / max(1e-6, np.percentile(rms, 10)))
     energy = (0.30 * norm(loud_db, -26, -8) + 0.25 * norm(onset_rate, 1.5, 6.0) + 0.20 * norm(centroid, 1200, 3500)
               + 0.10 * norm(flux, 0.8, 2.5) + 0.15 * (1 - norm(swing_db, 4, 16)))
-    return {"bpm": bpm, "key": key, "energy": round(float(energy), 3)}
+    return {"bpm": bpm, "key": key, "energy": round(float(energy), 3), "drums": drum_pattern(y, sr, beats)}
 
 
 # ---------------- choruses (LRCLIB synced lyrics) ----------------

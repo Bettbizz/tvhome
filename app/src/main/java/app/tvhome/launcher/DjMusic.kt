@@ -69,6 +69,27 @@ internal object DjMusic {
             .put("artist", f.artistId).put("genre", genre).toString()).apply()
     }
 
+    private fun drums(ctx: Context, uri: String): DoubleArray? = ctx.getSharedPreferences("dj_drums", Context.MODE_PRIVATE)
+        .getString(uri, null)?.split(",")?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 48 }?.toDoubleArray()
+
+    /**
+     * How far apart two songs' drums are (about 0.3 alike, 0.8 very different), from their one-bar patterns (DjBrain):
+     * kick, snare and hats on 16 steps, whichever beat their bars happen to start on. null: not analysed yet.
+     */
+    fun drumGap(ctx: Context, a: DjSet.Track, b: DjSet.Track): Double? {
+        val p = drums(ctx, a.uri) ?: return null
+        val q = drums(ctx, b.uri) ?: return null
+        val weight = doubleArrayOf(1.2, 1.0, 0.5)
+        return listOf(0, 4, 8, 12).minOf { r ->
+            var sum = 0.0
+            for (band in 0 until 3) for (s in 0 until 16) {
+                val d = p[band * 16 + s] - q[band * 16 + (s + r) % 16]
+                sum += weight[band] * d * d
+            }
+            Math.sqrt(sum / 48)
+        }
+    }
+
     /** Whether the last pick found a song at the tempo (false: only the closest ones were left). */
     @Volatile var inReach = true
 
@@ -255,6 +276,9 @@ internal object DjMusic {
                 s += when (steps) { 0 -> 0.0; 1 -> 0.12; 2 -> 0.45; else -> 1.0 }
                 if (steps == 0 && recentKeys.size >= 3 && recentKeys.takeLast(3).all { it == ck }) s += 0.35
             } else s += 0.3
+            // drums: songs at one tempo can still have very different grooves; alike drums blend, a gentle preference
+            // until it's been judged on real mixes
+            s += cur?.let { drumGap(ctx, it, t) }?.let { (it - 0.3).coerceAtLeast(0.0) * 2.0 } ?: 0.2
             // relevance: related artist; same artist twice running is avoided
             if (ci != null && i != null) {
                 if (i.artistId in rel) s -= 0.3

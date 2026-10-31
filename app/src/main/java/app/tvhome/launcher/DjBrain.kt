@@ -150,6 +150,7 @@ internal object DjBrain {
         val energy = ctx.getSharedPreferences("dj_energy", Context.MODE_PRIVATE).edit()
         val keys = ctx.getSharedPreferences("dj_key", Context.MODE_PRIVATE).edit()
         val lyrics = ctx.getSharedPreferences("dj_lyrics", Context.MODE_PRIVATE).edit()
+        val drums = ctx.getSharedPreferences("dj_drums", Context.MODE_PRIVATE).edit()
         for (uri in res.keys()) {
             val o = res.getJSONObject(uri)
             if (o.has("error") && o.optDouble("bpm", 0.0) <= 0) continue        // try again another time
@@ -157,12 +158,13 @@ internal object DjBrain {
                 .put("artist", o.optLong("artist")).put("genre", o.optLong("genre")).put("brain", true).toString())
             val e = o.optDouble("energy", -1.0).takeIf { !it.isNaN() } ?: -1.0
             energy.putFloat(uri, e.toFloat())
+            o.optJSONArray("drums")?.takeIf { it.length() == 48 }?.let { d -> drums.putString(uri, (0 until 48).joinToString(",") { "${d.optDouble(it)}" }) }
             keys.putString(uri, o.optString("key").takeIf { it.isNotEmpty() && it != "null" } ?: "")
             val ch = o.optJSONArray("choruses") ?: JSONArray()
             lyrics.putString(uri, JSONArray((0 until ch.length()).map { i ->
                 val p = ch.getJSONArray(i); JSONObject().put("s", p.getLong(0)).put("e", p.getLong(1))
             }).toString())
         }
-        music.apply(); energy.apply(); keys.apply(); lyrics.apply()
+        music.apply(); energy.apply(); keys.apply(); lyrics.apply(); drums.apply()
     }
 }
