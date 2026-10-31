@@ -29,6 +29,7 @@ import json
 
 import gradio as gr
 
+import riddims
 import songpool
 
 API_KEY = os.environ.get("API_KEY", "")
@@ -237,6 +238,16 @@ def pool_songs(key, query_json):
     return json.dumps(songpool.query(q.get("style", ""), q.get("lo", 0), q.get("hi", 0), min(int(q.get("limit", 200)), 500)))
 
 
+def riddim_list(key, query_json):
+    """Gradio API function: {"style", "lo", "hi", "limit"} -> riddims with their cuts; {"title", "artist"} -> a song's riddims."""
+    if not API_KEY or key != API_KEY:
+        return json.dumps({"error": "bad key"})
+    q = json.loads(query_json)
+    if q.get("title"):
+        return json.dumps(riddims.of_song(q["title"], q.get("artist", "")))
+    return json.dumps(riddims.query(q.get("style", ""), q.get("lo", 0), q.get("hi", 0), min(int(q.get("limit", 50)), 200)))
+
+
 def analyze(key, tracks_json):
     """Gradio API function: analyse up to 20 songs; returns a JSON string {uri: result}."""
     songpool.busy_until[0] = __import__('time').time() + 60        # the walk gives way to the TV
@@ -303,7 +314,7 @@ def speak(key, text, voice):
 
 
 def health():
-    return json.dumps({"ok": True, "cached": len(cache), "voice": True, "pool": songpool.stats()})
+    return json.dumps({"ok": True, "cached": len(cache), "voice": True, "pool": songpool.stats(), "riddims": riddims.stats()})
 
 
 # ZeroGPU hardware expects at least one GPU function to be declared; this one is never called (no GPU is needed)
@@ -324,10 +335,12 @@ with gr.Blocks(title="Bizzfy DJ brain") as demo:
     gr.Button("Analyze", visible=False).click(analyze, [k, t], out, api_name="analyze", concurrency_limit=2)
     gr.Button("Health", visible=False).click(health, [], out, api_name="health")
     gr.Button("Pool", visible=False).click(pool_songs, [k, t], out, api_name="pool")
+    gr.Button("Riddims", visible=False).click(riddim_list, [k, t], out, api_name="riddims")
     v = gr.Textbox(visible=False)
     gr.Button("Speak", visible=False).click(speak, [k, t, v], out, api_name="speak", concurrency_limit=1)
 
 songpool.start(analyze_audio)
+riddims.start(os.environ.get("HF_TOKEN", ""))
 
 if __name__ == "__main__":
     demo.queue(default_concurrency_limit=2).launch()
