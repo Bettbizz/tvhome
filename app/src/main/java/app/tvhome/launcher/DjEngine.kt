@@ -668,7 +668,7 @@ object DjEngine {
             if (lockSeen.size > LOCK_SETTLE) {
                 val first = lockSeen.take(LOCK_SETTLE).maxOrNull() ?: 0.0
                 val v = lockSeen.drop(LOCK_SETTLE).sorted()
-                out("lock ${v[v.size / 2].toInt()} ms typical, ${v.last().toInt()} ms worst, ${first.toInt()} ms at the start, $lockMisreads misreads, ${v.size} readings")
+                out("lock ${v[v.size / 2].toInt()} ms typical, ${v[v.size * 9 / 10].toInt()} ms at 90 %, ${v.last().toInt()} ms worst, ${first.toInt()} ms at the start, $lockMisreads misreads, ${v.size} readings")
             }
             lockSeen.clear(); lockMisreads = 0; lockRun = 0
             return

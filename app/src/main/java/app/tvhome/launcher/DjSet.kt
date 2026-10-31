@@ -121,7 +121,7 @@ internal object DjSet {
     private const val TEMPO_STEP_SONGS = 10
     private const val TEMPO_STEP_BPM = 2.0
     private const val TEMPO_DOWN = 4.0                          // how far below the tempo held the next song may be
-    private const val TEMPO_SLIP = 0.3                          // a reading this far above it still counts as at it
+    private const val TEMPO_SLIP = 0.7                          // a reading this far above it still counts as at it
     private const val TEMPO_RISE = 1.5                          // now and then the next song may be this far above it...
     private fun tempoRise() = (tempoLimit() - heldBpm).coerceAtLeast(TEMPO_SLIP)
     private const val TEMPO_RISE_SONGS = 5                      // ...at most once in this many songs
@@ -479,7 +479,8 @@ internal object DjSet {
     }
 
     // The next song goes on the free deck as soon as the old one has faded out: it plays silently long enough for its
-    // tempo to be measured from the sound, then waits on the deck until the mix, when it starts again from the top
+    // tempo to be measured from the sound, then plays on silently until the mix, when it starts again from the top (a
+    // paused Spotify gets closed by the TV or drops off Spotify's device list: that deck couldn't take the mix)
     private const val CUE_MS = 25_000L
     private var cueUri: String? = null
     private var cueUntil = 0L
@@ -510,7 +511,6 @@ internal object DjSet {
         val a = app ?: return
         cueUntil = 0
         send("cue ${d.name} 0")
-        d.device?.let { SpotifyApi.pause(a, d.api, it) }
         d.playing = false; d.progressMs = 0
         val t = d.track ?: return
         val listed = t.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
