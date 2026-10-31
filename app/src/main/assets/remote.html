@@ -106,7 +106,7 @@ function get(u){return fetch(u).then(r=>r.json())}
 async function go(a,o){await fetch('/api/do?a='+a+'&'+q(o));setTimeout(load,350);setTimeout(load,1200);setTimeout(loadNow,800)}
 function key(k){go('key',{k})}
 function b(label,on,fn){const x=document.createElement('button');x.textContent=label;if(on)x.className='on';x.onclick=fn;return x}
-function killRow(){const r=document.createElement('div');r.className='row';r.style.marginTop='10px';const k=b('⏻ Close everything',0,()=>{if(confirm('Close the AI DJ, both decks and Spotify?'))dj('kill')});k.className='red';r.appendChild(k);return r}
+function killRow(){const r=document.createElement('div');r.className='row';r.style.marginTop='10px';const k=b('⏻ Close everything',0,()=>{if(confirm('Close the AI DJ, both decks and Spotify?'))dj('kill')});k.className='red';r.append(b('🌙 TV off / on',0,()=>fetch('/api/do?a=softoff')),k);return r}
 function fill(id,items){const e=document.getElementById(id);e.innerHTML='';items.forEach(i=>e.appendChild(i))}
 function pref(k,d){try{const v=localStorage.getItem(k);return v==null?d:v=='1'}catch(e){return d}}
 function setPref(k,v){try{localStorage.setItem(k,v?'1':'0')}catch(e){}}

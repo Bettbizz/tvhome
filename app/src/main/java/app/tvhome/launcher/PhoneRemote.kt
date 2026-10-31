@@ -214,6 +214,7 @@ internal object PhoneRemote {
             "volup" -> TvSystem.pressKeys(app, List(i.coerceIn(1, 10)) { "KEYCODE_VOLUME_UP" })
             "voldown" -> TvSystem.pressKeys(app, List(i.coerceIn(1, 10)) { "KEYCODE_VOLUME_DOWN" })
             "mute" -> TvSystem.pressKeys(app, listOf("KEYCODE_VOLUME_MUTE"))
+            "softoff" -> SoftOff.toggle(app)
             "key" -> keys[q["k"]]?.let { InputSwitchService.remoteKey(app, it) }
             "media" -> TvSystem.mediaKey(app, q["k"] ?: "playpause")
             "launch" -> q["p"]?.let { TvSystem.resumeOrLaunch(app, it) }

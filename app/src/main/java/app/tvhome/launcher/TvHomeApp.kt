@@ -12,5 +12,6 @@ class TvHomeApp : Application() {
         SelfRepair.run(this)
         TvSystem.startArcKeeper(this)
         MusicWatcher.start(this)
+        TailscaleKeeper.start(this)
     }
 }

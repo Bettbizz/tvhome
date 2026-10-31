@@ -580,8 +580,23 @@ class InputSwitchService : AccessibilityService() {
         TvMenus.showRecents(this, p)
     }
 
+    private var powerDownAt = 0L
+
     override fun onKeyEvent(event: KeyEvent): Boolean {
         lastInteraction = SystemClock.uptimeMillis()
+        // The remote's power key: soft off / on; held, the real standby
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_14) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) powerDownAt = SystemClock.uptimeMillis()
+            if (event.action == KeyEvent.ACTION_UP) {
+                if (SystemClock.uptimeMillis() - powerDownAt >= SoftOff.HOLD_FOR_STANDBY_MS) SoftOff.standby(this) else SoftOff.toggle(this)
+            }
+            return true
+        }
+        // Soft off: any key brings the picture back, and does nothing else
+        if (SoftOff.on) {
+            if (event.action == KeyEvent.ACTION_UP) SoftOff.wake(this)
+            return true
+        }
         // Any key dismisses the screensaver and is swallowed so it doesn't also act on the app underneath
         if (screensaver != null) {
             if (event.action == KeyEvent.ACTION_UP) hideScreensaver()
