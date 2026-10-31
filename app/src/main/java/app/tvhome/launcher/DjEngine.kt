@@ -635,7 +635,7 @@ object DjEngine {
             barOut = barF / fromRate
             out("matched ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()}")
         }
-        alignDrums(from, to)
+        if (close) alignDrums(from, to)
     }
 
     /**

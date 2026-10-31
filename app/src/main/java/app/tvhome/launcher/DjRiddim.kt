@@ -14,6 +14,9 @@ import java.net.URLEncoder
  * The searching is done on Deezer (its public catalogue has the same riddim albums, with popularity, and no tight
  * request allowance); Spotify is only asked for each song that will actually play (to get its Spotify id), or as a
  * fallback when Deezer has nothing. Everything is remembered for a week (prefs "dj_riddim_cache").
+ *
+ * The Space's catalogue comes first (brain/riddims.py, from Riddim World): a riddim there has its own tracklist and tempo, so
+ * no album title can pull in another riddim's songs. Album names are only for riddims it doesn't have yet.
  */
 internal object DjRiddim {
     private const val TAG = "TvDj"
@@ -26,6 +29,19 @@ internal object DjRiddim {
      */
     fun agreeTempo(ctx: Context, songs: List<DjSet.Track>) {
         val p = ctx.getSharedPreferences("dj_music", Context.MODE_PRIVATE)
+        val told = songs.firstNotNullOfOrNull { it.riddim }?.let { inCatalogue(ctx, it) }?.optDouble("bpm", 0.0)?.takeIf { it > 0 }
+        if (told != null) {
+            // the catalogue's figure stands: no reading of ours replaces it, then or later
+            val truth = DjMusic.fold(told)
+            for (t in songs.distinctBy { it.uri }) {
+                if (p.getString(t.uri, null) == null) DjBrain.storePool(ctx, t.uri, JSONObject().put("bpm", truth), DjMusic.chosenGenres(ctx).firstOrNull() ?: DjMusic.REGGAE)
+                val o = p.getString(t.uri, null)?.let { JSONObject(it) } ?: continue
+                p.edit().putString(t.uri, o.put("bpm", truth).put("measured", truth).put("dz", 0.0).put("src", DjBrain.bpmSource(ctx)).put("v", 4).put("brain", "catalogue").toString()).apply()
+                t.bpm = truth
+            }
+            Log.i(TAG, "riddim tempo: ${songs.size} songs at ${"%.0f".format(truth)} BPM (the catalogue's)")
+            return
+        }
         val read = songs.distinctBy { it.uri }.mapNotNull { t ->
             p.getString(t.uri, null)?.let { JSONObject(it) }?.let { o -> o.optDouble("bpm", 0.0).takeIf { it > 0 }?.let { Triple(t, o, DjMusic.fold(it)) } }
         }
@@ -84,6 +100,50 @@ internal object DjRiddim {
 
     internal fun items(o: JSONObject?): List<JSONObject> = o?.optJSONArray("data")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList()
 
+    // ---------------- the catalogue ----------------
+
+    private val catalogued = java.util.concurrent.ConcurrentHashMap<String, JSONObject>()
+    private val notASong = Regex("""(?i)instrumental|\bversion\b|\bdub\b|riddim""")
+
+    private fun matchedCuts(r: JSONObject): Int {
+        val cuts = r.optJSONArray("cuts") ?: return 0
+        return (0 until cuts.length()).count { cuts.optJSONObject(it)?.optString("isrc")?.isNotBlank() == true }
+    }
+
+    /** A catalogue riddim kept for the set, with only what the TV needs: name, tempo, style and its songs. */
+    private fun remember(ctx: Context, r: JSONObject): JSONObject {
+        val cuts = JSONArray()
+        r.optJSONArray("cuts")?.let { a ->
+            for (i in 0 until a.length()) {
+                val c = a.optJSONObject(i) ?: continue
+                val isrc = c.optString("isrc")
+                if (notASong.containsMatchIn(c.optString("title")) || (isrc.isBlank() && c.optString("artist").isBlank())) continue
+                cuts.put(JSONObject().put("t", c.optString("title")).put("a", c.optString("artist")).put("i", isrc))
+            }
+        }
+        val o = JSONObject().put("name", r.optString("name")).put("bpm", r.optDouble("bpm", 0.0)).put("style", r.optString("style")).put("cuts", cuts)
+        catalogued[norm(r.optString("name"))] = o
+        keep(ctx, "cat:${norm(r.optString("name"))}", JSONArray().put(o))
+        return o
+    }
+
+    private fun inCatalogue(ctx: Context, riddim: String): JSONObject? =
+        catalogued[norm(riddim)] ?: cached(ctx, "cat:${norm(riddim)}")?.optJSONObject(0)?.also { catalogued[norm(riddim)] = it }
+
+    /** The catalogue's riddims with this song, most playable songs first; empty when it has none, null when it couldn't be asked. */
+    private fun catalogueOf(ctx: Context, t: DjSet.Track): List<String>? {
+        cached(ctx, "catof:${t.uri}")?.let { a -> return (0 until a.length()).map { a.getString(it) } }
+        val found = ArrayList<JSONObject>()
+        for (title in titlesOf(t.title)) {
+            val a = DjBrain.catalogue(ctx, JSONObject().put("title", title).put("artist", t.artist)) ?: return null
+            found += (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+        }
+        val names = found.distinctBy { it.optString("slug") }.sortedByDescending { matchedCuts(it) }.map { remember(ctx, it).getString("name") }
+        keep(ctx, "catof:${t.uri}", JSONArray(names))
+        Log.i(TAG, "catalogue has ${t.title} on: $names")
+        return names
+    }
+
     // ---------------- which riddim a song is on ----------------
 
     private val songRiddims = HashMap<String, List<String>>()
@@ -102,6 +162,7 @@ internal object DjRiddim {
      */
     fun riddimsOf(ctx: Context, t: DjSet.Track): List<String> {
         songRiddims[t.uri]?.let { return it }
+        catalogueOf(ctx, t)?.takeIf { it.isNotEmpty() }?.let { songRiddims[t.uri] = it; return it }
         cached(ctx, "of4:${t.uri}")?.let { a -> return (0 until a.length()).map { a.getString(it) }.also { songRiddims[t.uri] = it } }
         val titles = titlesOf(t.title)
         val keys = titles.map { norm(it) }.toSet()
@@ -143,11 +204,27 @@ internal object DjRiddim {
      * The next riddim for a riddim mix: other riddims the artists of this one have voiced (same scene and era), each
      * judged by its most popular song's energy (measured, DjEnergy) and tempo against what's playing; the closest
      * one not played yet, with its `count` most popular songs. Null when none is found. Worker thread only.
+     * The catalogue answers first, with riddims of the set's style inside the tempo rule; only when it can't be asked
+     * do the artists' other riddims count.
      */
     fun nextRiddim(ctx: Context, artists: List<String>, done: Set<String>, energy: Double?, bpm: Double?, count: Int, style: String? = null): Pair<String, List<DjSet.Track>>? {
         val doneN = done.map { norm(it) }.toSet()
         val names = LinkedHashSet<String>()
-        for (a in artists.map { it.split(", ").first() }.distinct().take(4)) {
+        val chosenNow = DjMusic.chosenGenres(ctx)
+        val wanted = when {
+            -7L in chosenNow -> "soca"
+            DjMusic.SOFT_RIDDIM in chosenNow || DjMusic.ROOTS in chosenNow -> "reggae"
+            DjMusic.DANCEHALL in chosenNow || style == "dancehall" -> "dancehall"
+            else -> "reggae"
+        }
+        val held = bpm?.let { DjMusic.fold(it) } ?: 0.0
+        val query = JSONObject().put("style", wanted).put("lo", if (held > 0) held - 4.0 else 0.0).put("hi", if (held > 0) held + 0.7 else 0.0).put("limit", 60)
+        val listed = DjBrain.catalogue(ctx, query)
+        if (listed != null) {
+            val fits = (0 until listed.length()).mapNotNull { listed.optJSONObject(it) }.filter { norm(it.optString("name")) !in doneN && matchedCuts(it) >= 3 }
+            fits.take(12).shuffled().take(5).forEach { names.add(remember(ctx, it).getString("name")) }
+            Log.i(TAG, "catalogue: ${fits.size} $wanted riddims at ${"%.1f".format(held)} BPM")
+        } else for (a in artists.map { it.split(", ").first() }.distinct().take(4)) {
             val voiced = cached(ctx, "artist:${norm(a)}")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
                 ?: deezer("/search?q=${enc("artist:\"$a\" riddim")}&limit=50")?.let { r ->
                     items(r).mapNotNull { nameFrom(it.optJSONObject("album")?.optString("title") ?: "") }.distinctBy { norm(it) }
@@ -156,7 +233,7 @@ internal object DjRiddim {
             voiced.filter { norm(it) !in doneN }.forEach { names.add(it) }
             if (names.size >= 6) break
         }
-        if (names.isEmpty()) deezer("/search/album?q=riddim&limit=25")?.let { r ->
+        if (listed == null && names.isEmpty()) deezer("/search/album?q=riddim&limit=25")?.let { r ->
             items(r).mapNotNull { nameFrom(it.optString("title")) }.filter { norm(it) !in doneN }.forEach { names.add(it) }
         }
         var best: Pair<String, List<DjSet.Track>>? = null; var bestScore = Double.MAX_VALUE
@@ -168,11 +245,13 @@ internal object DjRiddim {
             val brain = DjBrain.useBrain(ctx)
             if (brain) DjBrain.prefill(ctx, listOf(top))      // measured tempo / energy from the analysis service
             val e = if (brain) DjEnergy.of(ctx, top.uri) else DjEnergy.measure(ctx, top)
-            val b = DjMusic.info(ctx, top, fetch = !brain)?.bpm?.takeIf { it > 0 }
+            val cat = inCatalogue(ctx, name)
+            val b = cat?.optDouble("bpm", 0.0)?.takeIf { it > 0 } ?: DjMusic.info(ctx, top, fetch = !brain)?.bpm?.takeIf { it > 0 }
             // the next riddim stays in the set's style and tempo, the same rule as any next song: rather no riddim at all
-            val kind = DjStyle.of(ctx, top, fetch = true)?.kind
+            val kind = if (cat != null) wanted else DjStyle.of(ctx, top, fetch = true)?.kind
             val chosen = DjMusic.chosenGenres(ctx)
             val clash = when {
+                cat != null -> false                         // asked for in that style
                 kind == null -> true                         // an unknown style is no proof it fits: Hands Up took Pleasure to Diesel
                 DjMusic.SOFT_RIDDIM in chosen || DjMusic.ROOTS in chosen -> kind == "dancehall"
                 DjMusic.DANCEHALL in chosen -> kind == "roots"
@@ -207,6 +286,9 @@ internal object DjRiddim {
     /** The riddim's songs, most popular first, as (title, artist): from its albums on Deezer, else on Spotify. */
     private fun riddimSongs(ctx: Context, riddim: String): List<Pair<String, String>> {
         val want = norm(riddim)
+        inCatalogue(ctx, riddim)?.optJSONArray("cuts")?.let { a ->
+            return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.sortedBy { it.optString("i").isBlank() }.map { it.getString("t") to it.getString("a") }
+        }
         cached(ctx, "songs:$want")?.let { a -> return (0 until a.length()).map { a.getJSONObject(it) }.map { it.getString("t") to it.getString("a") } }
         val albums = items(deezer("/search/album?q=${enc(riddim)}&limit=10")).filter { norm(it.optString("title")).contains(want) }.take(2)
         var songs = albums.flatMap { al -> items(deezer("/album/${al.optLong("id")}/tracks?limit=50")) }
@@ -227,13 +309,19 @@ internal object DjRiddim {
     fun songCount(ctx: Context, riddim: String) = riddimSongs(ctx, riddim).size
 
     /** The song's Spotify id (one search, remembered); null when Spotify doesn't have it or can't be asked now. */
-    private fun onSpotify(ctx: Context, title: String, artist: String): DjSet.Track? {
+    private fun onSpotify(ctx: Context, title: String, artist: String, isrc: String = "", exact: Boolean = false): DjSet.Track? {
         val key = "sp:${norm(title)}|${norm(artist)}"
-        cached(ctx, key)?.let { a -> return if (a.length() == 3) DjSet.Track(a.getString(0), a.getString(1), a.getString(2)) else null }
+        cached(ctx, key)?.let { a -> if (a.length() == 3 || !exact) return if (a.length() == 3) DjSet.Track(a.getString(0), a.getString(1), a.getString(2)) else null }
         val main = artist.split(", ", " & ", " feat").first()
+        // the exact recording when the catalogue knows it; else that title by that artist, never just the nearest hit
+        if (isrc.isNotBlank()) SpotifyApi.searchTracks(ctx, "isrc:$isrc", 1).firstOrNull()?.let { hit ->
+            keep(ctx, key, JSONArray(listOf(hit.uri, hit.title, hit.artist)))
+            return DjSet.Track(hit.uri, hit.title, hit.artist)
+        }
         val hits = SpotifyApi.searchTracks(ctx, "track:\"${title.substringBefore(" (")}\" artist:\"$main\"", 5)
         if (!SpotifyApi.lastSearchOk) return null                     // Spotify couldn't be asked: try again later
-        val hit = hits.firstOrNull { norm(it.title) == norm(title) } ?: hits.firstOrNull()
+        val hit = if (exact) hits.firstOrNull { norm(it.title) == norm(title) && norm(it.artist).contains(norm(main)) }
+            else hits.firstOrNull { norm(it.title) == norm(title) } ?: hits.firstOrNull()
         keep(ctx, key, if (hit != null) JSONArray(listOf(hit.uri, hit.title, hit.artist)) else JSONArray())
         return hit?.let { DjSet.Track(it.uri, it.title, it.artist) }
     }
@@ -242,10 +330,12 @@ internal object DjRiddim {
     fun mates(ctx: Context, riddim: String, skip: Set<String>, count: Int): List<DjSet.Track> {
         val seen = HashSet(skip.map { norm(it) })
         val out = ArrayList<DjSet.Track>()
+        val cuts = inCatalogue(ctx, riddim)?.optJSONArray("cuts")
+        val isrcs = cuts?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.associate { (norm(it.optString("t")) + "|" + norm(it.optString("a"))) to it.optString("i") } } ?: emptyMap()
         for ((title, artist) in riddimSongs(ctx, riddim)) {
             if (out.size >= count) break
             if (!seen.add(norm(title))) continue
-            onSpotify(ctx, title, artist)?.let { it.riddim = riddim; out.add(it); songRiddims.putIfAbsent(it.uri, listOf(riddim)) }
+            onSpotify(ctx, title, artist, isrcs[norm(title) + "|" + norm(artist)] ?: "", exact = cuts != null)?.let { it.riddim = riddim; out.add(it); songRiddims.putIfAbsent(it.uri, listOf(riddim)) }
         }
         Log.i(TAG, "riddim $riddim: ${out.map { it.title }}")
         return out

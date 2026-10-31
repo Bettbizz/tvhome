@@ -103,6 +103,17 @@ internal object DjBrain {
         }
     }
 
+    /** The Space's riddim catalogue (brain/riddims.py): {"style", "lo", "hi", "limit"} or {"title", "artist"}. Null: it couldn't be asked. */
+    fun catalogue(ctx: Context, query: JSONObject): JSONArray? {
+        val url = prefs(ctx).getString("url", null) ?: return null
+        val key = prefs(ctx).getString("key", null) ?: return null
+        return try {
+            JSONArray(call(url, "riddims", JSONArray().put(key).put(query.toString())) ?: return null)
+        } catch (e: Exception) {
+            Log.w(TAG, "catalogue: $e"); null
+        }
+    }
+
     /** A pool song found on Spotify: everything about it is already measured, nothing to analyse or look up. */
     fun storePool(ctx: Context, uri: String, s: JSONObject, id: Long) {
         val song = JSONObject().put("bpm", s.optDouble("bpm", 0.0)).put("key", s.optString("key")).put("energy", s.optDouble("energy", -1.0))
