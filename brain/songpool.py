@@ -173,6 +173,27 @@ def agree_riddims():
                 s["bpm"] = best
 
 
+def refill(queues, artists):
+    """More to measure: the riddim catalogue's matched cuts, the playlists again, and the artists of songs already kept."""
+    import riddims
+    added = 0
+    with riddims.lock:
+        cuts = [(r["style"], c) for r in riddims.riddims.values() for c in r["cuts"] if c.get("deezer")]
+    for style, c in cuts:
+        k = key_of(c["title"], c["artist"])
+        if k not in songs:
+            target = "soft" if style == "reggae" else style
+            queues[target].append({"id": c["deezer"], "title": c["title"], "artist": {"name": c["artist"]}})
+            added += 1
+    for style in STYLES:
+        tracks, found = seeds(style)
+        queues[style] += tracks
+        artists[style] = list(found)
+        added += len(tracks) + len(found)
+        random.shuffle(queues[style])
+    return added
+
+
 def walk(analyze_audio, hf_token):
     load(hf_token)
     queues = {}                                          # style -> tracks waiting
@@ -217,8 +238,11 @@ def walk(analyze_audio, hf_token):
             except Exception as e:
                 state["error"] = str(e)[:200]
             saved_at = time.time()
-        if not worked:
-            time.sleep(600)
+        if not worked:                                   # the walk ran dry: new ground, or wait and look again
+            state["refills"] = state.get("refills", 0) + 1
+            added = refill(queues, artists)
+            if not added:
+                time.sleep(600)
 
 
 def start(analyze_audio):
@@ -242,7 +266,7 @@ def stats():
     with lock:
         for s in songs.values():
             counts[s["style"]] = counts.get(s["style"], 0) + 1
-    return {"songs": sum(counts.values()), "styles": counts, "saved": state["saved"], "stored": state.get("stored", False), "error": state["error"]}
+    return {"songs": sum(counts.values()), "styles": counts, "saved": state["saved"], "stored": state.get("stored", False), "refills": state.get("refills", 0), "error": state["error"]}
 
 
 def query(style, lo, hi, limit=200):
