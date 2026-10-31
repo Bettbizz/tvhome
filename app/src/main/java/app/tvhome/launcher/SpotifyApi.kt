@@ -75,8 +75,12 @@ internal object SpotifyApi {
      * skipped and the other one used; playing the decks is never held back.
      */
     private fun call(ctx: Context, deck: String, method: String, path: String, body: JSONObject? = null): Pair<Int, String> {
-        if (!isLookup(method, path)) return send(ctx, deck, method, path, body)
         val now = android.os.SystemClock.uptimeMillis()
+        // a deck's status checks wait with the look-ups (asking while told to wait only prolongs it); its play commands don't
+        if (!isLookup(method, path)) {
+            if (method == "GET" && now < (blockedUntil[deck] ?: 0L)) return 429 to "waiting (too many requests)"
+            return send(ctx, deck, method, path, body)
+        }
         var last: Pair<Int, String> = 429 to "waiting (too many requests)"
         for (acct in (if (approved(ctx, "lookup")) listOf("lookup", deck) else listOf(deck)).distinct()) {
             if (now < (blockedUntil[acct] ?: 0L)) continue
