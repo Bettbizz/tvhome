@@ -28,6 +28,7 @@ LINK = re.compile(r'href="https://riddimsworld\.com/((?:\d{4}[a-z-]*/)?[a-z0-9-]
 NOT_RIDDIMS = {"riddim-driven", "licensing-agreement-for-promotional-riddim-downloads"}
 
 riddims = {}               # slug -> riddim
+names_memo = {}
 lock = threading.Lock()
 state = {"started": False, "error": "", "pages": 0, "queue": 0, "matched": 0}
 
@@ -161,6 +162,24 @@ def start(token):
 
     state["started"] = True
     threading.Thread(target=run, daemon=True).start()
+
+
+def artist_names(style):
+    """Everyone on a riddim of this style in the catalogue (normalised), kept for a minute."""
+    now = time.time()
+    cached = names_memo.get(style)
+    if cached and now - cached[0] < 60:
+        return cached[1]
+    names = set()
+    with lock:
+        for r in riddims.values():
+            if r["style"] == style:
+                for c in r["cuts"]:
+                    for part in re.split(r",| & | feat\.?| ft\.?| x | and ", c["artist"], flags=re.I):
+                        names.add(songpool.norm(part))
+    names.discard("")
+    names_memo[style] = (now, names)
+    return names
 
 
 def stats():

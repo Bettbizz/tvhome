@@ -21,17 +21,32 @@ FILE = "pool.jsonl"
 UA = {"User-Agent": "BizzfyTV-DJ-brain/1.0 (personal TV launcher)"}
 SAVE_EVERY_S = 300
 MAX_SONGS = 20000
+# Deezer's related artists leave a small style within a step or two (Genge became Nigerian pop, Soft riddim Brazilian), so
+# these styles are exactly their artists, and more songs come from more names here
 GENGE = ["Jua Cali", "Nonini", "Nameless", "E-Sir", "Pilipili", "Wahu", "Mejja", "Longombas", "Kleptomaniax", "Big Pin",
          "Deux Vultures", "Circuit & Jay A"]
+AMAPIANO = ["Kabza De Small", "DJ Maphorisa", "Focalistic", "Major League DJz", "Uncle Waffles", "Tyler ICU", "Vigro Deep",
+            "Mellow & Sleazy", "DBN Gogo", "Young Stunna", "Kamo Mphela", "Sha Sha", "Lady Du", "MFR Souls", "De Mthuda",
+            "Busta 929", "Daliwonga", "Mas Musiq", "Felo Le Tee", "Myztro", "Ch'cco", "Scotts Maphuma", "TitoM", "Yuppe",
+            "Nkosazana Daughter", "Boohle", "Semi Tee", "Kabelo Sings", "Sir Trill", "Musa Keys", "Mr JazziQ", "Reece Madlisa",
+            "Zuma", "Bassie", "Pabi Cooper", "Dinho", "Stakev", "Kelvin Momo", "Shaun101", "Ntokzin"]
+BONGO = ["Diamond Platnumz", "Harmonize", "Rayvanny", "Alikiba", "Mbosso", "Zuchu", "Nandy", "Jux", "Marioo", "Jay Melody",
+         "Barnaba", "Lava Lava", "Aslay", "Ben Pol", "Vanessa Mdee", "Lady Jaydee", "Ommy Dimpoz", "Darassa", "Joh Makini",
+         "Professor Jay", "AY", "Mwana FA", "Juma Nature", "Shilole", "Queen Darleen", "Maua Sama", "Aika & Nahreel",
+         "Navy Kenzo", "Mabantu", "Young Lunya", "Billnass", "G Nako", "Ibraah", "Anjella", "Abigail Chams"]
+SOCA = ["Machel Montano", "Bunji Garlin", "Destra Garcia", "Kes", "Iwer George", "Alison Hinds", "Patrice Roberts",
+        "Farmer Nappy", "Voice", "Skinny Fabulous", "Lyrikal", "Mr Killa", "Nadia Batson", "Fay-Ann Lyons", "Shurwayne Winchester",
+        "Rupee", "Kevin Lyttle", "Krosfyah", "Square One", "Edwin Yearwood", "Olatunji", "Preedy", "Problem Child",
+        "Ricardo Drue", "Jadel", "Erphaan Alves", "Blaxx", "Ultimate Rejects", "Superblue", "Bunji", "Peter Ram"]
 # style -> Deezer playlists named after it, and Deezer's chart id for the broad genres
 STYLES = {
-    "amapiano": {"playlists": ["amapiano"]},
-    "bongo": {"playlists": ["bongo flava"]},
+    "amapiano": {"artists": AMAPIANO},
+    "bongo": {"artists": BONGO},
     "genge": {"artists": GENGE},
     "dancehall": {"playlists": ["dancehall"]},
     "roots": {"playlists": ["roots reggae"]},
     "soft": {"playlists": ["one drop riddim", "lovers rock reggae"]},
-    "soca": {"playlists": ["soca"]},
+    "soca": {"artists": SOCA},
     "afro": {"chart": 2},
     "rap": {"chart": 116},
     "rnb": {"chart": 165},
@@ -40,6 +55,7 @@ STYLES = {
     "dance": {"chart": 113},
 }
 REGGAE = {"dancehall", "roots", "soft"}
+CLOSED = {"genge", "amapiano", "bongo", "soca"}          # exactly their artists: no related artists
 
 songs = {}                 # key -> song
 lock = threading.Lock()
@@ -155,6 +171,32 @@ def measure(t, style, analyze_audio):
             "energy": a["energy"], "drums": a.get("drums")}
 
 
+def belongs(style, artist):
+    """Whether an artist is of a style: a small style's own list, for reggae anyone on a riddim of the catalogue."""
+    import riddims
+    a = norm(artist)
+    if not a or a == "riddim":
+        return False
+    if style in CLOSED:
+        names = riddims.artist_names("soca") if style == "soca" else set()
+        return any(norm(n) in a for n in STYLES[style]["artists"]) or a in names
+    if style in REGGAE:
+        return a in riddims.artist_names("reggae") or a in riddims.artist_names("dancehall")
+    return True
+
+
+def clean():
+    """Songs that don't belong to their style go (the catalogue has to be well under way to judge reggae by it)."""
+    import riddims
+    with riddims.lock:
+        enough = len(riddims.riddims) >= 500
+    with lock:
+        bad = [k for k, s in songs.items() if (s["style"] in CLOSED or enough) and not belongs(s["style"], s["artist"])]
+        for k in bad:
+            del songs[k]
+    state["cleaned"] = state.get("cleaned", 0) + len(bad)
+
+
 def agree_riddims():
     """One instrumental, one tempo: each riddim's songs take the tempo most of them read."""
     groups = {}
@@ -196,6 +238,7 @@ def refill(queues, artists):
 
 def walk(analyze_audio, hf_token):
     load(hf_token)
+    clean()
     queues = {}                                          # style -> tracks waiting
     artists = {}                                         # style -> artist ids not widened yet
     for style in STYLES:
@@ -212,13 +255,13 @@ def walk(analyze_audio, hf_token):
                 time.sleep(3600)
             if not queues[style] and artists[style]:
                 aid = artists[style].pop()
-                queues[style] += items(dz(f"/artist/{aid}/top?limit=10"))
-                if len(artists[style]) < 200:
+                queues[style] += items(dz(f"/artist/{aid}/top?limit={100 if style in CLOSED else 10}"))
+                if style not in CLOSED and len(artists[style]) < 200:
                     artists[style] += [a["id"] for a in items(dz(f"/artist/{aid}/related?limit=5"))]
             while queues[style]:
                 t = queues[style].pop()
                 k = key_of(t.get("title", ""), t.get("artist", {}).get("name", ""))
-                if k in songs:
+                if k in songs or not belongs(style, t.get("artist", {}).get("name", "")):
                     continue
                 worked = True
                 try:
@@ -231,6 +274,7 @@ def walk(analyze_audio, hf_token):
                         songs[k] = s
                 break
         if time.time() - saved_at > SAVE_EVERY_S:
+            clean()
             agree_riddims()
             try:
                 save(hf_token)
@@ -266,7 +310,7 @@ def stats():
     with lock:
         for s in songs.values():
             counts[s["style"]] = counts.get(s["style"], 0) + 1
-    return {"songs": sum(counts.values()), "styles": counts, "saved": state["saved"], "stored": state.get("stored", False), "refills": state.get("refills", 0), "error": state["error"]}
+    return {"songs": sum(counts.values()), "styles": counts, "saved": state["saved"], "stored": state.get("stored", False), "refills": state.get("refills", 0), "cleaned": state.get("cleaned", 0), "error": state["error"]}
 
 
 def query(style, lo, hi, limit=200):
