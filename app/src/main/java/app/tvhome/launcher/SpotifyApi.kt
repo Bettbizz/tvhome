@@ -62,6 +62,8 @@ internal object SpotifyApi {
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
+    private val playBlockedUntil = HashMap<String, Long>()
+
     /** Per account: until when its look-ups wait because Spotify said "too many requests" (uptime ms). */
     private val blockedUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
@@ -79,6 +81,8 @@ internal object SpotifyApi {
         // a deck's status checks wait with the look-ups (asking while told to wait only prolongs it); its play commands don't
         if (!isLookup(method, path)) {
             if (method == "GET" && now < (blockedUntil[deck] ?: 0L)) return 429 to "waiting (too many requests)"
+            // play commands refused too: one try every 2 minutes, not on every tick
+            if (now < (playBlockedUntil[deck] ?: 0L)) return 429 to "waiting (too many requests)"
             return send(ctx, deck, method, path, body)
         }
         var last: Pair<Int, String> = 429 to "waiting (too many requests)"
@@ -108,6 +112,7 @@ internal object SpotifyApi {
             if (code == 429) {
                 val wait = (c.getHeaderField("Retry-After")?.toLongOrNull() ?: 60L).coerceIn(10, 3600)
                 blockedUntil[deck] = android.os.SystemClock.uptimeMillis() + wait * 1000
+                if (method != "GET") playBlockedUntil[deck] = android.os.SystemClock.uptimeMillis() + 120_000
                 Log.w(TAG, "Spotify ($deck): too many requests, its look-ups wait $wait s")
             }
             code to text
