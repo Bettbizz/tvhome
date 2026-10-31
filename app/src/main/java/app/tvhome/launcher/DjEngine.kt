@@ -317,7 +317,7 @@ object DjEngine {
             "match" -> {
                 val from = deck(c.getOrNull(1)) ?: return
                 val to = deck(c.getOrNull(2)) ?: return
-                match(from, to, c.getOrNull(3)?.toDoubleOrNull() ?: 0.0, c.getOrNull(4)?.toDoubleOrNull() ?: 0.0)
+                match(from, to, c.getOrNull(3)?.toDoubleOrNull() ?: 0.0, c.getOrNull(4)?.toDoubleOrNull() ?: 0.0, c.getOrNull(5)?.toDoubleOrNull() ?: 0.0)
             }
             "mix" -> synchronized(lock) {
                 val from = deck(c.getOrNull(1)) ?: return
@@ -331,7 +331,7 @@ object DjEngine {
             // speed a deck up (or set its speed) gradually: speed <a|b> <factor> <ms>; key lock keeps its pitch
             "speed" -> synchronized(lock) {
                 val d = deck(c.getOrNull(1)) ?: return
-                val f = (c.getOrNull(2)?.toDoubleOrNull() ?: return).coerceIn(1.0, 1.06)
+                val f = (c.getOrNull(2)?.toDoubleOrNull() ?: return).coerceIn(0.96, 1.06)
                 val now = outClock
                 val cur = d.rate.at(now) * (1 + d.corr)
                 d.corr = 0.0; d.corrT = 0.0; d.integ = 0.0
@@ -342,7 +342,7 @@ object DjEngine {
             "speedto" -> synchronized(lock) {
                 val d = deck(c.getOrNull(1)) ?: return
                 if (d.beatFrames <= 0) return
-                val f = ((c.getOrNull(2)?.toDoubleOrNull() ?: return) / (60.0 * SR / d.beatFrames)).coerceIn(1.0, 1.06)
+                val f = ((c.getOrNull(2)?.toDoubleOrNull() ?: return) / (60.0 * SR / d.beatFrames)).coerceIn(0.96, 1.06)
                 val now = outClock
                 val cur = d.rate.at(now) * (1 + d.corr)
                 d.corr = 0.0; d.corrT = 0.0; d.integ = 0.0
@@ -581,7 +581,7 @@ object DjEngine {
      * its downbeats lands on `from`'s next downbeat as heard (t0). The delay leaves room for the faster speed to eat
      * into the buffer during the mix.
      */
-    private fun match(from: Deck, to: Deck, hintFrom: Double, hintTo: Double) {
+    private fun match(from: Deck, to: Deck, hintFrom: Double, hintTo: Double, limit: Double) {
         // a deck's locked tempo beats the hint: the song's figure can change mid-mix (a late analysis), and a reggae
         // song re-read at 4/3 of its tempo puts the grid on the offbeat skank
         val bpmFrom = if (from.beatFrames > 0) 60.0 * SR / from.beatFrames else hintFrom
@@ -595,14 +595,15 @@ object DjEngine {
         // slowed down since its own mix): A's beat in output frames is gF.beatFrames / A's speed
         val fromSpeed = from.rate.at(outClock) * (1 + from.corr)
         val rate = gT.beatFrames / gF.beatFrames * fromSpeed  // > 1: the new song is slower and gets sped up
-        // Tempo only goes up: the new song is never slowed. Faster than what's playing -> the playing song is sped up
-        // to it first ("needup <speed for deck A>", see "speed"), then matching again finds the two equal.
+        // The set's tempo is capped (limit: the fastest it may go now, 0 no cap). A faster new song within the cap: the
+        // playing song is sped up to it first ("needup <speed for deck A>", see "speed"), then matching again finds the
+        // two equal. Above the cap the playing song stays where it is and the new song is slowed to it.
         if (rate < 0.9995) {
             val need = fromSpeed / rate
-            if (need <= 1.04) { out("needup ${"%.5f".format(need)} ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)}"); return }
+            if (need <= 1.04 && (limit <= 0 || gT.bpm <= limit)) { out("needup ${"%.5f".format(need)} ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)}"); return }
         }
-        val close = rate >= 0.9995 && ln(rate) < 0.03             // speed up by 3 % at most; further apart, no beatmatch
-        val r = if (close) maxOf(1.0, rate) else 1.0
+        val close = abs(ln(rate)) < 0.03                          // 3 % either way at most; further apart, no beatmatch
+        val r = if (close) rate else 1.0
         synchronized(lock) {
             val fromRate = from.rate.at(outClock)
             val posF = from.pos
@@ -980,6 +981,13 @@ object DjEngine {
                     else if (!audible && !d.held && (d.cap - d.pos > SR * 4 / 10 || d.pos > d.cap - BLOCK * 3)) d.pos = (d.cap - LAG).toDouble()
                     if (d.priming && d.cap - d.pos >= PRIME_FRAMES) d.priming = false
                     // sped up with its cushion nearly gone: back to its own speed, rather than run out and play in bursts
+                    // slowed with Spotify running far ahead: back to its own speed, before the ring runs out
+                    if (audible && d.cap - d.pos > RING - SR * 2 && d.rate.at(outClock) < 0.9995 && outClock - d.easedAt > SR * 4) {
+                        d.easedAt = outClock
+                        val r0 = d.rate.at(outClock)
+                        d.rate.set(r0); d.rate.ramp(outClock, SR * 20L, r0, 1.0)
+                        out("ease ${d.name}")
+                    }
                     if (audible && !d.priming && d.cap - d.pos < SR && d.rate.at(outClock) > 1.0005 && outClock - d.easedAt > SR * 4) {
                         d.easedAt = outClock
                         val r0 = d.rate.at(outClock)
@@ -1068,15 +1076,14 @@ object DjEngine {
                     mix[2 * i] *= limiterGain; mix[2 * i + 1] *= limiterGain
                 }
                 outClock += BLOCK
-                // mix finished: the new song stays on the tempo it was matched to (tempo only ever holds or goes up:
-                // nothing is slowed down); the old deck is reset for its next turn
+                // mix finished: the new song stays on the tempo it was matched to; the old deck is reset for its next turn
                 if (outClock >= mixEnd) {
                     val to = mixTo; val from = mixFrom
                     mixEnd = Long.MAX_VALUE; lockUntil = 0
                     if (to != null) {
                         val r = to.rate.at(outClock) * (1 + to.integ)   // the learned tempo, not a passing nudge
                         to.corr = 0.0; to.corrT = 0.0; to.integ = 0.0
-                        to.rate.set(maxOf(1.0, r))                 // never below its own speed
+                        to.rate.set(r)
                         out("faded ${to.name}")
                     }
                     from?.let {

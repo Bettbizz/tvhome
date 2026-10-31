@@ -119,6 +119,8 @@ internal object DjSet {
     private const val TEMPO_HOLD_MS = 10 * 60_000L
     /** How far above the tempo playing the next song may be: a step up once the tempo has been held long enough. */
     private fun maxUp() = if (SystemClock.uptimeMillis() - tempoStepAt >= TEMPO_HOLD_MS) 3.0 else 0.5
+    /** The fastest the set may go right now (0: not known yet): a new song above it is slowed to fit, nothing climbs. */
+    private fun tempoLimit() = if (heldBpm > 0) heldBpm + maxUp() else 0.0
     private const val VOICE_OVER_DB = 6.0
     private var dadb: Dadb? = null
     private var stream: AdbShellStream? = null
@@ -473,6 +475,7 @@ internal object DjSet {
     private const val CUE_MS = 25_000L
     private var cueUri: String? = null
     private var cueUntil = 0L
+    private var cueSwaps = 0
 
     private fun cue(d: Deck, t: Track) {
         cueUri = t.uri
@@ -511,6 +514,13 @@ internal object DjSet {
             if (listed == null || abs(heard - listed) <= 2.5) t.bpm = heard
         }
         Log.i(TAG, "cued ${t.title}: heard ${"%.1f".format(heard)} BPM, listed ${listed?.let { "%.1f".format(it) } ?: "none"}")
+        val held = heldBpm
+        val fits = heard <= 0 || held <= 0 || listOf(heard, heard * 2, heard / 2).any { it / held in (1 / 1.03)..1.03 }
+        if (fits || t.riddim != null || next !== t || state != State.IDLE || ++cueSwaps > 3) { cueSwaps = 0; return }
+        Log.i(TAG, "${t.title} can't fit ${"%.1f".format(held)} BPM: choosing another")
+        played.add(t.uri)                                    // this set only: it isn't in the history
+        next = null; cueUri = null
+        decks[live].mixAtMs = 0; decks[live].chorusEndMs = 0
     }
 
     private fun lookup(t: Track) {
@@ -807,7 +817,8 @@ internal object DjSet {
                 val heardNow = cur.beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: cur.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
                 val nextBpm = next?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
                 val faster = heardNow > 0 && nextBpm > heardNow + 0.3
-                val lead = PREROLL_MS + (if (cur.chorusEndMs > 0) 5_000 else 0) + (if (faster && nextBpm / heardNow <= 1.04) speedUpMs(heardNow, nextBpm) else 0)
+                val climb = faster && nextBpm / heardNow <= 1.04 && (tempoLimit() <= 0 || nextBpm <= tempoLimit())
+                val lead = PREROLL_MS + (if (cur.chorusEndMs > 0) 5_000 else 0) + (if (climb) speedUpMs(heardNow, nextBpm) else 0)
                 val due = cur.mixAtMs > 0 && progress >= cur.mixAtMs - lead
                 val late = cur.durationMs > 0 && cur.durationMs - progress < 30_000
                 next?.let { n ->
@@ -820,7 +831,10 @@ internal object DjSet {
                     val n = next!!
                     lookup(n)
                     if (nextBpm > 0 && !(n.riddim != null && n.riddim == cur.track?.riddim)) {
-                        if (heldBpm > 0 && nextBpm > heldBpm + 1.0) {
+                        if (heldBpm > 0 && nextBpm > heldBpm * 1.03) {
+                            tempoStepAt = now; heldBpm = nextBpm             // too far to fit: a cut, the set starts over here
+                            Log.i(TAG, "tempo jumps to ${"%.1f".format(nextBpm)}: too far to match")
+                        } else if (heldBpm > 0 && nextBpm > heldBpm + 1.0 && nextBpm <= tempoLimit()) {
                             tempoStepAt = now; heldBpm = nextBpm
                             Log.i(TAG, "tempo steps up to ${"%.1f".format(nextBpm)}, held from now")
                         } else if (heldBpm <= 0 || nextBpm < heldBpm / 1.03) {
@@ -830,7 +844,7 @@ internal object DjSet {
                     }
                     // a faster next song waits: the playing song climbs to its tempo first, then it starts from
                     // the top (started now, it would play silently through the climb and come in halfway through)
-                    if (faster && !urgent && cur.beatBpm > 0 && nextBpm / heardNow <= 1.04) {
+                    if (climb && !urgent && cur.beatBpm > 0) {
                         speedingUpMs = speedUpMs(heardNow, nextBpm)
                         send("speedto ${cur.name} ${"%.2f".format(java.util.Locale.US, cur.beatBpm * nextBpm / heardNow)} $speedingUpMs")
                         Log.i(TAG, "speeding up ${cur.track?.title} from ${"%.2f".format(heardNow)} to ${"%.2f".format(nextBpm)} BPM over ${speedingUpMs / 1000} s, then ${n.title}")
@@ -848,7 +862,7 @@ internal object DjSet {
             State.STARTING_NEXT -> {
                 refresh(other, 1_000)
                 if (other.playing && other.track?.uri == next?.uri && other.progressMs > PREROLL_MS) {
-                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0}")
+                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()}")
                     setState(State.MATCHING)
                 } else if (now - stateSince > 30_000) {
                     Log.w(TAG, "next song didn't start on deck ${other.name}")
@@ -864,7 +878,7 @@ internal object DjSet {
                     // a long climb found only once the song had started: it played through it, so from the top again
                     setState(State.STARTING_NEXT)
                 } else {
-                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0}")
+                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()}")
                     setState(State.MATCHING)
                 }
             }
