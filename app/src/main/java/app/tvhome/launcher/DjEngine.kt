@@ -15,6 +15,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -634,6 +635,26 @@ object DjEngine {
             barOut = barF / fromRate
             out("matched ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()}")
         }
+        alignDrums(from, to)
+    }
+
+    /**
+     * The placement above trusts two beat grids; the lock can only close what they miss slowly, and a blend is heard from
+     * its first bar. So while the new song is still silent, its coming drums (it has seconds of them buffered) are laid
+     * over the outgoing song's last ones, whole bars earlier, and it's moved straight onto them.
+     */
+    private fun alignDrums(from: Deck, to: Deck) {
+        val r = to.rate.at(outClock)
+        val bars = floor(((to.cap - to.pos) / r - SR * 1.2) / barOut)
+        if (bars < 1) return
+        val e = drumOffset(from, to, barOut / 8, bars * barOut) ?: return
+        synchronized(lock) {
+            val moved = to.pos + e * r
+            if (outClock < t0 && to.held && moved < to.cap - LAG) {
+                to.pos = moved
+                out("aligned ${(e * 1000 / SR).toInt()} ms before the blend")
+            }
+        }
     }
 
     /**
@@ -683,7 +704,9 @@ object DjEngine {
         val tight = abs(em) < SR * 0.004
         synchronized(lock) {
             to.integ = (to.integ + 0.002 * en).coerceIn(-0.004, 0.004)
-            to.corrT = ((if (tight) 0.0 else 0.10 * en) + to.integ).coerceIn(-0.006, 0.006)
+            // far apart they're brought together in seconds, not over the whole blend
+            val far = abs(em) > SR * 0.03
+            to.corrT = ((if (tight) 0.0 else (if (far) 0.20 else 0.10) * en) + to.integ).coerceIn(if (far) -0.015 else -0.006, if (far) 0.015 else 0.006)
         }
     }
 
@@ -736,12 +759,13 @@ object DjEngine {
      * How late the incoming deck's drums are against the outgoing deck's, as heard (frames; > 0: late; null: nothing to
      * go by). The two songs' onsets over the coming 8 s are laid over each other at every offset within `span`, and the
      * offset where they agree most wins. Each song's own beat isn't needed, so syncopated drums (dancehall's 3-3-2, log
-     * drums) can't be taken for another beat.
+     * drums) can't be taken for another beat. ahead: whole bars further on in the incoming song (frames), to judge its
+     * drums before they're heard.
      */
-    private fun drumOffset(from: Deck, to: Deck, span: Double): Double? {
+    private fun drumOffset(from: Deck, to: Deck, span: Double, ahead: Double = 0.0): Double? {
         val rF = from.rate.at(outClock) * (1 + from.corr); val rT = to.rate.at(outClock) * (1 + to.corr)
         val posF = from.pos; val posT = to.pos
-        val end = min((from.cap - posF) / rF, (to.cap - posT) / rT)
+        val end = min((from.cap - posF) / rF, (to.cap - posT) / rT - ahead)
         if (end < SR) return null
         val n = (SR * 8 / BLOCK).toInt()
         fun onset(d: Deck, frame: Double): Float {
@@ -759,7 +783,7 @@ object DjEngine {
         val score = DoubleArray(2 * steps + 1) { j ->
             val lag = (j - steps) * (BLOCK / 2).toDouble()
             var s = 0.0
-            for (i in 0 until n) s += a[i] * onset(to, posT + rT * (times[i] + lag))
+            for (i in 0 until n) s += a[i] * onset(to, posT + rT * (times[i] + lag + ahead))
             s
         }
         val best = score.indices.maxByOrNull { score[it] } ?: return null
