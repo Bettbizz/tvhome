@@ -599,7 +599,8 @@ internal object DjSet {
                     if (DjBrain.useBrain(a) && !DjBrain.prefill(a, listOf(t) + mates)) brainUnreachable()
                     DjRiddim.agreeTempo(a, listOf(t) + mates)
                     h?.post {
-                        riddimQueue.clear(); riddimQueue.addAll(mates.filter { !wasPlayed(it) })
+                        // a set you start on a riddim plays that riddim, even if its songs played earlier today
+                        riddimQueue.clear(); riddimQueue.addAll(mates.filter { mix || !wasPlayed(it) })
                         if (state == State.IDLE) { next = null; decks[live].mixAtMs = 0 }
                     }
                 }
@@ -729,7 +730,8 @@ internal object DjSet {
         val bpm = heldBpm.takeIf { it > 0 } ?: cur?.bpm?.takeIf { it > 0 }
         Thread {
             try {
-                val found = DjRiddim.nextRiddim(a, artists, riddimsDone + listOfNotNull(cur?.riddim), energy, bpm, RIDDIM_SONGS)
+                val style = cur?.let { DjStyle.of(a, it, fetch = true)?.kind }
+                val found = DjRiddim.nextRiddim(a, artists, riddimsDone + listOfNotNull(cur?.riddim), energy, bpm, RIDDIM_SONGS, style)
                 nextRiddim = found
                 Log.i(TAG, "riddim mix: found ${found?.first}")
             } catch (e: Exception) {

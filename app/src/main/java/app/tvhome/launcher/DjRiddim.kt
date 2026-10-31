@@ -144,7 +144,7 @@ internal object DjRiddim {
      * judged by its most popular song's energy (measured, DjEnergy) and tempo against what's playing; the closest
      * one not played yet, with its `count` most popular songs. Null when none is found. Worker thread only.
      */
-    fun nextRiddim(ctx: Context, artists: List<String>, done: Set<String>, energy: Double?, bpm: Double?, count: Int): Pair<String, List<DjSet.Track>>? {
+    fun nextRiddim(ctx: Context, artists: List<String>, done: Set<String>, energy: Double?, bpm: Double?, count: Int, style: String? = null): Pair<String, List<DjSet.Track>>? {
         val doneN = done.map { norm(it) }.toSet()
         val names = LinkedHashSet<String>()
         for (a in artists.map { it.split(", ").first() }.distinct().take(4)) {
@@ -169,6 +169,19 @@ internal object DjRiddim {
             if (brain) DjBrain.prefill(ctx, listOf(top))      // measured tempo / energy from the analysis service
             val e = if (brain) DjEnergy.of(ctx, top.uri) else DjEnergy.measure(ctx, top)
             val b = DjMusic.info(ctx, top, fetch = !brain)?.bpm?.takeIf { it > 0 }
+            // the next riddim stays in the set's style and tempo, the same rule as any next song: rather no riddim at all
+            val kind = DjStyle.of(ctx, top, fetch = true)?.kind
+            val chosen = DjMusic.chosenGenres(ctx)
+            val clash = when {
+                DjMusic.SOFT_RIDDIM in chosen || DjMusic.ROOTS in chosen -> kind == "dancehall"
+                DjMusic.DANCEHALL in chosen -> kind == "roots"
+                else -> style != null && kind != null && kind != style
+            }
+            val gap = if (bpm != null && b != null) DjMusic.fold(b) - DjMusic.fold(bpm) else null
+            if (clash || (bpm != null && (gap == null || gap > 0.7 || gap < -4.0))) {
+                Log.i(TAG, "next riddim $name skipped: ${kind ?: "style unknown"}, ${b?.toInt()} BPM")
+                continue
+            }
             var score = 0.0
             score += if (energy != null && e != null) 3.0 * Math.abs(e - energy) else 0.5
             // tempo first: a riddim more than 2 BPM away from what's playing is a poor follow-up
