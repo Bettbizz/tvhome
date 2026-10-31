@@ -107,7 +107,8 @@ def save(hf_token):
     path = "/tmp/" + FILE
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
-    upload_file(path, FILE, REPO, repo_type="dataset", token=hf_token, commit_message=f"{len(lines)} songs")
+    upload_file(path_or_fileobj=path, path_in_repo=FILE, repo_id=REPO, repo_type="dataset", token=hf_token,
+                commit_message=f"{len(lines)} songs")
     state["saved"] = len(lines)
 
 
