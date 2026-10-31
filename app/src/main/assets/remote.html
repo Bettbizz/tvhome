@@ -227,6 +227,8 @@ function drawDecks(){requestAnimationFrame(drawDecks);if(!showDecks||!K)return;
  const el=performance.now()-kAt,r=W*0.2,cy=r+14,acc=['#3E8E7E','#4F7FA8'];
  K.decks.forEach((d,i)=>{const cx=i?W*0.75:W*0.25;c.globalAlpha=(70+185*Math.max(0,Math.min(1,d.gain)))/255;
   c.lineCap='round';c.strokeStyle='#30363F';c.lineWidth=2;c.beginPath();c.arc(cx,cy,r,0,7);c.stroke();
+  // time left before the next song starts coming in: a full ring that empties clockwise from 12 o'clock
+  if(d.outAt>0&&d.dur>0){const gone=Math.max(0,Math.min(1,(d.playing?d.pos+el:d.pos)/d.outAt));if(gone<1){c.lineCap='butt';c.strokeStyle=acc[i];c.lineWidth=3;c.beginPath();c.arc(cx,cy,r,-Math.PI/2+2*Math.PI*gone,1.5*Math.PI);c.stroke();c.lineCap='round'}}
   c.strokeStyle='#3A4150';for(let k=0;k<12;k++){const a=k*Math.PI/6,qq=k%3==0,inn=qq?r*.84:r*.9;c.lineWidth=qq?2.5:1.2;
    c.beginPath();c.moveTo(cx+Math.sin(a)*inn,cy-Math.cos(a)*inn);c.lineTo(cx+Math.sin(a)*r*.97,cy-Math.cos(a)*r*.97);c.stroke()}
   const pos=d.playing?d.pos+el:d.pos;
