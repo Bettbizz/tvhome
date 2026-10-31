@@ -203,7 +203,7 @@ internal object DjSet {
         decks.forEach { it.track = null; it.device = null; it.playing = false; it.mixAtMs = 0 }
         decks[0].gain = 1f; decks[1].gain = 0f
         live = 0; next = null; state = State.IDLE; mixNow = false; songNo = 0
-        tempoStepSong = 0; heldBpm = 0.0; tempoRiseSong = 0; tempoRisen = 0.0
+        tempoStepSong = 0; heldBpm = 0.0; tempoRiseSong = 0; tempoRisen = 0.0; holdUntil = 0
         cueUri = null; cueUntil = 0
         val t = HandlerThread("djset").apply { start() }
         thread = t
@@ -491,7 +491,13 @@ internal object DjSet {
     private const val CUE_MS = 25_000L
     private var cueUri: String? = null
     private var cueUntil = 0L
-    private var cueSwaps = 0
+    private var holdUntil = 0L                                  // nothing at the tempo: no new pick before this
+    private const val LAST_RESORT_MS = 45_000L                  // only this close to the song's end may a song off the tempo follow
+
+    /** ms left of the song playing, a lot when its length isn't known yet. */
+    private fun msLeft(): Long = decks[live].let { d ->
+        if (d.durationMs > 0) d.durationMs - (d.progressMs + SystemClock.uptimeMillis() - d.progressAt) else Long.MAX_VALUE
+    }
 
     private fun cue(d: Deck, t: Track) {
         cueUri = t.uri
@@ -531,7 +537,7 @@ internal object DjSet {
         Log.i(TAG, "cued ${t.title}: heard ${"%.1f".format(heard)} BPM, listed ${listed?.let { "%.1f".format(it) } ?: "none"}")
         val held = heldBpm
         val fits = heard <= 0 || held <= 0 || listOf(heard, heard * 2, heard / 2).any { it - held in -(TEMPO_DOWN + 0.5)..(tempoRise() + 0.2) }
-        if (fits || t.riddim != null || next !== t || state != State.IDLE || ++cueSwaps > 3) { cueSwaps = 0; return }
+        if (fits || t.riddim != null || next !== t || state != State.IDLE || msLeft() < LAST_RESORT_MS) return
         Log.i(TAG, "${t.title} can't fit ${"%.1f".format(held)} BPM: choosing another")
         played.add(t.uri)                                    // this set only: it isn't in the history
         next = null; cueUri = null
@@ -630,6 +636,7 @@ internal object DjSet {
 
     private fun pickNext() {
         val a = app ?: return
+        if (SystemClock.uptimeMillis() < holdUntil && !mixNow && msLeft() >= LAST_RESORT_MS) return
         grow()
         if (growing && pool.count { !wasPlayed(it) } < 5 && decks[live].progressMs < 60_000) return
         // riddim mix: when this riddim's songs are used up, the next riddim (found in the background) takes over
@@ -688,8 +695,17 @@ internal object DjSet {
         }
         // the tempo the set holds (not each song's own, so small differences don't add up)
         next = DjMusic.pick(a, cur, left, songNo + 1, playedKeys, tempoRef(), tempoRise())
+        if (!DjMusic.inReach) {
+            grow(force = true)                               // nothing at the tempo: scan Deezer for more
+            // no jump: this song plays on while the search goes on; only near its end does the closest song follow
+            if (!mixNow && heldBpm > 0 && msLeft() >= LAST_RESORT_MS) {
+                next = null
+                holdUntil = SystemClock.uptimeMillis() + 15_000
+                Log.i(TAG, "nothing at ${"%.1f".format(heldBpm)} BPM yet: ${cur?.title} plays on")
+                return
+            }
+        }
         Log.i(TAG, "next after ${describe(cur)}: ${describe(next)} (arc ${"%.2f".format(DjMusic.energyTarget(songNo + 1))})")
-        if (!DjMusic.inReach) grow(force = true)             // nothing at the tempo: scan Deezer for more
     }
 
     /** In the background: the next riddim for the riddim mix, at an energy and tempo close to what's playing. */
