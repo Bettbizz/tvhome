@@ -723,12 +723,16 @@ object DjEngine {
                 if (d.level < 0.01 && d.x.at(outClock) <= 0.0 && !d.cueing) continue
                 // the tempo is measured once (around the song's reference BPM) and then locked: later readings only
                 // nudge it (within 0.5 BPM, smoothed), so the hub doesn't wander and the hands keep a steady bar
-                val locked = d.beatFrames > 0
-                val known = if (locked) 60.0 * SR / d.beatFrames else d.hint
+                val had = d.beatFrames
+                val locked = had > 0
+                val known = if (locked) 60.0 * SR / had else d.hint
                 if (known <= 0 && System.currentTimeMillis() - d.lastScan < 8000) continue
                 if (known <= 0) d.lastScan = System.currentTimeMillis()
                 val g = analyze(d, cap - SR * 8, cap, known, span = if (locked) 0.5 else 2.0) ?: continue
-                d.beatFrames = if (locked) d.beatFrames * 0.85 + g.beatFrames * 0.15 else g.beatFrames
+                // a hint or a match can land during the measuring (over a second here): this reading is then of the old
+                // state, and averaged with a cleared tempo it would stick at 6.7 times the real one
+                if (d.beatFrames != had) continue
+                d.beatFrames = if (locked) had * 0.85 + g.beatFrames * 0.15 else g.beatFrames
                 val now = outClock
                 val rate = d.rate.at(now) * (1 + d.corr)
                 val bar = 4 * g.beatFrames

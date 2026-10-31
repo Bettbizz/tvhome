@@ -597,6 +597,10 @@ internal object DjSet {
                     mates.forEach { it.riddim = r }
                     if (DjBrain.useBrain(a) && !DjBrain.prefill(a, listOf(t) + mates)) brainUnreachable()
                     DjRiddim.agreeTempo(a, listOf(t) + mates)
+                    // the song already playing was started before this tempo was known: the engine measures around it now
+                    decks.forEach { d ->
+                        (listOf(t) + mates).firstOrNull { it.uri == d.track?.uri }?.bpm?.takeIf { it > 0 }?.let { send("hint ${d.name} ${DjMusic.fold(it)}") }
+                    }
                     h?.post {
                         riddimQueue.clear(); riddimQueue.addAll(mates.filter { !wasPlayed(it) })
                         if (state == State.IDLE) { next = null; decks[live].mixAtMs = 0 }
