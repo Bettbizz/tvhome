@@ -20,7 +20,7 @@ internal object DjSource {
     /** Amapiano, Genge, Bongo: ids below 0 (beside Deezer's genre ids); known by the songs on Deezer playlists of that name. */
     val STYLES = listOf(
         Triple(-1L, "Amapiano", listOf("amapiano")),
-        Triple(-2L, "Genge", listOf("genge", "gengetone")),
+        Triple(-2L, "Genge", listOf("gengetone")),
         Triple(-3L, "Bongo", listOf("bongo flava")),
         Triple(-4L, "Dancehall", listOf("dancehall")),
         Triple(-5L, "Roots reggae", listOf("roots reggae")),
@@ -32,7 +32,7 @@ internal object DjSource {
     /** A style's songs (title to artist), from the top Deezer playlists named after it (cached a week). */
     fun styleSongs(ctx: Context, id: Long, fetch: Boolean): List<Pair<String, String>> {
         val p = ctx.getSharedPreferences("dj_source", Context.MODE_PRIVATE)
-        val key = "style:$id"
+        val key = "style2:$id"                              // 2: playlists named after the style only
         p.getString(key, null)?.split("\n")?.let { lines ->
             val at = lines[0].toLongOrNull()
             if (at != null && (System.currentTimeMillis() - at < WEEK || !fetch))
@@ -42,7 +42,9 @@ internal object DjSource {
         val words = STYLES.firstOrNull { it.first == id }?.third ?: return emptyList()
         val songs = LinkedHashMap<String, Pair<String, String>>()
         for (w in words) {
-            for (pl in DjRiddim.items(DjRiddim.deezer("/search/playlist?q=${DjRiddim.enc(w)}&limit=4")).take(3)) {
+            // Deezer's search also returns near spellings ("genge": Grunge, Mi gente): only playlists that carry the name
+            val lists = DjRiddim.items(DjRiddim.deezer("/search/playlist?q=${DjRiddim.enc(w)}&limit=8"))
+            for (pl in lists.filter { w in it.optString("title").lowercase() }.ifEmpty { lists }.take(3)) {
                 for (t in DjRiddim.items(DjRiddim.deezer("/playlist/${pl.optLong("id")}/tracks?limit=100"))) {
                     val title = t.optString("title"); val artist = t.optJSONObject("artist")?.optString("name") ?: ""
                     if (title.isNotBlank() && artist.isNotBlank()) songs.putIfAbsent(norm(title) + "|" + norm(artist), title to artist)
