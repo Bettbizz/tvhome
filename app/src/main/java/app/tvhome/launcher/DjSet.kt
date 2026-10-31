@@ -529,7 +529,7 @@ internal object DjSet {
         val listed = t.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
         var heard = d.beatBpm
         // reggae read with no tempo to go by: the offbeat skank taken for the beat
-        if (listed == null && heard in 115.0..150.0 && (t.riddim != null || DjMusic.reggaeChosen(a))) heard *= 0.75
+        if (listed == null && heard in 105.0..150.0 && (t.riddim != null || DjMusic.reggaeChosen(a))) heard *= 0.75
         if (heard > 0) {
             t.measured = heard
             if (listed == null || abs(heard - listed) <= 2.5) t.bpm = heard
