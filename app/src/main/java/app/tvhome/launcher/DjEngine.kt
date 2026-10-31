@@ -655,7 +655,6 @@ object DjEngine {
 
     private val lockSeen = ArrayList<Double>()
     private var lockMisreads = 0
-    private var lockRun = 0
     private const val LOCK_SETTLE = 6                 // readings (3 s) for the two beats to come together
 
     private fun phaseLockOnce() {
@@ -668,22 +667,16 @@ object DjEngine {
             if (lockSeen.size > LOCK_SETTLE) {
                 val first = lockSeen.take(LOCK_SETTLE).maxOrNull() ?: 0.0
                 val v = lockSeen.drop(LOCK_SETTLE).sorted()
-                out("lock ${v[v.size / 2].toInt()} ms typical, ${v[v.size * 9 / 10].toInt()} ms at 90 %, ${v.last().toInt()} ms worst, ${first.toInt()} ms at the start, $lockMisreads misreads, ${v.size} readings")
+                out("lock ${v[v.size / 2].toInt()} ms typical, ${v[v.size * 9 / 10].toInt()} ms at 90 %, ${v.last().toInt()} ms worst, ${first.toInt()} ms at the start, $lockMisreads unreadable, ${v.size} readings")
             }
-            lockSeen.clear(); lockMisreads = 0; lockRun = 0
+            lockSeen.clear(); lockMisreads = 0
             return
         }
-        val hF = heardBeat(from) ?: return
-        val hT = heardBeat(to) ?: return
         val beatOut = from.beatFrames / from.rate.at(now)
-        var e = (hT - hF) % beatOut
-        if (e > beatOut / 2) e -= beatOut
-        if (e < -beatOut / 2) e += beatOut
-        // once settled, a reading far off is another drum taken for the beat (often half a beat away), not a real slip:
-        // left out, unless they keep coming
-        if (lockSeen.size >= LOCK_SETTLE && abs(e) > beatOut * 0.12 && lockRun < 5) { lockRun++; lockMisreads++; return }
-        lockRun = 0
-        lockErrs.addLast(e); while (lockErrs.size > 5) lockErrs.removeFirst()
+        // up to half a beat while they come together, then only around where they are: they can't jump to another drum
+        val e = drumOffset(from, to, beatOut * (if (lockSeen.size < LOCK_SETTLE) 0.5 else 0.15))
+        if (e == null) { lockMisreads++; return }
+        lockErrs.addLast(e); while (lockErrs.size > 3) lockErrs.removeFirst()
         val em = lockErrs.sorted()[lockErrs.size / 2]
         lockSeen.add(abs(em) * 1000.0 / SR)
         val en = (em / beatOut).coerceIn(-0.5, 0.5)              // > 0: the new song's beat is late
@@ -740,20 +733,43 @@ object DjEngine {
     }
 
     /**
-     * Output clock at which the deck's most recent beat is heard: by its kick (the low band's onsets over the last 8 s:
-     * voices and hi-hats don't move it), or all its onsets where it has hardly any kick.
+     * How late the incoming deck's drums are against the outgoing deck's, as heard (frames; > 0: late; null: nothing to
+     * go by). The two songs' onsets over the coming 8 s are laid over each other at every offset within `span`, and the
+     * offset where they agree most wins. Each song's own beat isn't needed, so syncopated drums (dancehall's 3-3-2, log
+     * drums) can't be taken for another beat.
      */
-    private fun heardBeat(d: Deck): Double? {
-        val cap = d.cap
-        val (k0, env) = envelope(d, cap - SR * 8, cap) ?: return null
-        val low = FloatArray(env.size) { d.envLow[((k0 + it) % ENV).toInt()] }
-        val (sLow, phLow) = comb(low, d.beatFrames / BLOCK)
-        val kick = low.average() > 0 && sLow > 1.5 * low.average()
-        val ph = if (kick) phLow else comb(env, d.beatFrames / BLOCK).second
-        var beat = (k0 + ph) * BLOCK
-        while (beat + d.beatFrames < cap) beat += d.beatFrames
-        val rate = d.rate.at(outClock) * (1 + d.corr)
-        return outClock + (beat - d.pos) / rate
+    private fun drumOffset(from: Deck, to: Deck, span: Double): Double? {
+        val rF = from.rate.at(outClock) * (1 + from.corr); val rT = to.rate.at(outClock) * (1 + to.corr)
+        val posF = from.pos; val posT = to.pos
+        val end = min((from.cap - posF) / rF, (to.cap - posT) / rT)
+        if (end < SR) return null
+        val n = (SR * 8 / BLOCK).toInt()
+        fun onset(d: Deck, frame: Double): Float {
+            val k = frame / BLOCK; val i = k.toLong()
+            if (i < 0 || i <= d.envBlocks - ENV || i + 1 >= d.envBlocks) return 0f
+            val f = (k - i).toFloat()
+            val at = (i % ENV).toInt(); val nx = ((i + 1) % ENV).toInt()
+            return d.envLow[at] * (1 - f) + d.envLow[nx] * f
+        }
+        val times = DoubleArray(n) { end - (n - it) * BLOCK.toDouble() }
+        val a = FloatArray(n) { onset(from, posF + rF * times[it]) }
+        val meanA = a.average()
+        if (meanA <= 0) return null
+        val steps = (span / (BLOCK / 2)).toInt()
+        val score = DoubleArray(2 * steps + 1) { j ->
+            val lag = (j - steps) * (BLOCK / 2).toDouble()
+            var s = 0.0
+            for (i in 0 until n) s += a[i] * onset(to, posT + rT * (times[i] + lag))
+            s
+        }
+        val best = score.indices.maxByOrNull { score[it] } ?: return null
+        val mean = score.average()
+        if (mean <= 0 || score[best] < mean * 1.05) return null
+        // between the 5 ms steps: the top of the curve through the best one and its neighbours
+        val l = score.getOrElse(best - 1) { score[best] }; val r = score.getOrElse(best + 1) { score[best] }
+        val bend = l - 2 * score[best] + r
+        val fine = if (bend < 0) (l - r) / (2 * bend) else 0.0
+        return (best - steps + fine) * (BLOCK / 2)
     }
 
     // ---------------- transitions ----------------

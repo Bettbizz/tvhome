@@ -91,7 +91,8 @@ internal object DjSet {
     private val playedKeys = ArrayList<String>()                // keys of the songs played, for harmonic mixing
     // riddim runs; a riddim mix (set started from a song on a riddim) plays 5 songs per riddim, riddim after riddim
     private const val RIDDIM_SONGS = 5
-    private const val HISTORY_MS = 12 * 3600_000L
+    private const val REPEAT_MS = 3600_000L                     // a song doesn't repeat within this, in one set
+    private val playedLog = ArrayDeque<Triple<Long, String, String>>()
     private val LONG_GENRES = setOf(169L, 165L)                 // Deezer's Soul & funk, R&B: two minutes or more each
     @Volatile private var riddimMix = false
     @Volatile private var nextRiddim: Pair<String, List<Track>>? = null
@@ -195,9 +196,7 @@ internal object DjSet {
         app = ctx.applicationContext
         running = true
         pool.clear(); pool.addAll(tracks)
-        played.clear(); playedNames.clear(); riddimQueue.clear(); riddimsDone.clear(); riddimChecked = null; playedKeys.clear()
-        // songs played in the last 12 hours (before a restart too) aren't played again while others are left
-        loadHistory(ctx)
+        played.clear(); playedNames.clear(); playedLog.clear(); riddimQueue.clear(); riddimsDone.clear(); riddimChecked = null; playedKeys.clear()
         riddimMix = false; nextRiddim = null; findingRiddim = false
         seedUri = seed?.uri
         decks.forEach { it.track = null; it.device = null; it.playing = false; it.mixAtMs = 0 }
@@ -540,7 +539,7 @@ internal object DjSet {
         val fits = heard <= 0 || held <= 0 || listOf(heard, heard * 2, heard / 2).any { it - held in -(TEMPO_DOWN + 0.5)..(tempoRise() + 0.2) }
         if (fits || t.riddim != null || next !== t || state != State.IDLE || msLeft() < LAST_RESORT_MS) return
         Log.i(TAG, "${t.title} can't fit ${"%.1f".format(held)} BPM: choosing another")
-        played.add(t.uri)                                    // this set only: it isn't in the history
+        played.add(t.uri)
         next = null; cueUri = null
         decks[live].mixAtMs = 0; decks[live].chorusEndMs = 0
     }
@@ -599,8 +598,7 @@ internal object DjSet {
                     if (DjBrain.useBrain(a) && !DjBrain.prefill(a, listOf(t) + mates)) brainUnreachable()
                     DjRiddim.agreeTempo(a, listOf(t) + mates)
                     h?.post {
-                        // a set you start on a riddim plays that riddim, even if its songs played earlier today
-                        riddimQueue.clear(); riddimQueue.addAll(mates.filter { mix || !wasPlayed(it) })
+                        riddimQueue.clear(); riddimQueue.addAll(mates.filter { !wasPlayed(it) })
                         if (state == State.IDLE) { next = null; decks[live].mixAtMs = 0 }
                     }
                 }
@@ -616,30 +614,25 @@ internal object DjSet {
 
     private fun wasPlayed(t: Track) = t.uri in played || nameKey(t).let { it.isNotEmpty() && it in playedNames }
 
-    /** Marks a song played, for this set and (prefs dj_history, 12 hours) for sets after a restart. */
+    /** Marks a song played: it won't come back for an hour of this set. A new set starts with a clean slate. */
     private fun markPlayed(t: Track) {
         played.add(t.uri); playedNames.add(nameKey(t))
-        val a = app ?: return
-        val now = System.currentTimeMillis()
-        val p = a.getSharedPreferences("dj_history", Context.MODE_PRIVATE)
-        val kept = p.getString("songs", "")!!.split("\n").filter { line ->
-            line.substringBefore('\t').toLongOrNull()?.let { now - it < HISTORY_MS } == true
-        }.takeLast(400)
-        p.edit().putString("songs", (kept + "$now\t${t.uri}\t${nameKey(t)}").joinToString("\n")).apply()
+        playedLog.addLast(Triple(SystemClock.uptimeMillis(), t.uri, nameKey(t)))
     }
 
-    private fun loadHistory(ctx: Context) {
-        val now = System.currentTimeMillis()
-        ctx.getSharedPreferences("dj_history", Context.MODE_PRIVATE).getString("songs", "")!!.split("\n").forEach { line ->
-            val f = line.split('\t')
-            if (f.size == 3 && f[0].toLongOrNull()?.let { now - it < HISTORY_MS } == true) { played.add(f[1]); if (f[2].isNotEmpty()) playedNames.add(f[2]) }
+    /** Songs played over an hour ago may play again. */
+    private fun forgetPlayed() {
+        val before = SystemClock.uptimeMillis() - REPEAT_MS
+        while (playedLog.isNotEmpty() && playedLog.first().first < before) {
+            val (_, uri, name) = playedLog.removeFirst()
+            played.remove(uri); playedNames.remove(name)
         }
-        Log.i(TAG, "history: ${played.size} songs played in the last 12 hours")
     }
 
     private fun pickNext() {
         val a = app ?: return
         if (SystemClock.uptimeMillis() < holdUntil && !mixNow && msLeft() >= LAST_RESORT_MS) return
+        forgetPlayed()
         grow()
         if (growing && pool.count { !wasPlayed(it) } < 5 && decks[live].progressMs < 60_000) return
         // riddim mix: when this riddim's songs are used up, the next riddim (found in the background) takes over
@@ -1168,7 +1161,7 @@ internal object DjSet {
         if (growing || !running) return
         val have = ArrayList(pool)
         if (!force && have.count { !wasPlayed(it) } >= POOL_MIN) return
-        if (force && SystemClock.uptimeMillis() - scanAt < 60_000) return
+        if (force && SystemClock.uptimeMillis() - scanAt < 300_000) return    // Spotify's allowance is small
         scanAt = SystemClock.uptimeMillis()
         val from = listOfNotNull(current, have.firstOrNull()).map { DjSource.lead(it.artist) }.filter { it.isNotBlank() }.distinct()
         if (from.isEmpty()) return
