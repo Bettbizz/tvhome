@@ -4,8 +4,8 @@ import android.content.Context
 
 /**
  * Where a set's songs come from (there are no playlists): the song it starts from and its artist, then, as it plays,
- * the artists Deezer relates to the artist playing (its "fans also like" suggestions), each one's songs found with
- * Spotify's own search (DjSet.grow).
+ * the artists Deezer relates to the artist playing (its "fans also like" suggestions). Deezer's data comes first: each
+ * artist's top songs and their tempos are scanned there, and only the songs that fit are looked up on Spotify (DjSet.grow).
  */
 internal object DjSource {
     private const val WEEK = 7 * 24 * 3600_000L
@@ -98,10 +98,29 @@ internal object DjSource {
             val at = v[0].toLongOrNull()
             if (at != null && System.currentTimeMillis() - at < WEEK) return v.getOrElse(1) { "" }.split("\t").filter { it.isNotBlank() }
         }
-        val found = DjRiddim.items(DjRiddim.deezer("/search/artist?q=${DjRiddim.enc(artist)}&limit=5"))
-        val id = (found.firstOrNull { norm(it.optString("name")) == norm(artist) } ?: found.firstOrNull())?.optLong("id") ?: return emptyList()
+        val id = artistId(artist) ?: return emptyList()
         val names = DjRiddim.items(DjRiddim.deezer("/artist/$id/related?limit=20")).map { it.optString("name") }.filter { it.isNotBlank() }
         p.edit().putString(key, "${System.currentTimeMillis()}\n${names.joinToString("\t")}").apply()
         return names
     }
+
+    private fun artistId(artist: String): Long? {
+        val found = DjRiddim.items(DjRiddim.deezer("/search/artist?q=${DjRiddim.enc(artist)}&limit=5"))
+        return (found.firstOrNull { norm(it.optString("name")) == norm(artist) } ?: found.firstOrNull())?.optLong("id")
+    }
+
+    /** A song as Deezer knows it. bpm 0: Deezer has no tempo for it. */
+    class Found(val title: String, val bpm: Double, val gain: Double, val rank: Long, val artistId: Long, val albumId: Long)
+
+    /** An artist's top songs on Deezer with their tempos, most popular first. Worker thread only. */
+    fun topSongs(artist: String): List<Found> {
+        val id = artistId(artist) ?: return emptyList()
+        return DjRiddim.items(DjRiddim.deezer("/artist/$id/top?limit=15")).mapNotNull { t ->
+            val tr = DjRiddim.deezer("/track/${t.optLong("id")}") ?: return@mapNotNull null
+            Found(t.optString("title"), tr.optDouble("bpm", 0.0), tr.optDouble("gain", 0.0), t.optLong("rank"), id,
+                t.optJSONObject("album")?.optLong("id") ?: 0)
+        }.filter { it.title.isNotBlank() }
+    }
+
+    fun genreOfAlbum(id: Long): Long = if (id > 0) DjRiddim.deezer("/album/$id")?.optLong("genre_id") ?: 0 else 0
 }

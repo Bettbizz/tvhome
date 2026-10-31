@@ -63,6 +63,15 @@ internal object DjMusic {
         }
     }
 
+    /** What Deezer said about a song found there first: nothing to look up when it's picked. */
+    fun note(ctx: Context, uri: String, f: DjSource.Found, genre: Long) {
+        prefs(ctx).edit().putString(uri, JSONObject().put("bpm", f.bpm).put("gain", f.gain).put("rank", f.rank)
+            .put("artist", f.artistId).put("genre", genre).toString()).apply()
+    }
+
+    /** Whether the last pick found a song at the tempo (false: only the closest ones were left). */
+    @Volatile var inReach = true
+
     private fun relatedTo(artistId: Long): Set<Long> {
         if (artistId <= 0) return emptySet()
         related[artistId]?.let { return it }
@@ -203,10 +212,10 @@ internal object DjMusic {
             val now = fold(tempoNow)
             listOf(1.0, 2.0).asSequence()
                 .map { tol -> withBpm.filter { val d = it.second - now; d <= maxUp && d >= -tol }.map { it.first } }
-                .firstOrNull { it.isNotEmpty() }?.also { p -> if (p.isNotEmpty()) Log.i(TAG, "tempo ${"%.1f".format(now)}: ${p.size} songs within reach") }
+                .firstOrNull { it.isNotEmpty() }?.also { p -> inReach = true; Log.i(TAG, "tempo ${"%.1f".format(now)}: ${p.size} songs within reach") }
                 // none within reach: the closest ones, not any song (a faster one costs more: it can't be matched)
                 ?: withBpm.sortedBy { (_, b) -> if (b <= now) now - b else (b - now) * 3 }.take(3).map { it.first }
-                    .also { p -> Log.i(TAG, "tempo ${"%.1f".format(now)}: none within reach, the ${p.size} closest") }.ifEmpty { left }
+                    .also { p -> inReach = false; Log.i(TAG, "tempo ${"%.1f".format(now)}: none within reach, the ${p.size} closest") }.ifEmpty { left }
         }
         val ci = cur?.let { info(ctx, it) }
         val chosen = chosenGenres(ctx)

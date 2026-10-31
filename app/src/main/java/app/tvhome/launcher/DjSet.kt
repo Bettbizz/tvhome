@@ -676,6 +676,7 @@ internal object DjSet {
         // the tempo the set holds (not each song's own, so small differences don't add up)
         next = DjMusic.pick(a, cur, left, songNo + 1, playedKeys, tempoRef(), TEMPO_SLIP)
         Log.i(TAG, "next after ${describe(cur)}: ${describe(next)} (arc ${"%.2f".format(DjMusic.energyTarget(songNo + 1))})")
+        if (!DjMusic.inReach) grow(force = true)             // nothing at the tempo: scan Deezer for more
     }
 
     /** In the background: the next riddim for the riddim mix, at an energy and tempo close to what's playing. */
@@ -1115,33 +1116,46 @@ internal object DjSet {
 
     /**
      * Keeps POOL_MIN unplayed songs ready: artists Deezer relates to the one playing (and the first song's), not
-     * used yet, five of each one's songs from Spotify search; then analysed like the rest. In the background.
+     * used yet. Each one's top songs are scanned on Deezer first; those at the tempo held (and a couple Deezer has no
+     * tempo for, which get measured) are looked up on Spotify; then analysed like the rest. In the background.
      */
-    private fun grow() {
+    private var scanAt = 0L
+
+    private fun grow(force: Boolean = false) {
         val a = app ?: return
         if (growing || !running) return
         val have = ArrayList(pool)
-        if (have.count { !wasPlayed(it) } >= POOL_MIN) return
+        if (!force && have.count { !wasPlayed(it) } >= POOL_MIN) return
+        if (force && SystemClock.uptimeMillis() - scanAt < 60_000) return
+        scanAt = SystemClock.uptimeMillis()
         val from = listOfNotNull(current, have.firstOrNull()).map { DjSource.lead(it.artist) }.filter { it.isNotBlank() }.distinct()
         if (from.isEmpty()) return
         growing = true
         Thread {
             val added = ArrayList<Track>()
+            var atTempo = 0
             try {
                 for (artist in from) {
                     for (r in DjSource.related(a, artist)) {
                         if (added.size >= 15 || !running) break
                         if (!usedArtists.add(DjSource.norm(r))) continue
-                        SpotifyApi.searchTracks(a, "artist:\"$r\"", 10)
-                            .filter { DjSource.norm(DjSource.lead(it.artist)) == DjSource.norm(r) }
-                            .map { Track(it.uri, it.title, it.artist) }
-                            .filter { s -> have.none { it.uri == s.uri } && added.none { it.uri == s.uri } && !wasPlayed(s) }
-                            .take(5).let { added.addAll(it) }
-                        Thread.sleep(1500)                              // gently: Spotify's allowance is small
+                        val held = heldBpm
+                        val top = DjSource.topSongs(r)
+                        val fit = top.filter { it.bpm > 0 && (held <= 0 || DjMusic.fold(it.bpm) in (held - TEMPO_DOWN)..(held + TEMPO_SLIP)) }.take(5)
+                        for (f in fit + top.filter { it.bpm <= 0 }.take(2)) {
+                            val name = f.title.substringBefore(" (").substringBefore(" - ")
+                            val s = SpotifyApi.searchTracks(a, "track:\"$name\" artist:\"$r\"", 1).firstOrNull()
+                            Thread.sleep(500)                           // gently: Spotify's allowance is small
+                            if (s == null || DjSource.norm(DjSource.lead(s.artist)) != DjSource.norm(r)) continue
+                            val t = Track(s.uri, s.title, s.artist)
+                            if (have.any { it.uri == t.uri } || added.any { it.uri == t.uri } || wasPlayed(t)) continue
+                            if (f.bpm > 0) { DjMusic.note(a, t.uri, f, DjSource.genreOfAlbum(f.albumId)); atTempo++ }
+                            added.add(t)
+                        }
                     }
                 }
                 if (added.isNotEmpty() && running) {
-                    Log.i(TAG, "songs: +${added.size} from artists related to ${from.joinToString()}")
+                    Log.i(TAG, "songs: +${added.size} ($atTempo at the tempo on Deezer) from artists related to ${from.joinToString()}")
                     h?.post { pool.addAll(added) }
                     if (DjBrain.useBrain(a)) {
                         DjBrain.prefill(a, added); DjStyle.fill(a, added)
