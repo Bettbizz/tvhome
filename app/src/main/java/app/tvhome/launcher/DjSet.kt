@@ -879,14 +879,14 @@ internal object DjSet {
                         send("speedto ${cur.name} ${"%.2f".format(java.util.Locale.US, cur.beatBpm * nextBpm / heardNow)} $speedingUpMs")
                         Log.i(TAG, "speeding up ${cur.track?.title} from ${"%.2f".format(heardNow)} to ${"%.2f".format(nextBpm)} BPM over ${speedingUpMs / 1000} s, then ${n.title}")
                         setState(State.SPEEDING_FIRST)
-                    } else if (startOn(other, n)) { markPlayed(n); setState(State.STARTING_NEXT); if (dropFor != n.uri) prepareDrop(cur.track, n) }
+                    } else if (startOn(other, n)) { markPlayed(n); setState(State.STARTING_NEXT); if (dropFor != n.uri) prepareDrop(cur.track, n) else playDrop(0) }
                     else { Log.w(TAG, "deck ${other.name} didn't take ${n.title}: waking it"); reviveDeck(other) }
                 }
                 status = "Now: ${cur.track?.title} · ${bpmText(cur.track)}  →  Next: ${next?.title ?: "choosing…"} · ${bpmText(next)}"
             }
             State.SPEEDING_FIRST -> if (now - stateSince > speedingUpMs + 800) {
                 val n = next
-                if (n != null && startOn(other, n)) { markPlayed(n); setState(State.STARTING_NEXT); if (dropFor != n.uri) prepareDrop(cur.track, n) }
+                if (n != null && startOn(other, n)) { markPlayed(n); setState(State.STARTING_NEXT); if (dropFor != n.uri) prepareDrop(cur.track, n) else playDrop(0) }
                 else { reviveDeck(other); setState(State.IDLE) }
             }
             State.STARTING_NEXT -> {
@@ -1004,7 +1004,8 @@ internal object DjSet {
     }
 
     /**
-     * Speak the prepared drop as the changeover starts, in time with the music: the dip starts at once, the
+     * Speak the prepared drop as the next song gets ready, ahead of the changeover (a drop lasts 10-16 s, so said at the
+     * changeover it talks over the next singer; startMix only speaks one that wasn't ready by then): the dip starts at once, the
      * voice comes in on the first beat, each next phrase waits for the next beat, and the music comes back on a beat.
      */
     private fun playDrop(delayMs: Long) {
