@@ -29,6 +29,8 @@ import json
 
 import gradio as gr
 
+import songpool
+
 API_KEY = os.environ.get("API_KEY", "")
 UA = {"User-Agent": "BizzfyTV-DJ-brain/1.0 (personal TV launcher)"}
 cache = {}
@@ -227,8 +229,17 @@ def analyze_track(t):
     return out
 
 
+def pool_songs(key, query_json):
+    """Gradio API function: songs from the pool, {"style", "lo", "hi", "limit"} -> JSON list."""
+    if not API_KEY or key != API_KEY:
+        return json.dumps({"error": "bad key"})
+    q = json.loads(query_json)
+    return json.dumps(songpool.query(q.get("style", ""), q.get("lo", 0), q.get("hi", 0), min(int(q.get("limit", 200)), 500)))
+
+
 def analyze(key, tracks_json):
     """Gradio API function: analyse up to 20 songs; returns a JSON string {uri: result}."""
+    songpool.busy_until[0] = __import__('time').time() + 60        # the walk gives way to the TV
     if not API_KEY or key != API_KEY:
         return json.dumps({"error": "wrong key"})
     try:
@@ -292,7 +303,7 @@ def speak(key, text, voice):
 
 
 def health():
-    return json.dumps({"ok": True, "cached": len(cache), "voice": True})
+    return json.dumps({"ok": True, "cached": len(cache), "voice": True, "pool": songpool.stats()})
 
 
 # ZeroGPU hardware expects at least one GPU function to be declared; this one is never called (no GPU is needed)
@@ -312,8 +323,11 @@ with gr.Blocks(title="Bizzfy DJ brain") as demo:
     out = gr.Textbox(visible=False)
     gr.Button("Analyze", visible=False).click(analyze, [k, t], out, api_name="analyze", concurrency_limit=2)
     gr.Button("Health", visible=False).click(health, [], out, api_name="health")
+    gr.Button("Pool", visible=False).click(pool_songs, [k, t], out, api_name="pool")
     v = gr.Textbox(visible=False)
     gr.Button("Speak", visible=False).click(speak, [k, t, v], out, api_name="speak", concurrency_limit=1)
+
+songpool.start(analyze_audio)
 
 if __name__ == "__main__":
     demo.queue(default_concurrency_limit=2).launch()
