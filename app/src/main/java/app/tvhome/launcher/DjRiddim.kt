@@ -173,9 +173,10 @@ internal object DjRiddim {
             val kind = DjStyle.of(ctx, top, fetch = true)?.kind
             val chosen = DjMusic.chosenGenres(ctx)
             val clash = when {
+                kind == null -> true                         // an unknown style is no proof it fits: Hands Up took Pleasure to Diesel
                 DjMusic.SOFT_RIDDIM in chosen || DjMusic.ROOTS in chosen -> kind == "dancehall"
                 DjMusic.DANCEHALL in chosen -> kind == "roots"
-                else -> style != null && kind != null && kind != style
+                else -> style != null && kind != style
             }
             val gap = if (bpm != null && b != null) DjMusic.fold(b) - DjMusic.fold(bpm) else null
             if (clash || (bpm != null && (gap == null || gap > 0.7 || gap < -4.0))) {
