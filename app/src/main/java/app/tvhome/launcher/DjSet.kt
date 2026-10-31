@@ -107,8 +107,9 @@ internal object DjSet {
     @Volatile private var pendingDrop: List<java.io.File>? = null   // voice pieces ready for the coming mix                                 // uptime when it starts (later than the command for a chorus)
 
     private var seedUri: String? = null
-    // tempo is held, as DJs do: the set stays at one tempo and steps up (2-3 BPM) only after TEMPO_HOLD_MS at it
-    private var tempoStepAt = 0L
+    // tempo is held: every next song is at it or at most 2 BPM below (and sped up to it), never above; every
+    // TEMPO_STEP_SONGS songs the playing song climbs slowly by TEMPO_STEP_BPM and the set holds there
+    private var tempoStepSong = 0                               // the song number of the last step (or tempo jump)
     private var heldBpm = 0.0                                   // the tempo the set holds (0: not known yet)
     /** The tempo the next song is chosen against: the held one, else (first song) the one heard now. */
     private fun tempoRef(): Double {
@@ -116,11 +117,12 @@ internal object DjSet {
             ?: current?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
         return heldBpm
     }
-    private const val TEMPO_HOLD_MS = 10 * 60_000L
-    /** How far above the tempo playing the next song may be: a step up once the tempo has been held long enough. */
-    private fun maxUp() = if (SystemClock.uptimeMillis() - tempoStepAt >= TEMPO_HOLD_MS) 3.0 else 0.5
-    /** The fastest the set may go right now (0: not known yet): a new song above it is slowed to fit, nothing climbs. */
-    private fun tempoLimit() = if (heldBpm > 0) heldBpm + maxUp() else 0.0
+    private const val TEMPO_STEP_SONGS = 10
+    private const val TEMPO_STEP_BPM = 2.0
+    private const val TEMPO_DOWN = 2.0                          // how far below the tempo held the next song may be
+    private const val TEMPO_SLIP = 0.3                          // a reading this far above it still counts as at it
+    /** The fastest the set may go right now (0: not known yet). */
+    private fun tempoLimit() = if (heldBpm > 0) heldBpm + TEMPO_SLIP else 0.0
     private const val VOICE_OVER_DB = 6.0
     private var dadb: Dadb? = null
     private var stream: AdbShellStream? = null
@@ -195,7 +197,7 @@ internal object DjSet {
         decks.forEach { it.track = null; it.device = null; it.playing = false; it.mixAtMs = 0 }
         decks[0].gain = 1f; decks[1].gain = 0f
         live = 0; next = null; state = State.IDLE; mixNow = false; songNo = 0
-        tempoStepAt = SystemClock.uptimeMillis(); heldBpm = 0.0
+        tempoStepSong = 0; heldBpm = 0.0
         cueUri = null; cueUntil = 0
         val t = HandlerThread("djset").apply { start() }
         thread = t
@@ -515,7 +517,7 @@ internal object DjSet {
         }
         Log.i(TAG, "cued ${t.title}: heard ${"%.1f".format(heard)} BPM, listed ${listed?.let { "%.1f".format(it) } ?: "none"}")
         val held = heldBpm
-        val fits = heard <= 0 || held <= 0 || listOf(heard, heard * 2, heard / 2).any { it / held in (1 / 1.03)..1.03 }
+        val fits = heard <= 0 || held <= 0 || listOf(heard, heard * 2, heard / 2).any { it - held in -(TEMPO_DOWN + 0.5)..(TEMPO_SLIP + 0.2) }
         if (fits || t.riddim != null || next !== t || state != State.IDLE || ++cueSwaps > 3) { cueSwaps = 0; return }
         Log.i(TAG, "${t.title} can't fit ${"%.1f".format(held)} BPM: choosing another")
         played.add(t.uri)                                    // this set only: it isn't in the history
@@ -649,7 +651,7 @@ internal object DjSet {
             val t = riddimQueue.removeFirst()
             if (t.riddim != null && t.riddim == current?.riddim) { next = t; return }
             val b = DjMusic.info(a, t, fetch = false)?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) }
-            if (now0 == null || b == null || (b - now0 <= maxUp() && b >= now0 / 1.03)) { next = t; return }
+            if (now0 == null || b == null || (b - now0 <= TEMPO_SLIP && b >= now0 - TEMPO_DOWN)) { next = t; return }
             Log.i(TAG, "riddim run: skip ${t.title} (${"%.1f".format(b)} BPM vs ${"%.1f".format(now0)})")
         }
         // a riddim mix whose next riddim didn't fit the tempo: look for another riddim while this song plays on
@@ -672,7 +674,7 @@ internal object DjSet {
             findNextRiddim()
         }
         // the tempo the set holds (not each song's own, so small differences don't add up)
-        next = DjMusic.pick(a, cur, left, songNo + 1, playedKeys, tempoRef(), maxUp())
+        next = DjMusic.pick(a, cur, left, songNo + 1, playedKeys, tempoRef(), TEMPO_SLIP)
         Log.i(TAG, "next after ${describe(cur)}: ${describe(next)} (arc ${"%.2f".format(DjMusic.energyTarget(songNo + 1))})")
     }
 
@@ -831,12 +833,9 @@ internal object DjSet {
                     val n = next!!
                     lookup(n)
                     if (nextBpm > 0 && !(n.riddim != null && n.riddim == cur.track?.riddim)) {
-                        if (heldBpm > 0 && nextBpm > heldBpm * 1.03) {
-                            tempoStepAt = now; heldBpm = nextBpm             // too far to fit: a cut, the set starts over here
+                        if (heldBpm > 0 && nextBpm > tempoLimit()) {
+                            tempoStepSong = songNo; heldBpm = nextBpm        // can't be matched: a cut, the set starts over here
                             Log.i(TAG, "tempo jumps to ${"%.1f".format(nextBpm)}: too far to match")
-                        } else if (heldBpm > 0 && nextBpm > heldBpm + 1.0 && nextBpm <= tempoLimit()) {
-                            tempoStepAt = now; heldBpm = nextBpm
-                            Log.i(TAG, "tempo steps up to ${"%.1f".format(nextBpm)}, held from now")
                         } else if (heldBpm <= 0 || nextBpm < heldBpm / 1.03) {
                             heldBpm = nextBpm
                             Log.i(TAG, "tempo now held at ${"%.1f".format(nextBpm)}")
@@ -1055,6 +1054,15 @@ internal object DjSet {
         live = 1 - live
         next = null
         songNo++
+        // every TEMPO_STEP_SONGS songs: the song that just came in climbs slowly, then the set holds the new tempo
+        decks[live].let { d ->
+            if (songNo - tempoStepSong >= TEMPO_STEP_SONGS && heldBpm > 0 && d.beatBpm > 0) {
+                val heard = DjMusic.fold(d.beatBpm)
+                tempoStepSong = songNo; heldBpm = heard + TEMPO_STEP_BPM
+                send("speedto ${d.name} ${"%.2f".format(java.util.Locale.US, d.beatBpm * heldBpm / heard)} ${speedUpMs(heard, heldBpm)}")
+                Log.i(TAG, "tempo steps up to ${"%.1f".format(heldBpm)}, held for the next $TEMPO_STEP_SONGS songs")
+            }
+        }
         decks[live].track?.let { t -> DjEnergy.keyOf(a, t.uri)?.let { playedKeys.add(it) } }
         old.device?.let { SpotifyApi.pause(a, old.api, it) }
         old.playing = false

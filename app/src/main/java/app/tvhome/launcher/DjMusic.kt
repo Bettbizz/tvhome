@@ -196,17 +196,16 @@ internal object DjMusic {
             ?: curG?.let { g -> left.filter { genreOf(it) in family(setOf(g)) || genreOf(it) == 0L } }?.takeIf { it.isNotEmpty() }
                 ?.also { if (chosen0.isNotEmpty()) Log.i(TAG, "genres: ${it.size} songs left near the genre playing") }
             ?: left
-        // tempo first, strictly, and tempo only goes up: the next song is at most 2 BPM faster than what's playing
-        // (the playing song is then sped up to it) or slightly slower (it's then sped up, 3 % at most); closest first,
-        // a wider window only when no song that close is left
+        // tempo first, strictly: the next song is at the tempo playing or at most 2 BPM below it (it's then sped up to
+        // it), never above; closest first, a wider window only when no song that close is left
         val tempoPool = if (tempoNow <= 0) left else {
             val withBpm = left.mapNotNull { t -> info(ctx, t, fetch = false)?.bpm?.takeIf { it > 0 }?.let { t to fold(it) } }
             val now = fold(tempoNow)
-            listOf(1.0, 2.0, 3.0).asSequence()
-                .map { tol -> withBpm.filter { val d = it.second - now; d <= minOf(tol, maxUp) && it.second >= now / 1.03 && Math.abs(d) <= tol }.map { it.first } }
+            listOf(1.0, 2.0).asSequence()
+                .map { tol -> withBpm.filter { val d = it.second - now; d <= maxUp && d >= -tol }.map { it.first } }
                 .firstOrNull { it.isNotEmpty() }?.also { p -> if (p.isNotEmpty()) Log.i(TAG, "tempo ${"%.1f".format(now)}: ${p.size} songs within reach") }
-                // none within reach: the closest ones, not any song (a slower one costs more: the tempo would drop)
-                ?: withBpm.sortedBy { (_, b) -> if (b >= now) b - now else (now - b) * 3 }.take(3).map { it.first }
+                // none within reach: the closest ones, not any song (a faster one costs more: it can't be matched)
+                ?: withBpm.sortedBy { (_, b) -> if (b <= now) now - b else (b - now) * 3 }.take(3).map { it.first }
                     .also { p -> Log.i(TAG, "tempo ${"%.1f".format(now)}: none within reach, the ${p.size} closest") }.ifEmpty { left }
         }
         val ci = cur?.let { info(ctx, it) }

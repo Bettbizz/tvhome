@@ -595,15 +595,15 @@ object DjEngine {
         // slowed down since its own mix): A's beat in output frames is gF.beatFrames / A's speed
         val fromSpeed = from.rate.at(outClock) * (1 + from.corr)
         val rate = gT.beatFrames / gF.beatFrames * fromSpeed  // > 1: the new song is slower and gets sped up
-        // The set's tempo is capped (limit: the fastest it may go now, 0 no cap). A faster new song within the cap: the
-        // playing song is sped up to it first ("needup <speed for deck A>", see "speed"), then matching again finds the
-        // two equal. Above the cap the playing song stays where it is and the new song is slowed to it.
+        // The new song is never slowed, and the set's tempo is capped (limit: the fastest it may go now, 0 no cap). A
+        // faster new song within the cap: the playing song is sped up to it first ("needup <speed for deck A>", see
+        // "speed"), then matching again finds the two equal. Above the cap: no beatmatch.
         if (rate < 0.9995) {
             val need = fromSpeed / rate
             if (need <= 1.04 && (limit <= 0 || gT.bpm <= limit)) { out("needup ${"%.5f".format(need)} ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)}"); return }
         }
-        val close = abs(ln(rate)) < 0.03                          // 3 % either way at most; further apart, no beatmatch
-        val r = if (close) rate else 1.0
+        val close = rate >= 0.9995 && ln(rate) < 0.03             // speed up by 3 % at most; further apart, no beatmatch
+        val r = if (close) maxOf(1.0, rate) else 1.0
         synchronized(lock) {
             val fromRate = from.rate.at(outClock)
             val posF = from.pos
@@ -1083,7 +1083,7 @@ object DjEngine {
                     if (to != null) {
                         val r = to.rate.at(outClock) * (1 + to.integ)   // the learned tempo, not a passing nudge
                         to.corr = 0.0; to.corrT = 0.0; to.integ = 0.0
-                        to.rate.set(r)
+                        to.rate.set(maxOf(1.0, r))                 // never below its own speed
                         out("faded ${to.name}")
                     }
                     from?.let {
