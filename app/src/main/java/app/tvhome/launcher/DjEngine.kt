@@ -781,10 +781,10 @@ object DjEngine {
                 val n = bars.toDouble()
                 to.x.ramp(start, (n * 0.6 * bar).toLong(), 0.0, 1.0)
                 from.x.ramp(at(n * 0.5), (n * 0.5 * bar).toLong(), 1.0, 0.0)
-                // bass swap on the halfway bar, over a whole bar
+                // bass swap: gradual, over the middle half of the blend
                 to.bass.set(0.0)
-                to.bass.ramp(at(n / 2), bar.toLong(), 0.0, 1.0)
-                from.bass.ramp(at(n / 2), bar.toLong(), 1.0, 0.0)
+                to.bass.ramp(at(n / 4), (bar * (n - n / 4 * 2)).toLong(), 0.0, 1.0)
+                from.bass.ramp(at(n / 4), (bar * (n - n / 4 * 2)).toLong(), 1.0, 0.0)
                 // effect builds on the old song through the second half, with a gentle reverb wash at the end
                 if (from.fx != 0) from.fxWet.ramp(at(n / 2), (n / 2 * bar).toLong(), 0.0, 0.85)
                 val clean = fx.startsWith("clean")
