@@ -648,6 +648,8 @@ object DjEngine {
         val bars = floor(((to.cap - to.pos) / r - SR * 1.2) / barOut)
         if (bars < 1) return
         val e = drumOffset(from, to, barOut / 8, bars * barOut) ?: return
+        // a big gap is two riddims' patterns disagreeing, not a late beat: moves of 116 and 329 ms each started near 280 ms apart
+        if (abs(e) > SR * 0.06) return
         synchronized(lock) {
             val moved = to.pos + e * r
             if (outClock < t0 && to.held && moved < to.cap - LAG) {
