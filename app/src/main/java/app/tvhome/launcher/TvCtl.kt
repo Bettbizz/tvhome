@@ -42,8 +42,6 @@ object TvCtl {
                 "sound=${call(audio, "getSoundMode")} picture=${call(picture, "getPictureMode")} eq=$eq $pics"
             }
             "sound" -> "ok ${call(audio, "setSoundMode", args[1].toInt())}"
-            // the panel's light on or off (SoftOff)
-            "backlight" -> "ok ${picture.javaClass.methods.first { it.name == "enableBacklight" }.invoke(picture, args[1] == "1")}"
             "picture" -> "ok ${call(picture, "setPictureMode", args[1].toInt())}"
             "eq" -> "ok ${call(audio, "setEffectParameter", 3 + args[1].toInt(), args[2].toInt())}"
             "pic" -> {
