@@ -83,6 +83,38 @@ internal object DjBrain {
         return null
     }
 
+    /** The Space's song pool (brain/songpool.py): each genre's name there. */
+    private val POOL_STYLES = mapOf(-1L to "amapiano", -2L to "genge", -3L to "bongo", -4L to "dancehall", -5L to "roots",
+        -6L to "soft", 2L to "afro", 116L to "rap", 165L to "rnb", 132L to "pop", 169L to "soul", 113L to "dance")
+
+    fun inPool(id: Long) = id in POOL_STYLES
+
+    /** Songs of a genre from the pool, between two tempos (0: any). Worker thread. */
+    fun poolSongs(ctx: Context, id: Long, lo: Double, hi: Double, limit: Int): List<JSONObject> {
+        val url = prefs(ctx).getString("url", null) ?: return emptyList()
+        val key = prefs(ctx).getString("key", null) ?: return emptyList()
+        val style = POOL_STYLES[id] ?: return emptyList()
+        val query = JSONObject().put("style", style).put("lo", lo).put("hi", hi).put("limit", limit)
+        return try {
+            val a = JSONArray(call(url, "pool", JSONArray().put(key).put(query.toString())) ?: return emptyList())
+            (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+        } catch (e: Exception) {
+            Log.w(TAG, "pool: $e"); emptyList()
+        }
+    }
+
+    /** A pool song found on Spotify: everything about it is already measured, nothing to analyse or look up. */
+    fun storePool(ctx: Context, uri: String, s: JSONObject, id: Long) {
+        val song = JSONObject().put("bpm", s.optDouble("bpm", 0.0)).put("key", s.optString("key")).put("energy", s.optDouble("energy", -1.0))
+            .put("genre", id).put("artist", 0).put("rank", s.optLong("rank")).put("choruses", JSONArray())
+        s.optJSONArray("drums")?.let { song.put("drums", it) }
+        store(ctx, JSONObject().put(uri, song))
+        val p = ctx.getSharedPreferences("dj_music", Context.MODE_PRIVATE)
+        p.getString(uri, null)?.let { JSONObject(it) }?.let { o ->
+            p.edit().putString(uri, o.put("dz", 0.0).put("measured", s.optDouble("bpm", 0.0)).put("src", bpmSource(ctx)).put("v", 4).toString()).apply()
+        }
+    }
+
     private fun analyzed(ctx: Context, uri: String) =
         ctx.getSharedPreferences("dj_music", Context.MODE_PRIVATE).getString(uri, null)?.contains("\"brain\"") == true
 

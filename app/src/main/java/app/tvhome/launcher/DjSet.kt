@@ -173,7 +173,7 @@ internal object DjSet {
         say("AI DJ: finding a ${DjMusic.genresLabel(a)} song to start with…")
         Thread {
             val seed = try {
-                DjSource.starters(a, id).shuffled().take(6).firstNotNullOfOrNull { (title, artist) ->
+                DjBrain.poolSongs(a, id, 0.0, 0.0, 6).firstNotNullOfOrNull { fromPool(a, it, id) } ?: DjSource.starters(a, id).shuffled().take(6).firstNotNullOfOrNull { (title, artist) ->
                     SpotifyApi.searchTracks(a, "track:\"$title\" artist:\"$artist\"", 1).firstOrNull()?.let { Track(it.uri, it.title, it.artist) }
                 }
             } catch (e: Exception) { Log.w(TAG, "genre start: $e"); null }
@@ -1156,12 +1156,20 @@ internal object DjSet {
      */
     private var scanAt = 0L
 
+    /** A pool song on Spotify, by its exact recording (ISRC): the one Spotify look-up a pool song costs. */
+    private fun fromPool(a: Context, s: org.json.JSONObject, id: Long): Track? {
+        val isrc = s.optString("isrc").takeIf { it.isNotBlank() } ?: return null
+        val hit = SpotifyApi.searchTracks(a, "isrc:$isrc", 1).firstOrNull() ?: return null
+        DjBrain.storePool(a, hit.uri, s, id)
+        return Track(hit.uri, hit.title, hit.artist)
+    }
+
     private fun grow(force: Boolean = false) {
         val a = app ?: return
         if (growing || !running) return
         val have = ArrayList(pool)
         if (!force && have.count { !wasPlayed(it) } >= POOL_MIN) return
-        if (force && SystemClock.uptimeMillis() - scanAt < 300_000) return    // Spotify's allowance is small
+        if (force && SystemClock.uptimeMillis() - scanAt < 120_000) return    // Spotify's allowance is small
         scanAt = SystemClock.uptimeMillis()
         val from = listOfNotNull(current, have.firstOrNull()).map { DjSource.lead(it.artist) }.filter { it.isNotBlank() }.distinct()
         if (from.isEmpty()) return
@@ -1170,7 +1178,17 @@ internal object DjSet {
             val added = ArrayList<Track>()
             var atTempo = 0
             try {
-                for (artist in from) {
+                // the Space's pool first: only songs that fit, measured already; Deezer's related artists if it has none
+                val id = DjMusic.chosenGenres(a).firstOrNull { DjBrain.inPool(it) }
+                val tempo = heldBpm.takeIf { it > 0 } ?: current?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
+                if (id != null) for (s in DjBrain.poolSongs(a, id, if (tempo > 0) tempo - TEMPO_DOWN else 0.0, if (tempo > 0) tempo + tempoRise() else 0.0, 40)) {
+                    if (added.size >= 8 || !running) break
+                    val named = Track("", s.optString("title"), s.optString("artist"))
+                    if (wasPlayed(named) || have.any { nameKey(it) == nameKey(named) } || added.any { nameKey(it) == nameKey(named) }) continue
+                    fromPool(a, s, id)?.let { added.add(it); atTempo++ }
+                    Thread.sleep(500)                           // gently: Spotify's allowance is small
+                }
+                if (added.isEmpty()) for (artist in from) {
                     val style = if (DjSource.GENGE in DjMusic.chosenGenres(a)) DjSource.GENGE_ARTISTS else emptyList()
                     for (r in style + DjSource.related(a, artist)) {
                         if (added.size >= 15 || !running) break
