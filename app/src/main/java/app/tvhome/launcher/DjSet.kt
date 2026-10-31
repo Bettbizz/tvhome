@@ -237,6 +237,13 @@ internal object DjSet {
         stop(quiet = true) { startFrom(a, seed) }
     }
 
+    /** The off switch: the set stopped if there is one, and every process of the AI DJ's closed, Spotify included. */
+    fun killAll(ctx: Context) {
+        val a = ctx.applicationContext
+        val kill: () -> Unit = { Thread { DjDeck.kill(a); say("AI DJ: everything closed") }.start() }
+        if (running) stop(quiet = true, then = kill) else kill()
+    }
+
     fun stop(quiet: Boolean = false, then: (() -> Unit)? = null) {
         if (!running) return
         running = false
@@ -1150,7 +1157,8 @@ internal object DjSet {
             var atTempo = 0
             try {
                 for (artist in from) {
-                    for (r in DjSource.related(a, artist)) {
+                    val style = if (DjSource.GENGE in DjMusic.chosenGenres(a)) DjSource.GENGE_ARTISTS else emptyList()
+                    for (r in style + DjSource.related(a, artist)) {
                         if (added.size >= 15 || !running) break
                         if (!usedArtists.add(DjSource.norm(r))) continue
                         val held = heldBpm

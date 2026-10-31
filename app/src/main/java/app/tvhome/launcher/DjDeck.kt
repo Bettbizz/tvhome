@@ -42,6 +42,11 @@ internal object DjDeck {
         )
     }
 
+    /** Everything the AI DJ runs, gone: the engine, the hidden deck and its user, and the main Spotify. */
+    fun kill(ctx: Context) {
+        TvSystem.rootShell(ctx, "pkill -f 'app.tvhome.launcher.DjEngin[e]'; am stop-user -f $USER; am force-stop $SPOTIFY")
+    }
+
     fun sleep(ctx: Context) {
         TvSystem.shellAsync(ctx, "am stop-user $USER")
     }

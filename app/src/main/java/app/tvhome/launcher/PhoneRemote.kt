@@ -364,6 +364,7 @@ internal object PhoneRemote {
             "skipnext" -> DjSet.skipNext()
             "stop" -> onMain { DjSet.stop() }
             "restart" -> onMain { DjSet.restart(app) }
+            "kill" -> onMain { DjSet.killAll(app) }
             "song" -> if (!DjSet.running) {
                 val t = DjSet.Track(q["u"] ?: return, q["t"] ?: "", q["ar"] ?: "")
                 DjRecent.add(app, t)

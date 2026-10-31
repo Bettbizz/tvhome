@@ -106,6 +106,7 @@ function get(u){return fetch(u).then(r=>r.json())}
 async function go(a,o){await fetch('/api/do?a='+a+'&'+q(o));setTimeout(load,350);setTimeout(load,1200);setTimeout(loadNow,800)}
 function key(k){go('key',{k})}
 function b(label,on,fn){const x=document.createElement('button');x.textContent=label;if(on)x.className='on';x.onclick=fn;return x}
+function killRow(){const r=document.createElement('div');r.className='row';r.style.marginTop='10px';const k=b('⏻ Close everything',0,()=>{if(confirm('Close the AI DJ, both decks and Spotify?'))dj('kill')});k.className='red';r.appendChild(k);return r}
 function fill(id,items){const e=document.getElementById(id);e.innerHTML='';items.forEach(i=>e.appendChild(i))}
 function pref(k,d){try{const v=localStorage.getItem(k);return v==null?d:v=='1'}catch(e){return d}}
 function setPref(k,v){try{localStorage.setItem(k,v?'1':'0')}catch(e){}}
@@ -148,7 +149,7 @@ function toggleListen(){if(listening){au.pause();au.removeAttribute('src');au.lo
   au.onerror=()=>{listening=false;said='The mix stream stopped (is the AI DJ playing?).';saidAt=Date.now();banner();loadDj()}}
  loadDj()}
 const say={song:o=>'Starting the AI DJ from "'+o.t+'"… both decks take about a minute to get ready.',
- mixnow:()=>'Mixing into the next song at the next bar…',skipnext:()=>'Choosing a different next song…',stop:()=>'Stopping the AI DJ… Spotify carries on playing.',restart:()=>'Restarting the AI DJ… both decks take about a minute to get ready.',
+ kill:()=>'Closing the AI DJ: engine, both decks and Spotify.',mixnow:()=>'Mixing into the next song at the next bar…',skipnext:()=>'Choosing a different next song…',stop:()=>'Stopping the AI DJ… Spotify carries on playing.',restart:()=>'Restarting the AI DJ… both decks take about a minute to get ready.',
  genre:()=>'Genres updated.',genreauto:()=>'Genres: Auto (stays in the genre that is playing).',
  analysis:o=>o.to=='brain'?'Analysis on Hugging Face: the TV only mixes.':'Analysis on the TV.',
  genrestart:()=>'Starting the AI DJ in that genre: finding one of its songs, then both decks get ready (about a minute).',songlen:()=>'Song length changed: from the next song on.',speakers:o=>o.on==1?'TV speakers on.':'TV speakers off: the mix plays only on phones listening.',voiceover:o=>'Drop level: '+(o.db>0?'+':'')+o.db+' dB above the music (from the next drop; Test drop to hear it).',testdrop:()=>'Playing a test drop over the music…',voice:o=>o.on==1?'Voice drops on: Bizzfy Entertainment between songs, about one mix in three.':'Voice drops off.'};
@@ -171,6 +172,7 @@ async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
   r.append(b('⇄ Mix now',0,()=>dj('mixnow')),b('↻ Different next',0,()=>dj('skipnext')));box.appendChild(r);
   const r2=document.createElement('div');r2.className='row';r2.style.marginTop='10px';const stop=b('■ Stop DJ',0,()=>{if(confirm('Stop the AI DJ?'))dj('stop')});stop.className='red';
   r2.append(b('↺ Restart DJ',0,()=>{if(confirm('Restart the AI DJ from this song?'))dj('restart')}),stop);box.appendChild(r2);
+  box.appendChild(killRow());
   box.appendChild(sub('Listen on this phone'));const L=document.createElement('div');L.className='row';
   L.append(b(listening?'⏹ Stop listening':'🎧 Listen',listening,toggleListen),b(D.tvSpeakers?'🔊 TV speakers on':'🔇 TV speakers off',D.tvSpeakers,()=>dj('speakers',{on:D.tvSpeakers?0:1})));
   box.appendChild(L);
@@ -182,7 +184,8 @@ async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
   box.appendChild(sub('Start in a genre'));const sg=document.createElement('div');sg.className='row';
   D.genres.forEach(x=>sg.appendChild(b('▶ '+x.name,0,()=>{if(confirm('Start the AI DJ in '+x.name+'?'))dj('genrestart',{id:x.id})})));box.appendChild(sg);
   if(D.last){box.appendChild(sub('Restart'));const rr=document.createElement('div');rr.className='row';
-   rr.appendChild(b('↺ Restart from "'+D.last.t+'"',0,()=>dj('restart')));box.appendChild(rr)}}
+   rr.appendChild(b('↺ Restart from "'+D.last.t+'"',0,()=>dj('restart')));box.appendChild(rr)}
+  box.appendChild(killRow())}
  box.appendChild(sub('Genres'));const g=document.createElement('div');g.className='row';
  g.appendChild(b('Auto',D.auto,()=>dj('genreauto')));D.genres.forEach(x=>g.appendChild(b(x.name,x.on,()=>dj('genre',{id:x.id,on:x.on?0:1}))));
  box.appendChild(g);

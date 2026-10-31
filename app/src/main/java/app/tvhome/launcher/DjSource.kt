@@ -20,19 +20,23 @@ internal object DjSource {
     /** Amapiano, Genge, Bongo: ids below 0 (beside Deezer's genre ids); known by the songs on Deezer playlists of that name. */
     val STYLES = listOf(
         Triple(-1L, "Amapiano", listOf("amapiano")),
-        Triple(-2L, "Genge", listOf("gengetone")),
+        Triple(-2L, "Genge", emptyList()),
         Triple(-3L, "Bongo", listOf("bongo flava")),
         Triple(-4L, "Dancehall", listOf("dancehall")),
         Triple(-5L, "Roots reggae", listOf("roots reggae")),
         Triple(-6L, "Soft riddim", listOf("one drop riddim", "lovers rock reggae"))
     )
     const val AMAPIANO = -1L
+    const val GENGE = -2L
+    /** Genge is old-school Kenyan music, which no Deezer playlist names reliably: these artists' own top songs. */
+    val GENGE_ARTISTS = listOf("Jua Cali", "Nonini", "Nameless", "E-Sir", "Pilipili", "Wahu", "Mejja", "Longombas",
+        "Kleptomaniax", "Big Pin", "Deux Vultures", "Circuit & Jay A")
     private val artistsMemo = HashMap<Long, Set<String>>()
 
     /** A style's songs (title to artist), from the top Deezer playlists named after it (cached a week). */
     fun styleSongs(ctx: Context, id: Long, fetch: Boolean): List<Pair<String, String>> {
         val p = ctx.getSharedPreferences("dj_source", Context.MODE_PRIVATE)
-        val key = "style2:$id"                              // 2: playlists named after the style only
+        val key = "style3:$id"                              // 3: Genge from its artists, the rest from playlists named after them
         p.getString(key, null)?.split("\n")?.let { lines ->
             val at = lines[0].toLongOrNull()
             if (at != null && (System.currentTimeMillis() - at < WEEK || !fetch))
@@ -41,6 +45,13 @@ internal object DjSource {
         if (!fetch) return emptyList()
         val words = STYLES.firstOrNull { it.first == id }?.third ?: return emptyList()
         val songs = LinkedHashMap<String, Pair<String, String>>()
+        if (id == GENGE) for (artist in GENGE_ARTISTS) {
+            val aid = artistId(artist) ?: continue
+            for (t in DjRiddim.items(DjRiddim.deezer("/artist/$aid/top?limit=25"))) {
+                val title = t.optString("title")
+                if (title.isNotBlank()) songs.putIfAbsent(norm(title) + "|" + norm(artist), title to artist)
+            }
+        }
         for (w in words) {
             // Deezer's search also returns near spellings ("genge": Grunge, Mi gente): only playlists that carry the name
             val lists = DjRiddim.items(DjRiddim.deezer("/search/playlist?q=${DjRiddim.enc(w)}&limit=8"))

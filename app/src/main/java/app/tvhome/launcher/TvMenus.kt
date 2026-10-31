@@ -231,6 +231,7 @@ internal object TvMenus {
             items.add(OverlayPanel.Item("↻", "Different next song", "Pick another one to mix into") { DjSet.skipNext(); ui { self() } })
             items.add(OverlayPanel.Item("■", "Stop DJ", "Spotify carries on as normal") { DjSet.stop(); panel.hide() })
             items.add(OverlayPanel.Item("↺", "Restart AI DJ", "Both decks and the engine start afresh from this song") { DjSet.restart(ctx); panel.hide() })
+            items.add(OverlayPanel.Item("⏻", "Close everything", "Stops the DJ and closes its engine, both decks and Spotify") { DjSet.killAll(ctx); panel.hide() })
             items.add(OverlayPanel.Item("♫", "Genres", DjMusic.genresLabel(ctx)) { showDjGenres(ctx, panel, ui, self) })
             items.add(voiceItem(ctx, self))
             items.add(dropLevelItem(ctx, panel, ui, self))
@@ -240,6 +241,7 @@ internal object TvMenus {
             DjSet.lastSong(ctx)?.let { last ->
                 items.add(OverlayPanel.Item("↺", "Restart AI DJ", "From ${last.title} · both decks start afresh") { DjSet.restart(ctx); panel.hide() })
             }
+            items.add(OverlayPanel.Item("⏻", "Close everything", "Closes the DJ's engine, both decks and Spotify") { DjSet.killAll(ctx); panel.hide() })
             items.add(OverlayPanel.Item("♫", "Genres", DjMusic.genresLabel(ctx)) { showDjGenres(ctx, panel, ui, self) })
             items.add(voiceItem(ctx, self))
             items.add(songLengthItem(ctx, panel, self))
