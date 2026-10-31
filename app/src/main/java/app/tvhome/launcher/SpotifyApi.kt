@@ -110,7 +110,7 @@ internal object SpotifyApi {
             val code = c.responseCode
             val text = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.readText() ?: ""
             if (code == 429) {
-                val wait = (c.getHeaderField("Retry-After")?.toLongOrNull() ?: 60L).coerceIn(10, 3600)
+                val wait = (c.getHeaderField("Retry-After")?.toLongOrNull() ?: 60L).coerceAtLeast(10)
                 blockedUntil[deck] = android.os.SystemClock.uptimeMillis() + wait * 1000
                 if (method != "GET") playBlockedUntil[deck] = android.os.SystemClock.uptimeMillis() + 120_000
                 Log.w(TAG, "Spotify ($deck): too many requests, its look-ups wait $wait s")

@@ -31,6 +31,7 @@ STYLES = {
     "dancehall": {"playlists": ["dancehall"]},
     "roots": {"playlists": ["roots reggae"]},
     "soft": {"playlists": ["one drop riddim", "lovers rock reggae"]},
+    "soca": {"playlists": ["soca"]},
     "afro": {"chart": 2},
     "rap": {"chart": 116},
     "rnb": {"chart": 165},

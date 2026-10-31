@@ -24,7 +24,8 @@ internal object DjSource {
         Triple(-3L, "Bongo", listOf("bongo flava")),
         Triple(-4L, "Dancehall", listOf("dancehall")),
         Triple(-5L, "Roots reggae", listOf("roots reggae")),
-        Triple(-6L, "Soft riddim", listOf("one drop riddim", "lovers rock reggae"))
+        Triple(-6L, "Soft riddim", listOf("one drop riddim", "lovers rock reggae")),
+        Triple(-7L, "Soca", listOf("soca"))
     )
     const val AMAPIANO = -1L
     const val GENGE = -2L

@@ -133,7 +133,7 @@ def walk(token):
             try:
                 r = parse(slug, fetch(slug + "/"))
                 state["pages"] += 1
-                if not r or r["style"] not in ("dancehall", "reggae"):
+                if not r or r["style"] not in ("dancehall", "reggae", "soca"):
                     continue
                 state["matched"] += match(r)
                 with lock:
