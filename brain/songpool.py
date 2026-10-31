@@ -20,7 +20,7 @@ REPO = "Brianbizz/bizzfy-dj-pool"
 FILE = "pool.jsonl"
 UA = {"User-Agent": "BizzfyTV-DJ-brain/1.0 (personal TV launcher)"}
 SAVE_EVERY_S = 300
-MAX_SONGS = 20000
+MAX_SONGS = 200000
 # Deezer's related artists leave a small style within a step or two (Genge became Nigerian pop, Soft riddim Brazilian), so
 # these styles are exactly their artists, and more songs come from more names here
 GENGE = ["Jua Cali", "Nonini", "Nameless", "E-Sir", "Pilipili", "Wahu", "Mejja", "Longombas", "Kleptomaniax", "Big Pin",
@@ -273,7 +273,7 @@ def walk(analyze_audio, hf_token):
                     with lock:
                         songs[k] = s
                 break
-        if time.time() - saved_at > SAVE_EVERY_S:
+        if time.time() - saved_at > max(SAVE_EVERY_S, len(songs) / 20):                    # the whole file goes up each time: less often as it grows
             clean()
             agree_riddims()
             try:
