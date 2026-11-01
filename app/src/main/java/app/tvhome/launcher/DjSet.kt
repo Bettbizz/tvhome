@@ -929,6 +929,7 @@ internal object DjSet {
      * matched: the engine's "matched <bpm from> <bpm to> <rate> <delay>" line, or null when it couldn't match.
      */
     private fun startMix(matched: String?) {
+        matchRetries = 0
         val cur = decks[live]; val other = decks[1 - live]
         val w = matched?.split(" ")
         val bpm = w?.getOrNull(1)?.toDoubleOrNull() ?: DjMusic.fold(cur.track?.bpm?.takeIf { it > 0 } ?: 90.0)
@@ -1142,6 +1143,18 @@ internal object DjSet {
                 Log.i(TAG, "speeding up ${current?.title} from ${w.getOrNull(2)} to ${w.getOrNull(3)} BPM")
                 setState(State.SPEEDING_UP)
             }
+            // the new song started late (Spotify refused it at first): a few seconds more buffered is a beatmatch, not a cut
+            line == "nomatch short" && state == State.MATCHING && matchRetries < 4 && msLeft() > 20_000 -> {
+                matchRetries++
+                setState(State.MATCHING)
+                h?.postDelayed({
+                    if (state == State.MATCHING) {
+                        val cur = decks[live]; val other = decks[1 - live]
+                        setState(State.MATCHING)
+                        send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()}")
+                    }
+                }, 2000)
+            }
             line.startsWith("matched") || line.startsWith("nomatch") -> if (state == State.MATCHING) startMix(if (line.startsWith("matched")) line else null)
             line.startsWith("faded") -> if (state == State.MIXING) finishMix()
             line.startsWith("error") -> Log.w(TAG, line)
@@ -1160,6 +1173,7 @@ internal object DjSet {
      * tempo for, which get measured) are looked up on Spotify; then analysed like the rest. In the background.
      */
     private var scanAt = 0L
+    private var matchRetries = 0
 
     /** A pool song on Spotify, by its exact recording (ISRC): the one Spotify look-up a pool song costs. */
     private fun fromPool(a: Context, s: org.json.JSONObject, id: Long): Track? {
