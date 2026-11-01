@@ -13,5 +13,6 @@ class TvHomeApp : Application() {
         TvSystem.startArcKeeper(this)
         MusicWatcher.start(this)
         TailscaleKeeper.start(this)
+        WifiKeeper.start(this)
     }
 }
