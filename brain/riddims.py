@@ -83,9 +83,10 @@ def match(r):
         c["isrc"] = ""
         lead = re.split(r",| & | feat| ft\.| x ", c["artist"], flags=re.I)[0].strip()
         hits = songpool.items(songpool.dz("/search?limit=5&q=" + requests.utils.quote(f"{lead} {c['title']}")))
-        title = songpool.norm(re.sub(r"\(.*?\)|\[.*?\]", "", c["title"]))
+        bare = lambda s: songpool.norm(re.sub(r"\(.*?\)|\[.*?\]| - .*$", "", s))
+        title = bare(c["title"])
         for h in hits:
-            if songpool.norm(lead) in songpool.norm(h["artist"]["name"]) and title and title in songpool.norm(h["title"]):
+            if songpool.norm(lead) in songpool.norm(h["artist"]["name"]) and title and title == bare(h["title"]):
                 full = songpool.dz(f"/track/{h['id']}")
                 if full and full.get("isrc"):
                     c["isrc"] = full["isrc"]

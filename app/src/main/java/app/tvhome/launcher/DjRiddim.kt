@@ -312,10 +312,11 @@ internal object DjRiddim {
     /** The song's Spotify id (one search, remembered); null when Spotify doesn't have it or can't be asked now. */
     private fun onSpotify(ctx: Context, title: String, artist: String, isrc: String = "", exact: Boolean = false): DjSet.Track? {
         val key = "sp:${norm(title)}|${norm(artist)}"
-        cached(ctx, key)?.let { a -> if (a.length() == 3 || !exact) return if (a.length() == 3) DjSet.Track(a.getString(0), a.getString(1), a.getString(2)) else null }
+        // an ISRC can be another song ("Call Me" matched "Call Me Maybe (Speed Up)"): for a tracklist, the title has to be the title
+        cached(ctx, key)?.let { a -> if ((a.length() == 3 && (!exact || norm(a.getString(1)) == norm(title))) || !exact) return if (a.length() == 3) DjSet.Track(a.getString(0), a.getString(1), a.getString(2)) else null }
         val main = artist.split(", ", " & ", " feat").first()
         // the exact recording when the catalogue knows it; else that title by that artist, never just the nearest hit
-        if (isrc.isNotBlank()) SpotifyApi.searchTracks(ctx, "isrc:$isrc", 1).firstOrNull()?.let { hit ->
+        if (isrc.isNotBlank()) SpotifyApi.searchTracks(ctx, "isrc:$isrc", 1).firstOrNull()?.takeIf { norm(it.title) == norm(title) }?.let { hit ->
             keep(ctx, key, JSONArray(listOf(hit.uri, hit.title, hit.artist)))
             return DjSet.Track(hit.uri, hit.title, hit.artist)
         }
