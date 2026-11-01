@@ -318,7 +318,7 @@ object DjEngine {
             "match" -> {
                 val from = deck(c.getOrNull(1)) ?: return
                 val to = deck(c.getOrNull(2)) ?: return
-                match(from, to, c.getOrNull(3)?.toDoubleOrNull() ?: 0.0, c.getOrNull(4)?.toDoubleOrNull() ?: 0.0, c.getOrNull(5)?.toDoubleOrNull() ?: 0.0)
+                match(from, to, c.getOrNull(3)?.toDoubleOrNull() ?: 0.0, c.getOrNull(4)?.toDoubleOrNull() ?: 0.0, c.getOrNull(5)?.toDoubleOrNull() ?: 0.0, c.getOrNull(6) == "1")
             }
             "mix" -> synchronized(lock) {
                 val from = deck(c.getOrNull(1)) ?: return
@@ -582,7 +582,7 @@ object DjEngine {
      * its downbeats lands on `from`'s next downbeat as heard (t0). The delay leaves room for the faster speed to eat
      * into the buffer during the mix.
      */
-    private fun match(from: Deck, to: Deck, hintFrom: Double, hintTo: Double, limit: Double) {
+    private fun match(from: Deck, to: Deck, hintFrom: Double, hintTo: Double, limit: Double, sameRiddim: Boolean = false) {
         // a deck's locked tempo beats the hint: the song's figure can change mid-mix (a late analysis), and a reggae
         // song re-read at 4/3 of its tempo puts the grid on the offbeat skank
         val bpmFrom = if (from.beatFrames > 0) 60.0 * SR / from.beatFrames else hintFrom
@@ -595,16 +595,18 @@ object DjEngine {
         // the new song's speed so its tempo equals deck A's tempo AS HEARD (deck A may itself be running sped up or
         // slowed down since its own mix): A's beat in output frames is gF.beatFrames / A's speed
         val fromSpeed = from.rate.at(outClock) * (1 + from.corr)
-        val rate = gT.beatFrames / gF.beatFrames * fromSpeed  // > 1: the new song is slower and gets sped up
+        // > 1: the new song is slower and gets sped up. One riddim, one instrumental: their readings differ only by
+        // measuring error (up to 3 %), and speeding up for that puts the drums out of step, so it just takes the same speed
+        val rate = if (sameRiddim) fromSpeed else gT.beatFrames / gF.beatFrames * fromSpeed
         // The new song is never slowed, and the set's tempo is capped (limit: the fastest it may go now, 0 no cap). A
         // faster new song within the cap: the playing song is sped up to it first ("needup <speed for deck A>", see
         // "speed"), then matching again finds the two equal. Above the cap: no beatmatch.
-        if (rate < 0.9995) {
+        if (rate < 0.9995 && !sameRiddim) {
             val need = fromSpeed / rate
             if (need <= 1.04 && (limit <= 0 || gT.bpm <= limit)) { out("needup ${"%.5f".format(need)} ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)}"); return }
         }
         // a new song up to 4 BPM slower is brought up to tempo at once, before it's heard; further apart, no beatmatch
-        val close = rate >= 0.9995 && (ln(rate) < 0.03 || gF.bpm * fromSpeed - gT.bpm <= 4.5)
+        val close = sameRiddim || rate >= 0.9995 && (ln(rate) < 0.03 || gF.bpm * fromSpeed - gT.bpm <= 4.5)
         val r = if (close) maxOf(1.0, rate) else 1.0
         synchronized(lock) {
             val fromRate = from.rate.at(outClock)
@@ -619,7 +621,8 @@ object DjEngine {
             val mixFrames = SR * 24.0
             val minLag = LAG + max(0.0, (r - 1) * mixFrames) + SR * 0.05
             val wantLag = max(minLag, min(SR * 7.0, (capT - start - SR / 2).toDouble()))
-            val barT = 4 * gT.beatFrames
+            val beatT = if (sameRiddim) gF.beatFrames else gT.beatFrames
+            val barT = 4 * beatT
             var dT = gT.downbeat
             while (dT + barT - r * inOut <= capT - wantLag) dT += barT
             while (dT - r * inOut > capT - wantLag) dT -= barT
@@ -630,7 +633,7 @@ object DjEngine {
             to.held = true
             to.rate.set(r); toRate = r
             to.corr = 0.0; to.corrT = 0.0; to.integ = 0.0
-            from.beatFrames = gF.beatFrames; to.beatFrames = gT.beatFrames
+            from.beatFrames = gF.beatFrames; to.beatFrames = beatT
             t0 = outClock + inOut.toLong()
             barOut = barF / fromRate
             out("matched ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()}")

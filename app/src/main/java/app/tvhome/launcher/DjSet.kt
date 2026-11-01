@@ -896,7 +896,7 @@ internal object DjSet {
             State.STARTING_NEXT -> {
                 refresh(other, 1_000)
                 if (other.playing && other.track?.uri == next?.uri && other.progressMs > PREROLL_MS) {
-                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()}")
+                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()} ${sameRiddim(cur, other)}")
                     setState(State.MATCHING)
                 } else if (now - stateSince > 30_000) {
                     Log.w(TAG, "next song didn't start on deck ${other.name}")
@@ -912,7 +912,7 @@ internal object DjSet {
                     // a long climb found only once the song had started: it played through it, so from the top again
                     setState(State.STARTING_NEXT)
                 } else {
-                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()}")
+                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()} ${sameRiddim(cur, other)}")
                     setState(State.MATCHING)
                 }
             }
@@ -928,6 +928,8 @@ internal object DjSet {
      * possible) a short two-bar blend; one changeover in twenty is an echo-out.
      * matched: the engine's "matched <bpm from> <bpm to> <rate> <delay>" line, or null when it couldn't match.
      */
+    private fun sameRiddim(a: Deck, b: Deck) = if (a.track?.riddim != null && a.track?.riddim == b.track?.riddim) 1 else 0
+
     private fun startMix(matched: String?) {
         matchRetries = 0
         val cur = decks[live]; val other = decks[1 - live]
@@ -1151,7 +1153,7 @@ internal object DjSet {
                     if (state == State.MATCHING) {
                         val cur = decks[live]; val other = decks[1 - live]
                         setState(State.MATCHING)
-                        send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()}")
+                        send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()} ${sameRiddim(cur, other)}")
                     }
                 }, 2000)
             }
