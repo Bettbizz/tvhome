@@ -200,7 +200,8 @@ def query(style, lo, hi, limit=50):
 
 def of_song(title, artist):
     """The riddims whose tracklist has this song."""
-    t = songpool.norm(re.sub(r"\(.*?\)|\[.*?\]| - .*$", "", title))
+    same = lambda s: songpool.norm(re.sub(r"\(.*?\)|\[.*?\]| - .*$", "", s).replace("&", "and"))
+    t = same(title)
     a = songpool.norm(re.split(r",| & | feat| ft\.", artist, flags=re.I)[0])
     with lock:
-        return [r for r in riddims.values() if any(songpool.norm(c["title"]) == t and a in songpool.norm(c["artist"]) for c in r["cuts"])]
+        return [r for r in riddims.values() if any(same(c["title"]) == t and a in songpool.norm(c["artist"]) for c in r["cuts"])]

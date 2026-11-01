@@ -55,13 +55,9 @@ internal object DjVoice {
 
     // ---------------- what to say ----------------
 
-    private val openers = listOf(
-        NAME, "You're locked in to $NAME.", "$NAME, keeping it moving.", "Non-stop, $NAME.", "Stay with us, $NAME.",
-        "This is $NAME.", "Right here on $NAME."
-    )
-    private val openersJa = listOf(
-        "$NAME, inna di mix.", "Big up everybody tuned in.", "$NAME, we nah stop.", "Yes, $NAME.", "Respect to everybody listening."
-    )
+    // the name is only ever whispered, on its own (see whisper)
+    private val openers = listOf(NAME)
+    private val openersJa = listOf(NAME, "Big up everybody tuned in.", "Respect to everybody listening.")
     private val closers = listOf("Let's go.", "Turn it up.", "Enjoy this one.", "Keep it locked.", "", "")
     private val closersJa = listOf("Mek it run.", "Respect.", "Big up yourself.", "Hold tight.", "", "")
 
@@ -88,7 +84,7 @@ internal object DjVoice {
         val voice = if (reggae && ja0 != null && Math.random() < 0.6) ja0 else RADIO.random()
         val ja = voice == JAMAICAN && Math.random() < 0.5            // even then, plain English half the time
         val parts = ArrayList<String>()
-        if (intro) parts.add(listOf("Welcome to $NAME.", "$NAME, in the mix.", "You're tuned in to $NAME.").random())
+        if (intro) parts.add(NAME)
         else if (Math.random() < 0.6) parts.add((if (ja) openersJa else openers).random())
         val (nt, na) = say(next)
         prev?.takeIf { Math.random() < 0.5 }?.let { p -> val (pt, pa) = say(p); parts.add(listOf("That was $pt by $pa.", "That's $pa, $pt.").random()) }
@@ -159,11 +155,24 @@ internal object DjVoice {
         return f
     }
 
+    /** "Bizzfy Entertainment" whispered by a woman (the Space's whisper voice), recorded once and kept. */
+    private fun whisper(ctx: Context): File? {
+        val f = fileFor(ctx, "whisper", NAME)
+        if (f.exists() && f.length() > 0) { f.setLastModified(System.currentTimeMillis()); return f }
+        if (!DjBrain.configured(ctx)) return null
+        val mp3 = DjBrain.speak(ctx, NAME.replace("Bizzfy", "Biz-fye"), "whisper") ?: return null
+        val tmp = File(f.path + ".part")
+        tmp.writeBytes(mp3)
+        tmp.renameTo(f)
+        return f
+    }
+
     /**
      * Record (or find) every piece of a drop. All from ElevenLabs if it can give them all; otherwise all from the free
      * voice (one voice per drop, never mixed); failing that, whatever pieces there are. Worker thread.
      */
     fun prepare(ctx: Context, voice: String, parts: List<String>): List<File> {
+        if (NAME in parts) return listOfNotNull(whisper(ctx)) + prepare(ctx, voice, parts - NAME)
         val el = parts.map { clip(ctx, voice, it) }
         if (el.all { it != null }) return el.filterNotNull()
         val fr = parts.map { free(ctx, voice, it) }

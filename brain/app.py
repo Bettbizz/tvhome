@@ -268,6 +268,7 @@ def analyze(key, tracks_json):
 
 # Kokoro (82M parameters, Apache licence) runs on the Space's CPU. American voices start "a", British ones "b".
 VOICES = {"am_michael", "am_adam", "am_fenrir", "af_heart", "bm_george", "bm_daniel", "bm_lewis", "bf_emma"}
+WHISPER = "whisper"                                       # a woman's voice with the voicing taken out
 tts_lock = threading.Lock()
 pipelines = {}
 
@@ -295,6 +296,17 @@ def to_mp3(audio, sr):
                               input=wav.getvalue(), capture_output=True, check=True).stdout
 
 
+def whispered(audio, sr):
+    """Speech as a whisper: the same words and shape in time, breath in place of the vocal cords (random phase)."""
+    from scipy.signal import istft, stft
+    f, _, z = stft(audio, sr, nperseg=512)
+    rng = np.random.default_rng(7)
+    z = np.abs(z) * np.exp(2j * np.pi * rng.random(z.shape)) * (f >= 250)[:, None]
+    _, y = istft(z, sr, nperseg=512)
+    y = y[:len(audio)]
+    return (y / max(1e-6, np.max(np.abs(y))) * 0.85).astype(np.float32)
+
+
 def speak(key, text, voice):
     """Gradio API function: one spoken line as MP3; returns a JSON string {"mp3": "<base64>"} or {"error": ...}."""
     import base64
@@ -303,11 +315,14 @@ def speak(key, text, voice):
     text = (text or "").strip()[:300]
     if not text:
         return json.dumps({"error": "nothing to say"})
-    voice = voice if voice in VOICES else "am_michael"
+    whisper = voice == WHISPER
+    voice = "af_nicole" if whisper else voice if voice in VOICES else "am_michael"
     try:
         with tts_lock:
-            parts = [a for _, _, a in pipeline(voice[0])(text, voice=voice, speed=1.0)]
+            parts = [a for _, _, a in pipeline(voice[0])(text, voice=voice, speed=0.9 if whisper else 1.0)]
         audio = np.concatenate([p.numpy() if hasattr(p, "numpy") else np.asarray(p) for p in parts]).astype(np.float32)
+        if whisper:
+            audio = whispered(audio, 24000)
         return json.dumps({"mp3": base64.b64encode(to_mp3(audio, 24000)).decode()})
     except Exception as e:
         return json.dumps({"error": str(e)[:200]})

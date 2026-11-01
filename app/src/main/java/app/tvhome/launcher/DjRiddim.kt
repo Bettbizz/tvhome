@@ -78,7 +78,7 @@ internal object DjRiddim {
     fun nameFrom(album: String): String? =
         nameRe.find(album)?.groupValues?.get(1)?.trim()?.replace(Regex("""\s+"""), " ")?.takeIf { it.length > 6 }
 
-    private fun norm(s: String) = s.lowercase().substringBefore(" - ").substringBefore(" (").substringBefore(" [").replace(Regex("[^a-z0-9]"), "")
+    private fun norm(s: String) = s.lowercase().replace("&", "and").substringBefore(" - ").substringBefore(" (").substringBefore(" [").replace(Regex("[^a-z0-9]"), "")
 
     /**
      * The names a song goes by: its title, and the other one in its brackets. The catalogues differ: Spotify's
@@ -132,14 +132,14 @@ internal object DjRiddim {
 
     /** The catalogue's riddims with this song, most playable songs first; empty when it has none, null when it couldn't be asked. */
     private fun catalogueOf(ctx: Context, t: DjSet.Track): List<String>? {
-        cached(ctx, "catof:${t.uri}")?.let { a -> return (0 until a.length()).map { a.getString(it) } }
+        cached(ctx, "catof2:${t.uri}")?.let { a -> return (0 until a.length()).map { a.getString(it) } }
         val found = ArrayList<JSONObject>()
         for (title in titlesOf(t.title)) {
             val a = DjBrain.catalogue(ctx, JSONObject().put("title", title).put("artist", t.artist)) ?: return null
             found += (0 until a.length()).mapNotNull { a.optJSONObject(it) }
         }
         val names = found.distinctBy { it.optString("slug") }.sortedByDescending { matchedCuts(it) }.map { remember(ctx, it).getString("name") }
-        keep(ctx, "catof:${t.uri}", JSONArray(names))
+        keep(ctx, "catof2:${t.uri}", JSONArray(names))
         Log.i(TAG, "catalogue has ${t.title} on: $names")
         return names
     }
