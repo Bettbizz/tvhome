@@ -940,7 +940,7 @@ internal object DjSet {
         // keep the measured tempos for the screensaver (many songs have no BPM on Deezer)
         if (w != null) { cur.track?.measured = bpm; other.track?.measured = bpmTo }
         // the engine only varispeeds when the tempos are within reach; rate 1 with different tempos means no match
-        val matchedOk = matched != null && (rate != 1.0 || abs(ln(bpmTo / bpm)) < 0.01)
+        val matchedOk = matched != null && (rate != 1.0 || abs(ln(bpmTo / bpm)) < 0.01 || sameRiddim(cur, other) == 1)
         val chorus = cur.chorusEndMs > 0
         // Every genre mixes the same way when the beats line up: a clean blend on the beat, only its length differs
         // (blendSeconds). When they can't line up, a short cut (a long blend would clash); an echo-out one time in twenty
