@@ -144,6 +144,14 @@ internal object DjRiddim {
         return names
     }
 
+    /** The song is on a catalogue riddim. Worker thread only. */
+    fun onCatalogue(ctx: Context, t: DjSet.Track) = catalogueOf(ctx, t)?.isNotEmpty() == true
+
+    /** The menu genre of a catalogue riddim, or null when it isn't one. */
+    fun genreOf(ctx: Context, riddim: String): Long? = when (inCatalogue(ctx, riddim)?.optString("style")) {
+        "dancehall" -> DjMusic.DANCEHALL; "reggae" -> DjMusic.SOFT_RIDDIM; "soca" -> -7L; else -> null
+    }
+
     // ---------------- which riddim a song is on ----------------
 
     private val songRiddims = HashMap<String, List<String>>()
