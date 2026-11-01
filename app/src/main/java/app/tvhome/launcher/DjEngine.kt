@@ -608,7 +608,6 @@ object DjEngine {
         // a new song up to 4 BPM slower is brought up to tempo at once, before it's heard; further apart, no beatmatch
         val close = sameRiddim || rate >= 0.9995 && (ln(rate) < 0.03 || gF.bpm * fromSpeed - gT.bpm <= 4.5)
         val r = if (close) maxOf(1.0, rate) else 1.0
-        lockSame = sameRiddim
         synchronized(lock) {
             val fromRate = from.rate.at(outClock)
             val posF = from.pos
@@ -679,7 +678,6 @@ object DjEngine {
     }
 
     private val lockErrs = ArrayDeque<Double>()
-    @Volatile private var lockSame = false            // this blend is two songs on one riddim
 
     private val lockSeen = ArrayList<Double>()
     private var lockMisreads = 0
@@ -708,11 +706,9 @@ object DjEngine {
         val em = lockErrs.sorted()[lockErrs.size / 2]
         lockSeen.add(abs(em) * 1000.0 / SR)
         val en = (em / beatOut).coerceIn(-0.5, 0.5)              // > 0: the new song's beat is late
-        // one riddim at one speed can't drift: the reading's own wobble is all there is to chase (blends placed within 10 ms were
-        // steered out to 30), so only a real gap is touched and no tempo difference is learned
-        val tight = abs(em) < SR * (if (lockSame) 0.025 else 0.004)
+        val tight = abs(em) < SR * 0.004
         synchronized(lock) {
-            if (!lockSame) to.integ = (to.integ + 0.002 * en).coerceIn(-0.004, 0.004)
+            to.integ = (to.integ + 0.002 * en).coerceIn(-0.004, 0.004)
             // far apart they're brought together in seconds, not over the whole blend
             val far = abs(em) > SR * 0.03
             to.corrT = ((if (tight) 0.0 else (if (far) 0.20 else 0.10) * en) + to.integ).coerceIn(if (far) -0.015 else -0.006, if (far) 0.015 else 0.006)
