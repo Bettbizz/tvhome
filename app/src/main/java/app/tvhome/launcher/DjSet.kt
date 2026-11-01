@@ -929,7 +929,10 @@ internal object DjSet {
      * possible) a short two-bar blend; one changeover in twenty is an echo-out.
      * matched: the engine's "matched <bpm from> <bpm to> <rate> <delay>" line, or null when it couldn't match.
      */
-    private fun sameRiddim(a: Deck, b: Deck) = if (a.track?.riddim != null && a.track?.riddim == b.track?.riddim) 1 else 0
+    private fun sameRiddim(a: Deck, b: Deck): Int {
+        val r = a.track?.riddim ?: return 0
+        return if (r == b.track?.riddim && app?.let { DjRiddim.oneInstrumental(it, r) } == true) 1 else 0
+    }
 
     private fun startMix(matched: String?) {
         matchRetries = 0

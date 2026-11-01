@@ -121,7 +121,7 @@ internal object DjRiddim {
                 cuts.put(JSONObject().put("t", c.optString("title")).put("a", c.optString("artist")).put("i", isrc))
             }
         }
-        val o = JSONObject().put("name", r.optString("name")).put("bpm", r.optDouble("bpm", 0.0)).put("style", r.optString("style")).put("cuts", cuts)
+        val o = JSONObject().put("name", r.optString("name")).put("bpm", r.optDouble("bpm", 0.0)).put("style", r.optString("style")).put("year", r.optInt("year")).put("cuts", cuts)
         catalogued[norm(r.optString("name"))] = o
         keep(ctx, "cat:${norm(r.optString("name"))}", JSONArray().put(o))
         return o
@@ -142,6 +142,15 @@ internal object DjRiddim {
         keep(ctx, "catof:${t.uri}", JSONArray(names))
         Log.i(TAG, "catalogue has ${t.title} on: $names")
         return names
+    }
+
+    /**
+     * Whether a riddim's songs share one recorded instrumental, so one speed. Not one from before 2000 or of no known year:
+     * those were replayed for decades (Diseases, the Mad Mad riddim of the 80s, has 121 cuts) and their songs really do differ.
+     */
+    fun oneInstrumental(ctx: Context, riddim: String): Boolean {
+        val c = inCatalogue(ctx, riddim) ?: return true
+        return !c.has("year") || c.optInt("year") >= 2000
     }
 
     /** The song is on a catalogue riddim. Worker thread only. */
