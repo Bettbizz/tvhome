@@ -85,7 +85,7 @@ internal object DjVoice {
         val ja = voice == JAMAICAN && Math.random() < 0.5            // even then, plain English half the time
         val parts = ArrayList<String>()
         if (intro) parts.add(NAME)
-        else if (Math.random() < 0.6) parts.add((if (ja) openersJa else openers).random())
+        else if (Math.random() < 0.3) parts.add((if (ja) openersJa else openers).random())
         val (nt, na) = say(next)
         prev?.takeIf { Math.random() < 0.5 }?.let { p -> val (pt, pa) = say(p); parts.add(listOf("That was $pt by $pa.", "That's $pa, $pt.").random()) }
         if (riddim != null) parts.add(listOf("We're on the $riddim now.", "$riddim, all the way.", "The $riddim, one more time.").random())
@@ -153,6 +153,15 @@ internal object DjVoice {
         tmp.renameTo(f)
         Log.i(TAG, "voice: free voice ($kv) for \"$text\"")
         return f
+    }
+
+    /** The whispered name, for a whisper on its own mid-song. Worker thread. */
+    fun whisperFile(ctx: Context): File? = whisper(ctx)
+
+    /** A line about the song playing, said mid-song: the voice and its one piece. */
+    fun nowPlaying(t: DjSet.Track): Pair<String, List<String>> {
+        val (nt, na) = say(t)
+        return RADIO.random() to listOf(listOf("You're listening to $nt by $na.", "This is $na, $nt.", "$na with $nt, right now.").random())
     }
 
     /** "Bizzfy Entertainment" whispered by a woman (the Space's whisper voice), recorded once and kept. */

@@ -120,6 +120,9 @@ object DjEngine {
         var hint = 0.0                                // BPM of its song from Deezer (0: unknown), see "hint"
         var reports = 0                               // beat reports since the song started (for the "truth" reading)
         var lastScan = 0L                             // when the beat report last scanned all tempos
+        var cue1 = -1.0                               // capture frame of the song's cue 1, its instrumental's first bar
+                                                      // (-1 not found yet, -2 unknown): its 8-bar loops count from here
+        var lastBreak = 0L                            // when its drums last dropped out ("breakdown")
         // key lock (WSOLA time-stretch): overlapping windowed slices of the ring, each placed where it best continues
         // the previous one, so the tempo changes and the pitch doesn't
         val ws = Wsola()
@@ -318,7 +321,7 @@ object DjEngine {
             "match" -> {
                 val from = deck(c.getOrNull(1)) ?: return
                 val to = deck(c.getOrNull(2)) ?: return
-                match(from, to, c.getOrNull(3)?.toDoubleOrNull() ?: 0.0, c.getOrNull(4)?.toDoubleOrNull() ?: 0.0, c.getOrNull(5)?.toDoubleOrNull() ?: 0.0, c.getOrNull(6) == "1")
+                match(from, to, c.getOrNull(3)?.toDoubleOrNull() ?: 0.0, c.getOrNull(4)?.toDoubleOrNull() ?: 0.0, c.getOrNull(5)?.toDoubleOrNull() ?: 0.0, c.getOrNull(6) == "1", c.getOrNull(7) == "1")
             }
             "mix" -> synchronized(lock) {
                 val from = deck(c.getOrNull(1)) ?: return
@@ -326,7 +329,7 @@ object DjEngine {
                 mix(from, to, c.getOrNull(3) ?: "blend", c.getOrNull(4)?.toIntOrNull() ?: 8, c.getOrNull(5) ?: "none",
                     c.getOrNull(6)?.toLongOrNull() ?: 0)
             }
-            "hint" -> deck(c.getOrNull(1))?.let { it.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0; it.beatFrames = 0.0; it.reports = 0; it.floor = it.cap }
+            "hint" -> deck(c.getOrNull(1))?.let { it.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0; it.beatFrames = 0.0; it.reports = 0; it.floor = it.cap; it.cue1 = -1.0 }
             // a silent deck's tempo measured all the same: cue <a|b> <1|0>
             "cue" -> deck(c.getOrNull(1))?.let { it.cueing = c.getOrNull(2) == "1" }
             // speed a deck up (or set its speed) gradually: speed <a|b> <factor> <ms>; key lock keeps its pitch
@@ -582,7 +585,7 @@ object DjEngine {
      * its downbeats lands on `from`'s next downbeat as heard (t0). The delay leaves room for the faster speed to eat
      * into the buffer during the mix.
      */
-    private fun match(from: Deck, to: Deck, hintFrom: Double, hintTo: Double, limit: Double, sameRiddim: Boolean = false) {
+    private fun match(from: Deck, to: Deck, hintFrom: Double, hintTo: Double, limit: Double, sameRiddim: Boolean = false, phrase: Boolean = false) {
         // a deck's locked tempo beats the hint: the song's figure can change mid-mix (a late analysis), and a reggae
         // song re-read at 4/3 of its tempo puts the grid on the offbeat skank
         val bpmFrom = if (from.beatFrames > 0) 60.0 * SR / from.beatFrames else hintFrom
@@ -614,6 +617,9 @@ object DjEngine {
             val barF = 4 * gF.beatFrames
             var dF = gF.downbeat
             while (dF < posF + 2 * gF.beatFrames) dF += barF
+            // on a loop start of the playing song: its cue 1 plus whole 8-bar loops, counted from the nearest bar so the
+            // grid's small drift over the song can't shift it (the melody of each loop then meets the new song's first)
+            if (phrase && from.cue1 >= 0) dF += Math.floorMod(-Math.round((dF - from.cue1) / barF), 8L) * barF
             val inOut = (dF - posF) / fromRate                       // output frames until that downbeat
             // The new song keeps a cushion of its own audio (up to 7 s of what its 8 s pre-roll buffered): played
             // faster than normal, from then on (tempo only goes up), it eats into the cushion instead of running into
@@ -623,10 +629,21 @@ object DjEngine {
             val wantLag = max(minLag, min(SR * 7.0, (capT - start - SR / 2).toDouble()))
             val beatT = if (sameRiddim) gF.beatFrames else gT.beatFrames
             val barT = 4 * beatT
-            var dT = gT.downbeat
-            while (dT + barT - r * inOut <= capT - wantLag) dT += barT
-            while (dT - r * inOut > capT - wantLag) dT -= barT
-            while (dT - r * inOut < start && dT + barT - r * inOut <= capT - minLag) dT += barT
+            // The new song comes in from its cue 1, the first bar of its instrumental: silent until the changeover, it
+            // can wait at any point of its buffer. Only when that's gone from the buffer, one of its later loops' starts.
+            var c1 = gT.downbeat
+            while (c1 - barT >= start - beatT / 2) c1 -= barT
+            while (c1 < start - beatT / 2) c1 += barT
+            var dT = c1
+            while (dT - r * inOut < capT - RING + SR * 2 && dT + 8 * barT <= capT - minLag) dT += 8 * barT
+            if (dT - r * inOut < capT - RING + SR * 2 || dT > capT - minLag) {
+                dT = gT.downbeat
+                while (dT + barT - r * inOut <= capT - wantLag) dT += barT
+                while (dT - r * inOut > capT - wantLag) dT -= barT
+                while (dT - r * inOut < start && dT + barT - r * inOut <= capT - minLag) dT += barT
+                c1 = dT
+            }
+            to.cue1 = c1
             val posT = dT - r * inOut
             if (posT < capT - RING + SR) { out("nomatch buffer"); return }
             to.pos = posT
@@ -636,7 +653,7 @@ object DjEngine {
             from.beatFrames = gF.beatFrames; to.beatFrames = beatT
             t0 = outClock + inOut.toLong()
             barOut = barF / fromRate
-            out("matched ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()}")
+            out("matched ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()} ${(inOut * 1000 / SR).toLong()}")
         }
         if (close) alignDrums(from, to)
     }
@@ -746,7 +763,30 @@ object DjEngine {
                 // in the engine's own time (when it's written): drops and mixes are timed on it; the screens add
                 // the output delay ("latency") to show the hands as heard
                 val ms = ((db - d.pos) / rate * 1000 / SR).toLong()
-                out("beat ${d.name} ${"%.2f".format(60.0 * SR / d.beatFrames * rate)} $ms ${((d.cap - d.pos) * 1000 / SR).toLong()}")
+                // cue 1 of a song that started on its own (the first of a set): its first bar after the sound starts
+                if (d.cue1 == -1.0 && locked) {
+                    val s0 = soundSince(d, d.floor)
+                    if (s0 == null || cap - s0 > SR * 14) d.cue1 = -2.0 else {
+                        var c = g.downbeat
+                        while (c - bar >= s0 - g.beatFrames / 2) c -= bar
+                        while (c < s0 - g.beatFrames / 2) c += bar
+                        d.cue1 = c
+                    }
+                }
+                // ms to its next loop start, so the set can put a changeover there (-1: not known)
+                val toLoop = if (d.cue1 >= 0) ((db - d.pos + Math.floorMod(-Math.round((db - d.cue1) / bar), 8L) * bar) / rate * 1000 / SR).toLong() else -1L
+                out("beat ${d.name} ${"%.2f".format(60.0 * SR / d.beatFrames * rate)} $ms ${((d.cap - d.pos) * 1000 / SR).toLong()} $toLoop")
+                // the drums dropping out while the music plays on (a breakdown): the set may whisper over it
+                val nb = d.envBlocks
+                if (d.x.at(now) >= 0.95 && !d.cueing && nb > 1800 && System.currentTimeMillis() - d.lastBreak > 30_000) {
+                    fun mean(a: FloatArray, k0: Long, k1: Long): Double { var s = 0.0; for (k in k0 until k1) s += a[(k % ENV).toInt()]; return s / (k1 - k0) }
+                    val lowNow = mean(d.envLow, nb - 200, nb); val lowWas = mean(d.envLow, nb - 1800, nb - 300)
+                    val allNow = mean(d.rms, nb - 200, nb); val allWas = mean(d.rms, nb - 1800, nb - 300)
+                    if (lowWas > 0 && allWas > 0 && lowNow < lowWas * 0.35 && allNow > allWas * 0.45) {
+                        d.lastBreak = System.currentTimeMillis()
+                        out("breakdown ${d.name}")
+                    }
+                }
             } catch (e: Throwable) {
                 out("error beat ${d.name}: $e")                 // a measurement must never stop the set
             }

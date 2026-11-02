@@ -61,6 +61,10 @@ internal object DjSet {
         var mixAtMs = 0L             // when this song hands over to the next (chosen when it starts)
         var vocalsEndMs = 0L         // when its singing ends (Amapiano hands over after it); 0 not looked up, -1 unknown
         @Volatile var beatBpm = 0.0  // tempo as heard (engine "beat" reports)
+        @Volatile var loopAt = 0L    // uptime of its next loop start (engine "beat" reports; 0 not known)
+        var mixSnapped = false       // its handover was moved onto a loop start
+        var whisperAt = 0L           // song position for a whisper on its own (0 not planned yet, -1 none)
+        var nowAt = 0L               // song position for a mid-song "you're listening to" (0 not planned yet, -1 none)
         @Volatile var lagMs = 0L     // how far behind Spotify's position the deck is heard (the engine's cushion)
         @Volatile var downbeatAt = 0L
         var chorusEndMs = 0L         // > 0: the handover is a blend over the chorus from mixAtMs to here
@@ -373,6 +377,7 @@ internal object DjSet {
         d.beatBpm = w.getOrNull(2)?.toDoubleOrNull() ?: return
         d.downbeatAt = SystemClock.uptimeMillis() + (w.getOrNull(3)?.toLongOrNull() ?: return)
         w.getOrNull(4)?.toLongOrNull()?.let { d.lagMs = it }
+        w.getOrNull(5)?.toLongOrNull()?.let { d.loopAt = if (it >= 0) SystemClock.uptimeMillis() + it else 0L }
     }
 
     private fun closeEngine() {
@@ -480,6 +485,7 @@ internal object DjSet {
             d.beatBpm = 0.0; d.downbeatAt = 0L
             d.track = t; d.progressMs = 0; d.durationMs = 0; d.progressAt = SystemClock.uptimeMillis(); d.playing = true; d.lagMs = 0; d.readAt = 0
             d.mixAtMs = 0; d.chorusEndMs = 0; d.choruses = null; d.lookingUp = false; d.vocalsEndMs = 0
+            d.loopAt = 0L; d.mixSnapped = false; d.whisperAt = 0L; d.nowAt = 0L
         }
         return ok
     }
@@ -775,18 +781,10 @@ internal object DjSet {
         }
         // songs on a riddim: 1:30-2:00 (about 1:55 a song in the riddim mixes), whatever the Song length setting
         val onRiddim = t?.riddim != null || next?.riddim != null
-        val window = if (onRiddim) 90_000L..120_000L else if (long) 120_000L..150_000L else 45_000L..90_000L
-        val usable = all.withIndex().filter { (_, c) ->
-            c.startMs in window && c.endMs <= dur - 10_000 && c.startMs >= progress + PREROLL_MS + 8_000
-        }
-        if (usable.isNotEmpty()) {
-            val chosen = usable.first().value
-            d.mixAtMs = chosen.startMs; d.chorusEndMs = chosen.endMs
-            Log.i(TAG, "${d.track?.title}: hands over in the chorus ${chosen.startMs / 1000}-${chosen.endMs / 1000} s")
-            return
-        }
+        // anywhere in a wide window, so no two handovers are alike (your rule: as random as possible); the instrumental
+        // decides the exact spot (a loop start, see the tick), the vocals don't
         d.chorusEndMs = 0
-        var at = (if (onRiddim) 90_000..120_000 else if (long) 120_000..150_000 else 50_000..90_000).random().toLong()
+        var at = (if (onRiddim) 60_000..140_000 else if (long) 100_000..170_000 else 45_000..110_000).random().toLong()
         at = at.coerceAtMost(dur - 35_000).coerceAtLeast(PREROLL_MS + 20_000)
         d.mixAtMs = at
         Log.i(TAG, "${d.track?.title}: hands over at ${at / 1000} s of ${dur / 1000} s")
@@ -847,6 +845,20 @@ internal object DjSet {
                 val progress = cur.progressMs + (now - cur.progressAt)
                 val waitVocals = next?.let { n -> amapiano(cur.track, n) } == true && cur.vocalsEndMs == 0L && progress < 40_000
                 if (cur.mixAtMs == 0L && next != null && !waitVocals && (cur.choruses != null || progress > 15_000)) chooseMixPoint(cur)
+                // the handover onto a loop start of this song (the engine counts its 8-bar loops from its cue 1), the
+                // nearest to the random moment chosen, so the next song's first loop meets one of this song's
+                if (cur.mixAtMs > 0 && !cur.mixSnapped && cur.loopAt > 0 && cur.beatBpm > 0 && cur.mixAtMs - progress < 60_000) {
+                    val loopMs = (8 * 240_000.0 / cur.beatBpm).toLong()
+                    var toLoop = cur.loopAt - now
+                    while (toLoop < cur.mixAtMs - progress - loopMs / 2) toLoop += loopMs
+                    cur.mixAtMs = progress + toLoop; cur.mixSnapped = true
+                    Log.i(TAG, "${cur.track?.title}: hands over on a loop start, ${cur.mixAtMs / 1000} s")
+                }
+                // drops at random through the song, not only at changeovers: the whispered name more often than the rest
+                if (cur.whisperAt == 0L) cur.whisperAt = if (Math.random() < 0.45) (25_000L..80_000L).random() else -1L
+                if (cur.whisperAt > 0 && progress >= cur.whisperAt) { cur.whisperAt = -1L; whisperNow("at random") }
+                if (cur.nowAt == 0L) cur.nowAt = if (Math.random() < 0.2) (35_000L..75_000L).random() else -1L
+                if (cur.nowAt > 0 && progress >= cur.nowAt) { cur.nowAt = -1L; nowPlayingDrop() }
                 // a chorus handover needs the next song ready (found its beat) before the chorus starts
                 // ...and when the next song is faster, the playing song first speeds up to it (speedUpMs) too
                 val heardNow = cur.beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: cur.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
@@ -862,6 +874,7 @@ internal object DjSet {
                 if (next != null && cur.playing && (mixNow || due || late) && progress > 15_000) {
                     if (mixNow || late) cur.chorusEndMs = 0          // not waiting for a chorus
                     val urgent = mixNow || late
+                    loopMix = !urgent
                     mixNow = false
                     val n = next!!
                     lookup(n)
@@ -897,7 +910,7 @@ internal object DjSet {
             State.STARTING_NEXT -> {
                 refresh(other, 1_000)
                 if (other.playing && other.track?.uri == next?.uri && other.progressMs > PREROLL_MS) {
-                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()} ${sameRiddim(cur, other)}")
+                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()} ${sameRiddim(cur, other)} ${if (loopMix) 1 else 0}")
                     setState(State.MATCHING)
                 } else if (now - stateSince > 30_000) {
                     Log.w(TAG, "next song didn't start on deck ${other.name}")
@@ -913,7 +926,7 @@ internal object DjSet {
                     // a long climb found only once the song had started: it played through it, so from the top again
                     setState(State.STARTING_NEXT)
                 } else {
-                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()} ${sameRiddim(cur, other)}")
+                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()} ${sameRiddim(cur, other)} ${if (loopMix) 1 else 0}")
                     setState(State.MATCHING)
                 }
             }
@@ -941,6 +954,7 @@ internal object DjSet {
         val bpm = w?.getOrNull(1)?.toDoubleOrNull() ?: DjMusic.fold(cur.track?.bpm?.takeIf { it > 0 } ?: 90.0)
         val bpmTo = w?.getOrNull(2)?.toDoubleOrNull() ?: bpm
         val rate = w?.getOrNull(3)?.toDoubleOrNull() ?: 1.0
+        val wait = w?.getOrNull(5)?.toLongOrNull() ?: 0L                // until the loop start it waits for
         // keep the measured tempos for the screensaver (many songs have no BPM on Deezer)
         if (w != null) { cur.track?.measured = bpm; other.track?.measured = bpmTo }
         // the engine only varispeeds when the tempos are within reach; rate 1 with different tempos means no match
@@ -966,10 +980,10 @@ internal object DjSet {
         // clean blends end with an outro tail (echo out, filter out, or both) in the old song's last moments
         val fx = if (matchedOk) listOf("clean-echo", "clean-echo", "clean-filter", "clean-dub").random() else "none"
         send("mix ${cur.name} ${other.name} $style $bars $fx $inMs")
-        mixStartAt = SystemClock.uptimeMillis() + inMs
+        mixStartAt = SystemClock.uptimeMillis() + inMs + wait
         playDrop(inMs)
         lastStyle = style
-        mixLen = inMs + when (style) {
+        mixLen = inMs + wait + when (style) {
             "blend" -> (bars * barSec * 1000).toLong(); "quick" -> (8 * barSec * 1000).toLong(); "cut" -> (2 * barSec * 1000).toLong()
             else -> (3 * barSec * 1000).toLong()
         }
@@ -991,7 +1005,7 @@ internal object DjSet {
         // always on the first changeover of a set (the DJ introduces itself) and on every new riddim; else 1 in 3
         val first = songNo == 0
         val runStarts = next.riddim != null && next.riddim != prev?.riddim
-        if (!first && !runStarts && Math.random() > 0.33) { Log.i(TAG, "voice drop: not this mix"); return }
+        if (!first && Math.random() > (if (runStarts) 0.7 else 0.25)) { Log.i(TAG, "voice drop: not this mix"); return }
         val riddimToSay = if (runStarts) next.riddim else if (first && riddimMix) prev?.riddim else null
         DjVoice.init(a)
         val reggae = next.riddim != null || listOf(prev, next).any { t -> t != null && DjMusic.info(a, t, fetch = false)?.genreId == DjMusic.REGGAE }
@@ -1045,6 +1059,48 @@ internal object DjSet {
     private fun speedUpMs(fromBpm: Double, toBpm: Double) =
         ((toBpm - fromBpm).coerceAtLeast(0.0) / SPEED_UP_BPM_PER_S * 1000).toLong().coerceIn(4_000, 60_000)
 
+    /** Whether a voice may come in now, mid-song: away from changeovers and other voices. */
+    private fun quietSpot(): Boolean {
+        val a = app ?: return false
+        val cur = decks[live]
+        val progress = cur.progressMs + (SystemClock.uptimeMillis() - cur.progressAt)
+        return running && state == State.IDLE && DjVoice.enabled(a) && progress > 20_000 &&
+            SystemClock.uptimeMillis() - lastVoiceAt > 60_000 && (cur.mixAtMs == 0L || cur.mixAtMs - progress > 25_000)
+    }
+
+    /** The whispered name on its own, mid-song: at random, and when the drums drop out. */
+    private fun whisperNow(why: String) {
+        val a = app ?: return
+        if (!quietSpot()) return
+        Thread {
+            val f = DjVoice.whisperFile(a) ?: return@Thread
+            main.post {
+                if (!quietSpot()) return@post
+                Log.i(TAG, "voice: whisper ($why)")
+                send("duck 0.9 300")
+                playVoice(listOf(f), gapMs = { 180 }) { main.postDelayed({ send("duck 1 900") }, 300) }
+            }
+        }.start()
+    }
+
+    /** "You're listening to ..." about the song playing, mid-song, now and then. */
+    private fun nowPlayingDrop() {
+        val a = app ?: return
+        val t = current ?: return
+        if (!quietSpot() || !DjVoice.hasKey(a)) return
+        DjVoice.init(a)
+        Thread {
+            val (voice, parts) = DjVoice.nowPlaying(t)
+            val files = DjVoice.prepare(a, voice, parts)
+            main.post {
+                if (files.isEmpty() || !quietSpot()) return@post
+                Log.i(TAG, "voice: now playing, ${parts.joinToString(" | ")}")
+                send("duck 0.9 300")
+                playVoice(files, gapMs = { untilBeat(false).coerceAtLeast(120) }) { main.postDelayed({ send("duck 1 900") }, 300) }
+            }
+        }.start()
+    }
+
     /** A short voice drop now, over the music, to try the drop level (Menu > AI DJ > Drop level, or the phone). */
     fun testDrop() {
         val a = app ?: return
@@ -1068,6 +1124,7 @@ internal object DjSet {
         if (files.isEmpty() || !running) return done()
         val next: () -> Unit = { main.postDelayed({ playVoice(files.drop(1), gapMs, done) }, if (files.size > 1) gapMs() else 0) }
         voiceDone = next
+        lastVoiceAt = SystemClock.uptimeMillis()
         send("voice ${files.first().path} ${app?.let { voiceOverDb(it) } ?: VOICE_OVER_DB}")
         main.postDelayed({ if (voiceDone === next) { voiceDone = null; next() } }, 15_000)
     }
@@ -1157,12 +1214,13 @@ internal object DjSet {
                     if (state == State.MATCHING) {
                         val cur = decks[live]; val other = decks[1 - live]
                         setState(State.MATCHING)
-                        send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()} ${sameRiddim(cur, other)}")
+                        send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()} ${sameRiddim(cur, other)} ${if (loopMix) 1 else 0}")
                     }
                 }, 2000)
             }
             line.startsWith("matched") || line.startsWith("nomatch") -> if (state == State.MATCHING) startMix(if (line.startsWith("matched")) line else null)
             line.startsWith("faded") -> if (state == State.MIXING) finishMix()
+            line.startsWith("breakdown") -> if (line.endsWith(" " + decks[live].name) && Math.random() < 0.75) whisperNow("drums down")
             line.startsWith("error") -> Log.w(TAG, line)
         }
     }
@@ -1180,6 +1238,8 @@ internal object DjSet {
      */
     private var scanAt = 0L
     private var matchRetries = 0
+    private var loopMix = true                                   // this changeover waits for a loop start of the playing song
+    private var lastVoiceAt = 0L
 
     /** A pool song on Spotify, by its exact recording (ISRC): the one Spotify look-up a pool song costs. */
     private fun fromPool(a: Context, s: org.json.JSONObject, id: Long): Track? {
