@@ -865,7 +865,9 @@ internal object DjSet {
                 val nextBpm = next?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
                 val faster = heardNow > 0 && nextBpm > heardNow + 0.3
                 val climb = faster && nextBpm / heardNow <= 1.04 && (tempoLimit() <= 0 || nextBpm <= tempoLimit())
-                val lead = PREROLL_MS + (if (cur.chorusEndMs > 0) 5_000 else 0) + (if (climb) speedUpMs(heardNow, nextBpm) else 0)
+                val lead = PREROLL_MS + (if (cur.chorusEndMs > 0) 5_000 else 0) + (if (cur.mixSnapped) 5_000 else 0) + (if (climb) speedUpMs(heardNow, nextBpm) else 0)
+                // (a loop-start handover starts the next song 5 s sooner: Spotify's start and the 8 s the engine needs would
+                // otherwise land just past that loop start, and the changeover would wait a whole loop for the next one)
                 val due = cur.mixAtMs > 0 && progress >= cur.mixAtMs - lead
                 val late = cur.durationMs > 0 && cur.durationMs - progress < 30_000
                 next?.let { n ->
