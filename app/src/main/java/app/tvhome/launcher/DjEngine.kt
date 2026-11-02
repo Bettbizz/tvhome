@@ -602,7 +602,8 @@ object DjEngine {
         val fromSpeed = from.rate.at(outClock) * (1 + from.corr)
         // > 1: the new song is slower and gets sped up. One riddim, one instrumental: their readings differ only by
         // measuring error (up to 3 %), and speeding up for that puts the drums out of step, so it just takes the same speed
-        val rate = if (sameRiddim) fromSpeed else gT.beatFrames / gF.beatFrames * fromSpeed
+        // (its set speed only, not the lock's passing nudge: copying that crept the tempo up 2 BPM over a riddim)
+        val rate = if (sameRiddim) from.rate.at(outClock) else gT.beatFrames / gF.beatFrames * fromSpeed
         // The new song is never slowed, and the set's tempo is capped (limit: the fastest it may go now, 0 no cap). A
         // faster new song within the cap: the playing song is sped up to it first ("needup <speed for deck A>", see
         // "speed"), then matching again finds the two equal. Above the cap: no beatmatch.
