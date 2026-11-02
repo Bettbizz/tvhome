@@ -631,11 +631,14 @@ object DjEngine {
             val barT = 4 * beatT
             // The new song comes in from its cue 1, the first bar of its instrumental: silent until the changeover, it
             // can wait at any point of its buffer. Only when that's gone from the buffer, one of its later loops' starts.
+            // counted in the new song's own bars (as measured): the playing song's bar is a hair different even on one
+            // riddim, and over a loop or two that came to 100-350 ms
+            val barW = 4 * gT.beatFrames
             var c1 = gT.downbeat
-            while (c1 - barT >= start - beatT / 2) c1 -= barT
-            while (c1 < start - beatT / 2) c1 += barT
+            while (c1 - barW >= start - gT.beatFrames / 2) c1 -= barW
+            while (c1 < start - gT.beatFrames / 2) c1 += barW
             var dT = c1
-            while (dT - r * inOut < capT - RING + SR * 2 && dT + 8 * barT <= capT - minLag) dT += 8 * barT
+            while (dT - r * inOut < capT - RING + SR * 2 && dT + 8 * barW <= capT - minLag) dT += 8 * barW
             if (dT - r * inOut < capT - RING + SR * 2 || dT > capT - minLag) {
                 dT = gT.downbeat
                 while (dT + barT - r * inOut <= capT - wantLag) dT += barT
