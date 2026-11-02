@@ -64,7 +64,8 @@ import kotlin.math.sqrt
 object DjEngine {
     private const val SR = 48000
     private const val BLOCK = 480                     // 10 ms; also the beat-envelope step
-    private const val RING = SR * 16                  // frames per deck ring (16 s)
+    private const val RING = SR * 40                  // frames per deck ring (40 s: a changeover can wait a whole loop
+                                                      // for its loop start and the new song's cue 1 is still here)
     private const val ENV = 3000                      // envelope blocks kept per deck (30 s)
     private const val LAG = SR * 8 / 100              // a silent deck waits 80 ms behind its capture
     private const val PRIME_FRAMES = SR * 7            // the cushion a deck you hear plays behind Spotify (at least)
@@ -591,10 +592,11 @@ object DjEngine {
         val bpmFrom = if (from.beatFrames > 0) 60.0 * SR / from.beatFrames else hintFrom
         val bpmTo = if (to.beatFrames > 0) 60.0 * SR / to.beatFrames else hintTo
         val capF = from.cap; val capT = to.cap
-        val start = soundSince(to, capT - SR * 14) ?: run { out("nomatch silent"); return }
+        // where the new song's sound starts (its cue 1 is the first bar after it): up to 30 s back, Spotify can be slow
+        val start = soundSince(to, capT - SR * 30) ?: run { out("nomatch silent"); return }
         if (capT - start < SR * 4) { out("nomatch short"); return }
         val gF = analyze(from, capF - SR * 14, capF, bpmFrom) ?: run { out("nomatch no-beat-from"); return }
-        val gT = analyze(to, start + SR / 4, capT, bpmTo, preferNear = gF.bpm) ?: run { out("nomatch no-beat-to"); return }
+        val gT = analyze(to, max(start + SR / 4, capT - SR * 14), capT, bpmTo, preferNear = gF.bpm) ?: run { out("nomatch no-beat-to"); return }
         // the new song's speed so its tempo equals deck A's tempo AS HEARD (deck A may itself be running sped up or
         // slowed down since its own mix): A's beat in output frames is gF.beatFrames / A's speed
         val fromSpeed = from.rate.at(outClock) * (1 + from.corr)
