@@ -661,7 +661,7 @@ object DjEngine {
             barOut = barF / fromRate
             out("matched ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()} ${(inOut * 1000 / SR).toLong()}")
         }
-        if (close) alignDrums(from, to)
+        if (close) alignDrums(from, to, sameRiddim)
     }
 
     /**
@@ -669,13 +669,14 @@ object DjEngine {
      * its first bar. So while the new song is still silent, its coming drums (it has seconds of them buffered) are laid
      * over the outgoing song's last ones, whole bars earlier, and it's moved straight onto them.
      */
-    private fun alignDrums(from: Deck, to: Deck) {
+    private fun alignDrums(from: Deck, to: Deck, sameRiddim: Boolean = false) {
         val r = to.rate.at(outClock)
         val bars = floor(((to.cap - to.pos) / r - SR * 1.2) / barOut)
         if (bars < 1) return
-        val e = drumOffset(from, to, barOut / 8, bars * barOut) ?: return
-        // a big gap is two riddims' patterns disagreeing, not a late beat: moves of 116 and 329 ms each started near 280 ms apart
-        if (abs(e) > SR * 0.06) return
+        val e = drumOffset(from, to, barOut / 8, bars * barOut) ?: run { out("aligned: unreadable"); return }
+        // between two riddims a big gap is their patterns disagreeing, not a late beat (moves of 116 and 329 ms each
+        // started near 280 ms apart); on one riddim it's the same instrumental, so a gap up to half a beat is real
+        if (!sameRiddim && abs(e) > SR * 0.06) { out("aligned: ${(e * 1000 / SR).toInt()} ms left alone (two riddims)"); return }
         synchronized(lock) {
             val moved = to.pos + e * r
             if (outClock < t0 && to.held && moved < to.cap - LAG) {
