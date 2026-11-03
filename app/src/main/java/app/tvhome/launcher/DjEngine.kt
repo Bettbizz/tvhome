@@ -598,9 +598,10 @@ object DjEngine {
         if (capT - start < SR * 4) { out("nomatch short"); return }
         val gF = analyze(from, capF - SR * 14, capF, bpmFrom) ?: run { out("nomatch no-beat-from"); return }
         val gT = analyze(to, max(start + SR / 4, capT - SR * 14), capT, bpmTo, preferNear = gF.bpm) ?: run { out("nomatch no-beat-to"); return }
-        // one riddim is one tempo only when they read close: a "Reloaded" release read 76.7 and 82 (other recordings),
-        // and held at one speed they clashed
-        if (sameRiddim && abs(ln(gT.bpm / gF.bpm)) > 0.03) {
+        // one riddim, one tempo, unless they read really apart (other recordings): a single song's reading wobbles by
+        // 4 % (Mari-Wanna read 76.7, 79.6 and 83.1 on the 80 BPM Congo Man riddim), and at 3 % this sped the next song
+        // up to a misreading and everything went out of sync
+        if (sameRiddim && abs(ln(gT.bpm / gF.bpm)) > 0.06) {
             out("same riddim but ${"%.1f".format(gF.bpm)} and ${"%.1f".format(gT.bpm)} BPM: matched as two songs")
             sameRiddim = false
         }
