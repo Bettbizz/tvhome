@@ -670,7 +670,7 @@ object DjEngine {
             from.beatFrames = gF.beatFrames; to.beatFrames = beatT
             t0 = outClock + inOut.toLong()
             barOut = barF / fromRate
-            matchedMsg = ("matched ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()} ${(inOut * 1000 / SR).toLong()}"))
+            matchedMsg = ("matched ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()} ${(inOut * 1000 / SR).toLong()}")
         }
         if (matchedMsg.isEmpty()) return
         // the set hears whether the blend was placed on the drums (last word 1) or not yet (0): unplaced between two
