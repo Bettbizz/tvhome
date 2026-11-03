@@ -607,12 +607,14 @@ object DjEngine {
         // The new song is never slowed, and the set's tempo is capped (limit: the fastest it may go now, 0 no cap). A
         // faster new song within the cap: the playing song is sped up to it first ("needup <speed for deck A>", see
         // "speed"), then matching again finds the two equal. Above the cap: no beatmatch.
-        if (rate < 0.9995 && !sameRiddim) {
+        // within 0.7 % the two are one tempo: live recordings' readings wobble that much, and climbing for it crept a
+        // rhumba set from 109 to 110.4 (the next song then read slower at the match); the lock takes up the rest
+        if (rate < 0.993 && !sameRiddim) {
             val need = fromSpeed / rate
             if (need <= 1.04 && (limit <= 0 || gT.bpm <= limit)) { out("needup ${"%.5f".format(need)} ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)}"); return }
         }
         // a new song up to 4 BPM slower is brought up to tempo at once, before it's heard; further apart, no beatmatch
-        val close = sameRiddim || rate >= 0.9995 && (ln(rate) < 0.03 || gF.bpm * fromSpeed - gT.bpm <= 4.5)
+        val close = sameRiddim || rate >= 0.993 && (ln(maxOf(rate, 1.0)) < 0.03 || gF.bpm * fromSpeed - gT.bpm <= 4.5)
         val r = if (close) maxOf(1.0, rate) else 1.0
         synchronized(lock) {
             val fromRate = from.rate.at(outClock)
@@ -691,12 +693,16 @@ object DjEngine {
         val e = drumOffset(from, to, barOut / 8, bars * barOut) ?: run { out("aligned: unreadable"); return }
         // between two riddims a big gap is their patterns disagreeing, not a late beat (moves of 116 and 329 ms each
         // started near 280 ms apart); on one riddim it's the same instrumental, so a gap up to half a beat is real
-        if (!sameRiddim && abs(e) > SR * 0.06) { out("aligned: ${(e * 1000 / SR).toInt()} ms left alone (two riddims)"); return }
+        // a big move only on a clear reading: on rhumba a clear 222 ms gap was real (it started 200 ms apart), between two
+        // riddims muddy readings of 116 and 329 ms were wrong
+        if (!sameRiddim && abs(e) > SR * 0.06 && lastPeak < 1.3) {
+            out("aligned: ${(e * 1000 / SR).toInt()} ms left alone (unclear, ${"%.2f".format(lastPeak)})"); return
+        }
         synchronized(lock) {
             val moved = to.pos + e * r
             if (outClock < t0 && to.held && moved < to.cap - LAG) {
                 to.pos = moved
-                out("aligned ${(e * 1000 / SR).toInt()} ms before the blend")
+                out("aligned ${(e * 1000 / SR).toInt()} ms before the blend (clarity ${"%.2f".format(lastPeak)})")
             }
         }
     }
@@ -717,6 +723,7 @@ object DjEngine {
     }
 
     private val lockErrs = ArrayDeque<Double>()
+    @Volatile private var lastPeak = 0.0              // how clearly drumOffset's best offset stood out (best / average)
 
     private val lockSeen = ArrayList<Double>()
     private var lockMisreads = 0
@@ -860,6 +867,7 @@ object DjEngine {
         val best = score.indices.maxByOrNull { score[it] } ?: return null
         val mean = score.average()
         if (mean <= 0 || score[best] < mean * 1.05) return null
+        lastPeak = score[best] / mean
         // between the 5 ms steps: the top of the curve through the best one and its neighbours
         val l = score.getOrElse(best - 1) { score[best] }; val r = score.getOrElse(best + 1) { score[best] }
         val bend = l - 2 * score[best] + r

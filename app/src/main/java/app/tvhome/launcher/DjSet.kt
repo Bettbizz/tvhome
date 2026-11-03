@@ -869,7 +869,7 @@ internal object DjSet {
                 // ...and when the next song is faster, the playing song first speeds up to it (speedUpMs) too
                 val heardNow = cur.beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: cur.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
                 val nextBpm = next?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
-                val faster = heardNow > 0 && nextBpm > heardNow + 0.3
+                val faster = heardNow > 0 && nextBpm > heardNow * 1.007        // under 0.7 % is the same tempo (readings wobble)
                 val climb = faster && nextBpm / heardNow <= 1.04 && (tempoLimit() <= 0 || nextBpm <= tempoLimit())
                 val lead = PREROLL_MS + (if (cur.chorusEndMs > 0) 5_000 else 0) + (if (cur.mixSnapped) 5_000 else 0) + (if (climb) speedUpMs(heardNow, nextBpm) else 0)
                 // (a loop-start handover starts the next song 5 s sooner: Spotify's start and the 8 s the engine needs would
