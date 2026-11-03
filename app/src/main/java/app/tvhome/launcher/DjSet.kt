@@ -870,7 +870,9 @@ internal object DjSet {
                 val heardNow = cur.beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: cur.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
                 val nextBpm = next?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
                 val faster = heardNow > 0 && nextBpm > heardNow * 1.007        // under 0.7 % is the same tempo (readings wobble)
-                val climb = faster && nextBpm / heardNow <= 1.04 && (tempoLimit() <= 0 || nextBpm <= tempoLimit())
+                // never more than the rise allowed in one go, whatever the held tempo says (113 -> 117.5 was heard)
+                val climb = faster && nextBpm / heardNow <= 1.04 && nextBpm - heardNow <= TEMPO_RISE + 0.2 &&
+                    (tempoLimit() <= 0 || nextBpm <= tempoLimit())
                 val lead = PREROLL_MS + (if (cur.chorusEndMs > 0) 5_000 else 0) + (if (cur.mixSnapped) 5_000 else 0) + (if (climb) speedUpMs(heardNow, nextBpm) else 0)
                 // (a loop-start handover starts the next song 5 s sooner: Spotify's start and the 8 s the engine needs would
                 // otherwise land just past that loop start, and the changeover would wait a whole loop for the next one)
@@ -1208,7 +1210,11 @@ internal object DjSet {
                 val step = TEMPO_STEP_BPM - tempoRisen
                 tempoStepSong = songNo; tempoRisen = 0.0
                 if (step <= 0.2) return@let                  // the set already rose this much on its own
-                heldBpm = heard + step
+                // from the tempo held, not the one heard: readings drifting up had already taken a set from 109 to 113, and
+                // a step on top of that made room for a 4.4 BPM climb. Already that high: held there, no climb
+                val target = heldBpm + step
+                if (heard >= target - 0.2) { heldBpm = maxOf(heldBpm, heard); return@let }
+                heldBpm = target
                 send("speedto ${d.name} ${"%.2f".format(java.util.Locale.US, d.beatBpm * heldBpm / heard)} ${speedUpMs(heard, heldBpm)}")
                 Log.i(TAG, "tempo steps up to ${"%.1f".format(heldBpm)}, held for the next $TEMPO_STEP_SONGS songs")
             }
