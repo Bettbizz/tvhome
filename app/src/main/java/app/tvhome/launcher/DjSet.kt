@@ -792,7 +792,9 @@ internal object DjSet {
         // anywhere in a wide window, so no two handovers are alike (your rule: as random as possible); the instrumental
         // decides the exact spot (a loop start, see the tick), the vocals don't
         d.chorusEndMs = 0
-        var at = (if (onRiddim) 60_000..140_000 else if (long) 100_000..170_000 else 45_000..110_000).random().toLong()
+        // rhumba songs run 5-9 minutes and take time to settle into their groove: they play longer (your rule)
+        val rumba = a != null && DjMusic.chosenGenres(a).any { it == -8L || it == -9L }
+        var at = (if (rumba) 90_000..180_000 else if (onRiddim) 60_000..140_000 else if (long) 100_000..170_000 else 45_000..110_000).random().toLong()
         at = at.coerceAtMost(dur - 35_000).coerceAtLeast(PREROLL_MS + 20_000)
         d.mixAtMs = at
         Log.i(TAG, "${d.track?.title}: hands over at ${at / 1000} s of ${dur / 1000} s")
