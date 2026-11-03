@@ -676,10 +676,12 @@ object DjEngine {
             // starts is), so try again as they come in, until just before the blend
             val same = sameRiddim
             Thread {
+                var done = false
                 while (running && mixTo === to && outClock < t0 - SR) {
                     Thread.sleep(2000)
-                    if (outClock < t0 - SR && alignDrums(from, to, same)) break
+                    if (outClock < t0 - SR && alignDrums(from, to, same)) { done = true; break }
                 }
+                if (!done) out("aligned: couldn't read the drums before the blend")
             }.start()
         }
         // how busy each groove is where they meet (hits per beat over the last 8 s), to learn how far apart they can be
@@ -717,8 +719,10 @@ object DjEngine {
         // clearly better (15 %) puts it right
         val beat = barOut / 4
         val wide = drumOffset(from, to, beat * 2.5, bars * barOut)
+        var barShift = 0.0
         if (wide != null && abs(wide - e) > beat * 0.75 && lastBest > near * 1.15) {
             out("aligned: moved ${Math.round((wide - e) / beat)} beat(s) onto the bar (agreement ${"%.2f".format(lastBest / near)}x)")
+            barShift = (wide - e) * r
             e = wide
         } else lastPeak = nearPeak
         // between two riddims a big gap is their patterns disagreeing, not a late beat (moves of 116 and 329 ms each
@@ -733,6 +737,9 @@ object DjEngine {
             if (outClock < t0 && to.held && moved < to.cap - LAG) {
                 to.pos = moved
                 lockNarrow = true
+                // its bar one was a beat or two off: its own loops count from the corrected one too (otherwise, once it's
+                // the playing song, the next song is aimed that far off its melody)
+                if (to.cue1 >= 0) to.cue1 += barShift
                 out("aligned ${(e * 1000 / SR).toInt()} ms before the blend (clarity ${"%.2f".format(lastPeak)})")
             }
         }
