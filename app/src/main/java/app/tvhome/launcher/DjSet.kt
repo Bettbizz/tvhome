@@ -1107,7 +1107,25 @@ internal object DjSet {
     fun sendNote(ctx: Context, text: String) {
         val context = listOfNotNull(current?.let { "playing ${it.title} by ${it.artist}" }, recentTitles().dropLast(1).lastOrNull()?.let { "after $it" })
             .joinToString(", ")
-        Thread { Log.i(TAG, "ai note: \"$text\" (${if (DjBrain.note(ctx.applicationContext, text, context)) "kept" else "not sent"})") }.start()
+        val a = ctx.applicationContext
+        Thread {
+            val r = DjBrain.note(a, text, context, DjMusic.genres.map { it.second })
+            val genre = r?.optString("genre")?.takeIf { it.isNotBlank() }
+            val id = genre?.let { g -> DjMusic.genres.firstOrNull { it.second == g }?.first }
+            if (id == null) { Log.i(TAG, "ai note: \"$text\" (${if (r?.has("ok") == true) "kept" else "not sent"})"); return@Thread }
+            // "switch to R&B": a set in that genre from its top songs (the songs gathered so far are the old genre's)
+            Log.i(TAG, "ai note: \"$text\" -> a set of $genre")
+            main.post { switchGenre(a, id) }
+        }.start()
+    }
+
+    /** The set again, in another genre: stopped, then started from that genre's top songs. */
+    fun switchGenre(ctx: Context, id: Long) {
+        val a = ctx.applicationContext
+        if (!running) { startGenre(a, id); return }
+        say("Switching to ${DjMusic.genres.firstOrNull { it.first == id }?.second ?: "another genre"}…")
+        stop(quiet = true)
+        main.postDelayed({ startGenre(a, id) }, 12_000)
     }
 
     /** Whether a voice may come in now, mid-song: away from changeovers and other voices. */

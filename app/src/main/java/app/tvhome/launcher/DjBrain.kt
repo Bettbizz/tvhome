@@ -110,11 +110,15 @@ internal object DjBrain {
         return try { JSONObject(call(url, "choose", JSONArray().put(key).put(payload.toString())) ?: return null) } catch (e: Exception) { Log.w(TAG, "ai: $e"); null }
     }
 
-    /** A note from you for the AI DJ, kept on the Space for every pick. Worker thread. */
-    fun note(ctx: Context, text: String, context: String): Boolean {
-        val url = prefs(ctx).getString("url", null) ?: return false
-        val key = prefs(ctx).getString("key", null) ?: return false
-        return try { call(url, "note", JSONArray().put(key).put(JSONObject().put("text", text).put("context", context).toString()))?.contains("\"ok\"") == true } catch (e: Exception) { false }
+    /**
+     * A note from you for the AI DJ: kept on the Space for every pick, or, when it asks for another genre (one of
+     * `genres`, the menu's names), answered with {"genre": name}. Null when it couldn't be sent. Worker thread.
+     */
+    fun note(ctx: Context, text: String, context: String, genres: List<String>): JSONObject? {
+        val url = prefs(ctx).getString("url", null) ?: return null
+        val key = prefs(ctx).getString("key", null) ?: return null
+        val body = JSONObject().put("text", text).put("context", context).put("genres", JSONArray(genres))
+        return try { JSONObject(call(url, "note", JSONArray().put(key).put(body.toString())) ?: return null) } catch (e: Exception) { null }
     }
 
     /** The Space's riddim catalogue (brain/riddims.py): {"style", "lo", "hi", "limit"} or {"title", "artist"}. Null: it couldn't be asked. */

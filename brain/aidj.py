@@ -182,11 +182,31 @@ def load(token):
     state["loaded"] = True
 
 
-def add_note(text, context, token):
-    """A note from the listener, kept for every pick from now on."""
+def genre_asked(text, genres):
+    """The genre a note asks the set to switch to (one of the TV's own menu names), or "" when it doesn't."""
+    if not configured() or not genres:
+        return ""
+    try:
+        out = ask("A listener of a DJ set wrote a note. If it asks to change the music to a different genre or style, "
+                  "answer with that genre's exact name from this list; otherwise an empty string. Answer only JSON: "
+                  "{\"genre\": \"<name or empty>\"}.\nGenres: " + json.dumps(genres, ensure_ascii=False),
+                  "Note: " + text)
+        m = re.search(r"\{.*\}", out, re.S)
+        g = str(json.loads(m.group(0) if m else out).get("genre", "")).strip()
+        return g if g in genres else ""
+    except Exception:
+        return ""
+
+
+def add_note(text, context, token, genres=None):
+    """A note from the listener: a request to change genre is answered as one (and not kept); the rest is kept for
+    every pick from now on."""
     text = (text or "").strip()[:300]
     if not text:
         return {"error": "empty note"}
+    g = genre_asked(text, genres or [])
+    if g:
+        return {"ok": True, "genre": g}
     with lock:
         notes.append({"text": text, "context": (context or "")[:200], "at": int(time.time())})
         lines = [json.dumps(n, ensure_ascii=False) for n in notes[-200:]]

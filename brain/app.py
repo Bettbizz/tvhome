@@ -346,7 +346,8 @@ def ai_note(key, note_json):
     if not API_KEY or key != API_KEY:
         return json.dumps({"error": "bad key"})
     n = json.loads(note_json)
-    return json.dumps(aidj.add_note(n.get("text", ""), n.get("context", ""), os.environ.get("HF_TOKEN", "")))
+    return json.dumps(aidj.add_note(n.get("text", ""), n.get("context", ""), os.environ.get("HF_TOKEN", ""),
+                                    n.get("genres") or []))
 
 
 # ZeroGPU hardware expects at least one GPU function to be declared; this one is never called (no GPU is needed)
