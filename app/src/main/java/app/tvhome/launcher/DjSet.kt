@@ -988,6 +988,11 @@ internal object DjSet {
         var inMs = 0L
         if (matchedOk) bars = if (other.track?.let { amapiano(cur.track, it) } == true) amapianoBars(cur)
             else maxOf(8, (blendSeconds(cur.track) / barSec / 4).roundToInt() * 4)
+        // between two riddims with the drums not placed (the alignment couldn't read them): short, so a clash is brief
+        if (matchedOk && w?.getOrNull(6) == "0" && sameRiddim(cur, other) == 0) {
+            bars = 4
+            Log.i(TAG, "drums not placed between two songs: a 4-bar blend")
+        }
         else if (chorus) {
             // over the chorus: start at its first line
             val progress = cur.progressMs + (SystemClock.uptimeMillis() - cur.progressAt)

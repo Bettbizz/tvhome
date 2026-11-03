@@ -624,6 +624,7 @@ object DjEngine {
         // a new song up to 4 BPM slower is brought up to tempo at once, before it's heard; further apart, no beatmatch
         val close = sameRiddim || rate >= 0.993 && (ln(maxOf(rate, 1.0)) < 0.03 || gF.bpm * fromSpeed - gT.bpm <= 4.5)
         val r = if (close) maxOf(1.0, rate) else 1.0
+        var matchedMsg = ""
         synchronized(lock) {
             val fromRate = from.rate.at(outClock)
             val posF = from.pos
@@ -669,9 +670,14 @@ object DjEngine {
             from.beatFrames = gF.beatFrames; to.beatFrames = beatT
             t0 = outClock + inOut.toLong()
             barOut = barF / fromRate
-            out("matched ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()} ${(inOut * 1000 / SR).toLong()}")
+            matchedMsg = ("matched ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()} ${(inOut * 1000 / SR).toLong()}"))
         }
-        if (close && !alignDrums(from, to, sameRiddim)) {
+        if (matchedMsg.isEmpty()) return
+        // the set hears whether the blend was placed on the drums (last word 1) or not yet (0): unplaced between two
+        // riddims it blends short, so a clash is brief
+        val aligned = close && alignDrums(from, to, sameRiddim)
+        out("$matchedMsg ${if (aligned || !close) 1 else 0}")
+        if (close && !aligned) {
             // a changeover waiting long for a loop start: the new song's coming drums aren't in yet (its silence before it
             // starts is), so try again as they come in, until just before the blend
             val same = sameRiddim
@@ -797,11 +803,13 @@ object DjEngine {
         val en = (em / beatOut).coerceIn(-0.5, 0.5)              // > 0: the new song's beat is late
         val tight = abs(em) < SR * 0.004
         synchronized(lock) {
-            to.integ = (to.integ + 0.002 * en).coerceIn(-0.004, 0.004)
+            // the lasting part (a real tempo gap: two recordings of one riddim ~1 % apart) learnt up to 1.2 %, within ~15 s
+            to.integ = (to.integ + 0.006 * en).coerceIn(-0.012, 0.012)
             // far apart they're brought together in seconds, not over the whole blend
             val far = abs(em) > SR * 0.03
             // (at most 1 % even then: 1.5 % on a steady live groove was heard as the song lurching, Porokondo)
-            to.corrT = ((if (tight) 0.0 else (if (far) 0.20 else 0.10) * en) + to.integ).coerceIn(if (far) -0.01 else -0.006, if (far) 0.01 else 0.006)
+            val quick = (if (tight) 0.0 else (if (far) 0.20 else 0.10) * en).coerceIn(if (far) -0.01 else -0.006, if (far) 0.01 else 0.006)
+            to.corrT = quick + to.integ
         }
     }
 
