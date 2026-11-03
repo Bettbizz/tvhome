@@ -56,14 +56,24 @@ def model(p=None):
 
 def ask(system, user):
     """One reply from the first provider that answers (text), or raises the last error."""
-    err = None
+    errs = []
     for p, key in keys():
         try:
             return ask_one(p, key, system, user)
         except Exception as e:
-            err = e
-            state["error"] = f"{p}: {str(e)[:150]}"
-    raise err or RuntimeError("no AI key")
+            errs.append(f"{p}: {scrub(e)}")
+    state["error"] = " | ".join(errs)[:300]
+    raise RuntimeError(state["error"] or "no AI key")
+
+
+def scrub(e):
+    """An error's text with no key in it (a provider's error can quote the request), and its HTTP body when there is one."""
+    text = str(e)
+    body = getattr(getattr(e, "response", None), "text", "") or ""
+    text = (text.split(" for url:")[0] + (" - " + body[:160] if body else ""))
+    for _, k in keys():
+        text = text.replace(k, "***")
+    return re.sub(r"key=[^&\s]+", "key=***", text)[:200]
 
 
 def ask_one(p, key, system, user):
@@ -75,8 +85,9 @@ def ask_one(p, key, system, user):
         r.raise_for_status()
         return "".join(b.get("text", "") for b in r.json().get("content", []))
     if p == "gemini":
+        # the key in a header, never in the address (an error message quotes the address)
         r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent",
-                          params={"key": key}, timeout=25, json={
+                          headers={"x-goog-api-key": key}, timeout=25, json={
                               "systemInstruction": {"parts": [{"text": system}]},
                               "contents": [{"role": "user", "parts": [{"text": user}]}],
                               "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7}})
@@ -120,8 +131,7 @@ def choose(payload):
         state["error"] = ""
         return {"pick": pick, "why": str(out.get("why", ""))[:200]}
     except Exception as e:
-        state["error"] = str(e)[:200]
-        return {"error": state["error"]}
+        return {"error": scrub(e)}
 
 
 def load(token):
