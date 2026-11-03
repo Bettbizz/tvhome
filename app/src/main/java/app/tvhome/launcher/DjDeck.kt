@@ -33,6 +33,32 @@ internal object DjDeck {
     }
 
     /** The normal Spotify (deck A) running in the background too: idle Spotify gets closed after an hour. */
+    private var browser: android.media.browse.MediaBrowser? = null
+
+    /**
+     * Keep the main deck's Spotify from being closed mid-set: Android counts it an idle app ("empty") and kills it after
+     * about half an hour, so a changeover finds no device. Connected to its media service (as a remote app would be),
+     * it's an app in use. Main thread; while a set runs.
+     */
+    fun holdMain(ctx: Context) {
+        if (browser?.isConnected == true) return
+        try { browser?.disconnect() } catch (_: Throwable) {}
+        val b = android.media.browse.MediaBrowser(ctx.applicationContext,
+            android.content.ComponentName(SPOTIFY, "com.spotify.androidtv.medialibraryservice.AndroidTvMediaLibraryService"),
+            object : android.media.browse.MediaBrowser.ConnectionCallback() {
+                override fun onConnected() { android.util.Log.i("TvDj", "spotify: held (connected to its media service)") }
+                override fun onConnectionFailed() { android.util.Log.w("TvDj", "spotify: its media service refused the connection"); browser = null }
+                override fun onConnectionSuspended() { android.util.Log.w("TvDj", "spotify: connection lost"); browser = null }
+            }, null)
+        browser = b
+        try { b.connect() } catch (e: Throwable) { android.util.Log.w("TvDj", "spotify hold: $e"); browser = null }
+    }
+
+    fun releaseMain() {
+        try { browser?.disconnect() } catch (_: Throwable) {}
+        browser = null
+    }
+
     fun wakeMain(ctx: Context) {
         TvSystem.rootShell(
             ctx,

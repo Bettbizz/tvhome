@@ -199,6 +199,7 @@ internal object DjSet {
         if (running || tracks.isEmpty()) return
         app = ctx.applicationContext
         running = true
+        DjDeck.holdMain(ctx)
         pool.clear(); pool.addAll(tracks)
         played.clear(); playedNames.clear(); playedLog.clear(); riddimQueue.clear(); riddimsDone.clear(); riddimChecked = null; playedKeys.clear()
         riddimMix = false; nextRiddim = null; findingRiddim = false
@@ -248,6 +249,7 @@ internal object DjSet {
     }
 
     fun stop(quiet: Boolean = false, then: (() -> Unit)? = null) {
+        DjDeck.releaseMain()
         if (!running) return
         running = false
         app?.let { Housekeeping.run(it) }                       // tidy the TV's storage after each set
@@ -523,7 +525,9 @@ internal object DjSet {
         val now = SystemClock.uptimeMillis()
         if (now - reviveAt < 20_000) return
         reviveAt = now
-        Thread { if (d.api == "main") DjDeck.wakeMain(a) else DjDeck.wake(a) }.start()
+        Thread {
+            if (d.api == "main") { DjDeck.wakeMain(a); main.postDelayed({ if (running) DjDeck.holdMain(a) }, 20_000) } else DjDeck.wake(a)
+        }.start()
     }
 
     private fun endCue(d: Deck) {
