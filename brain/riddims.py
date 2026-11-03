@@ -190,6 +190,17 @@ def stats():
     return {"riddims": n, "cuts": cuts, "matched": state["matched"], "pages": state["pages"], "error": state["error"]}
 
 
+def search(name, limit=20):
+    """Riddims whose name has these words, names starting with them first, then the most playable songs."""
+    q = songpool.norm(name)
+    if len(q) < 2:
+        return []
+    with lock:
+        hits = [r for r in riddims.values() if q in songpool.norm(r["name"])]
+    hits.sort(key=lambda r: (not songpool.norm(r["name"]).startswith(q), -sum(1 for c in r["cuts"] if c.get("isrc"))))
+    return hits[:limit]
+
+
 def query(style, lo, hi, limit=50):
     """Riddims of a style between two tempos, the ones with the most playable cuts first."""
     with lock:

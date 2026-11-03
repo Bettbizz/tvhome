@@ -86,6 +86,10 @@ canvas{width:100%;display:block}
 <div class="level"><b id="vollevel">—</b><small id="volsub">LEVEL</small></div><button class="round" onclick="go('mute')" title="Mute">🔇</button></div>
 <div class="row" style="margin-top:12px"><button onclick="go('voldown',{i:5})">−5</button><button onclick="go('volup',{i:5})">+5</button></div></div>
 
+<div class="card"><div class="lbl"><span>Riddims</span></div>
+<div class="row"><input id="rq" placeholder="Riddim name, e.g. Diwali" style="flex:1;min-width:0;background:#0d1117;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;-webkit-user-select:text;user-select:text"><button onclick="findRiddims()">Find</button></div>
+<label style="display:flex;gap:8px;align-items:center;margin-top:10px;color:var(--dim)"><input type="checkbox" id="rfull" onchange="dj('riddimfull',{on:this.checked?1:0})"> Play every song of each riddim</label>
+<div id="rlist" style="margin-top:6px"></div></div>
 <div class="card"><div class="lbl"><span>Tell the AI DJ</span></div>
 <div style="color:var(--dim);font-size:13px;margin-bottom:8px">How did that sound? It's remembered for every pick from now on.</div>
 <textarea id="note" rows="2" style="width:100%;background:#0d1117;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;-webkit-user-select:text;user-select:text" placeholder="e.g. that changeover clashed, or less slow songs at night"></textarea>
@@ -111,6 +115,16 @@ async function go(a,o){await fetch('/api/do?a='+a+'&'+q(o));setTimeout(load,350)
 function key(k){go('key',{k})}
 function b(label,on,fn){const x=document.createElement('button');x.textContent=label;if(on)x.className='on';x.onclick=fn;return x}
 function sendNote(){const n=document.getElementById('note'),t=n.value.trim();if(!t)return;fetch('/api/dj/do?a=note&t='+encodeURIComponent(t));n.value='';said='Noted: the AI DJ will keep that in mind.';saidAt=Date.now();banner()}
+async function findRiddims(){const q=document.getElementById('rq').value.trim();if(q.length<2)return;const box=document.getElementById('rlist');box.textContent='Searching the catalogue…';
+ try{const r=await get('/api/riddims?q='+encodeURIComponent(q));box.textContent='';
+  if(!r.riddims.length){box.textContent='No riddim by that name in the catalogue yet.';return}
+  r.riddims.forEach(x=>{const bt=document.createElement('button');bt.style.cssText='display:block;width:100%;text-align:left;margin-top:6px';
+   bt.textContent=x.name+' · '+(x.year||'?')+' · '+Math.round(x.bpm)+' BPM · '+x.songs+' songs';
+   bt.onclick=()=>{if(D&&D.running&&!confirm('Stop this set and play '+x.name+'?'))return;startRiddim(x.name)};box.appendChild(bt)})}
+ catch(e){box.textContent='The search failed.'}}
+async function startRiddim(n){said='Getting '+n+' ready…';saidAt=Date.now();banner();
+ if(D&&D.running){await fetch('/api/dj/do?a=stop');await new Promise(r=>setTimeout(r,9000))}
+ await fetch('/api/dj/do?a=riddimstart&n='+encodeURIComponent(n));setTimeout(loadDj,1500)}
 function killRow(){const r=document.createElement('div');r.className='row';r.style.marginTop='10px';const k=b('⏻ Close everything',0,()=>{if(confirm('Close the AI DJ, both decks and Spotify?'))dj('kill')});k.className='red';r.appendChild(k);return r}
 function fill(id,items){const e=document.getElementById(id);e.innerHTML='';items.forEach(i=>e.appendChild(i))}
 function pref(k,d){try{const v=localStorage.getItem(k);return v==null?d:v=='1'}catch(e){return d}}
@@ -168,6 +182,7 @@ function song(t,label){const x=document.createElement('button');x.className='son
  x.onclick=()=>{if(confirm('Start the AI DJ from "'+t.t+'"?'))dj('song',{u:t.u,t:t.t,ar:t.a})};return x}
 function sub(t){const d=document.createElement('div');d.className='sub';d.textContent=t;return d}
 async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
+ {const rf=document.getElementById('rfull');if(rf&&document.activeElement!==rf)rf.checked=!!D.riddimFull}
  const box=document.getElementById('djbox');const keep=document.getElementById('sq');const had=keep&&document.activeElement===keep;box.innerHTML='';
  if(D.running){const np=document.createElement('div');np.className='djnow';
   const a=document.createElement('b');a.textContent=D.now?D.now.t:'Starting…';const a2=document.createElement('div');a2.textContent=D.now?D.now.a:'';

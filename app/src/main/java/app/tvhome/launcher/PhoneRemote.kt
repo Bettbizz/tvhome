@@ -179,6 +179,7 @@ internal object PhoneRemote {
             "/api/dj" -> json(djState(app))
             "/api/dj/do" -> { djAct(app, q); json(ok) }
             "/api/search" -> json(search(app, q["q"] ?: ""))
+            "/api/riddims" -> json(JSONObject().put("riddims", JSONArray(DjRiddim.search(app, q["q"] ?: ""))))
             "/api/decks" -> json(decks())
             "/api/now" -> json(now(app))
             "/api/apps" -> json(apps(app))
@@ -341,6 +342,7 @@ internal object PhoneRemote {
             .put("last", DjSet.lastSong(app)?.let { track(it) })
             .put("genres", JSONArray(DjMusic.genres.map { (id, name) -> JSONObject().put("id", id).put("name", name).put("on", id in chosen) }))
             .put("auto", chosen.isEmpty())
+            .put("riddimFull", DjSet.riddimFull(app))
             .put("recent", JSONArray(DjRecent.load(app).map { track(it) }))
             .put("voice", DjVoice.enabled(app)).put("voiceKey", DjVoice.hasKey(app)).put("voiceChars", DjVoice.charsThisMonth(app))
             .put("voiceOver", DjSet.voiceOverDb(app)).put("tvSpeakers", DjSet.tvSpeakers(app))
@@ -379,6 +381,8 @@ internal object PhoneRemote {
             "genreauto" -> DjMusic.setGenres(app, emptySet())
             "voice" -> DjVoice.setEnabled(app, q["on"] == "1")
             "speakers" -> DjSet.setTvSpeakers(app, q["on"] == "1")
+            "riddimstart" -> if (!DjSet.running) q["n"]?.takeIf { it.isNotBlank() }?.let { n -> onMain { DjSet.startRiddim(app, n) } }
+            "riddimfull" -> DjSet.setRiddimFull(app, q["on"] == "1")
             "genrestart" -> if (!DjSet.running) q["id"]?.toLongOrNull()?.let { id -> onMain { DjSet.startGenre(app, id) } }
             "songlen" -> q["v"]?.takeIf { v -> DjSet.SONG_LENGTHS.any { it.first == v } }?.let { DjSet.setSongLength(app, it) }
             "voiceover" -> q["db"]?.toDoubleOrNull()?.let { DjSet.setVoiceOverDb(app, it.coerceIn(-6.0, 12.0)) }

@@ -95,6 +95,11 @@ internal object DjSet {
     private val playedKeys = ArrayList<String>()                // keys of the songs played, for harmonic mixing
     // riddim runs; a riddim mix (set started from a song on a riddim) plays 5 songs per riddim, riddim after riddim
     private const val RIDDIM_SONGS = 5
+    /** Riddims played whole (every song of each, your switch) or a riddim's 4-5 best. */
+    fun riddimFull(ctx: Context) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).getBoolean("riddim_full", false)
+    fun setRiddimFull(ctx: Context, on: Boolean) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).edit().putBoolean("riddim_full", on).apply()
+    private fun riddimCount(ctx: Context) = if (riddimFull(ctx)) 60 else RIDDIM_SONGS
+    @Volatile private var chosenRiddim: String? = null          // the riddim you picked to start a set with
     private const val REPEAT_MS = 3600_000L                     // a song doesn't repeat within this, in one set
     private val playedLog = ArrayDeque<Triple<Long, String, String>>()
     private val LONG_GENRES = setOf(169L, 165L)                 // Deezer's Soul & funk, R&B: two minutes or more each
@@ -172,6 +177,23 @@ internal object DjSet {
     private fun amapianoBars(d: Deck): Int = maxOf(16, (100.0 / (240.0 / tempoOf(d)) / 8).roundToInt() * 8)
 
     /** A set in one genre (or style) without picking a song: it starts from one of the genre's top songs. */
+    /** A set on the riddim you picked (the catalogue's name): from its first playable song, that riddim then the next. */
+    fun startRiddim(ctx: Context, name: String) {
+        val a = ctx.applicationContext
+        if (running) return
+        say("AI DJ: getting $name ready…")
+        Thread {
+            val first = try { DjRiddim.mates(a, name, emptySet(), 1).firstOrNull() } catch (e: Exception) { Log.w(TAG, "riddim start: $e"); null }
+            main.post {
+                if (first == null) { say("AI DJ: couldn't find $name's songs on Spotify right now"); return@post }
+                first.riddim = null                          // looked up again as the set starts, as the riddim you chose
+                chosenRiddim = name
+                DjRecent.add(a, first)
+                startFrom(a, first)
+            }
+        }.start()
+    }
+
     fun startGenre(ctx: Context, id: Long) {
         val a = ctx.applicationContext
         if (running) return
@@ -589,17 +611,19 @@ internal object DjSet {
                 // the song may be released under more than one riddim name: the one with the most songs wins (the
                 // name the riddim is best known by), checking up to three
                 val mix = t.uri == seedUri
-                val want = if (mix) RIDDIM_SONGS - 1 else (3..5).random()
+                val want = if (mix) riddimCount(a) - 1 else (3..5).random()
                 var r: String? = known
                 var mates: List<Track> = emptyList()
                 // the song decides as well as the genre setting: a reggae song looks for its riddim whatever is selected
                 // and the catalogue over both: Deezer can file a riddim song under Pop
                 // ...but only the song a set starts from: mid-set, a reggae song let into an R&B set (no Deezer genre) took
                 // the whole set into Congo Man Riddim
-                val allowed = DjMusic.riddimsAllowed(a) || (mix && (DjRiddim.onCatalogue(a, t) || DjMusic.isReggae(a, t)))
+                val allowed = (mix && chosenRiddim != null) || DjMusic.riddimsAllowed(a) || (mix && (DjRiddim.onCatalogue(a, t) || DjMusic.isReggae(a, t)))
                 if (known == null && allowed) {
                     // the riddim name with the most songs (counted on Deezer), then its songs on Spotify
-                    r = DjRiddim.riddimsOf(a, t).filter { it !in riddimsDone }.take(3).maxByOrNull { DjRiddim.songCount(a, it) }
+                    // the riddim you picked, else the name the song is best known under
+                    r = chosenRiddim?.takeIf { mix } ?: DjRiddim.riddimsOf(a, t).filter { it !in riddimsDone }.take(3).maxByOrNull { DjRiddim.songCount(a, it) }
+                    if (mix) chosenRiddim = null
                     mates = r?.let { DjRiddim.mates(a, it, setOf(t.title), want) } ?: emptyList()
                     Log.i(TAG, "riddim run for ${t.title}: $r (${mates.size} songs)")
                 }
@@ -745,7 +769,7 @@ internal object DjSet {
         Thread {
             try {
                 val style = cur?.let { DjStyle.of(a, it, fetch = true)?.kind }
-                val found = DjRiddim.nextRiddim(a, artists, riddimsDone + listOfNotNull(cur?.riddim), energy, bpm, RIDDIM_SONGS, style)
+                val found = DjRiddim.nextRiddim(a, artists, riddimsDone + listOfNotNull(cur?.riddim), energy, bpm, riddimCount(a), style)
                 nextRiddim = found
                 Log.i(TAG, "riddim mix: found ${found?.first}")
             } catch (e: Exception) {

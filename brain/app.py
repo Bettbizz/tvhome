@@ -246,6 +246,8 @@ def riddim_list(key, query_json):
     q = json.loads(query_json)
     if q.get("title"):
         return json.dumps(riddims.of_song(q["title"], q.get("artist", "")))
+    if q.get("name"):
+        return json.dumps(riddims.search(q["name"], min(int(q.get("limit", 20)), 50)))
     return json.dumps(riddims.query(q.get("style", ""), q.get("lo", 0), q.get("hi", 0), min(int(q.get("limit", 50)), 200)))
 
 

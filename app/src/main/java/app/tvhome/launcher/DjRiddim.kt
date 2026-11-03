@@ -130,6 +130,16 @@ internal object DjRiddim {
         return o
     }
 
+    /** Catalogue riddims whose name has `q`: name, year, BPM, style and how many songs can play. Worker thread. */
+    fun search(ctx: Context, q: String): List<JSONObject> {
+        val a = DjBrain.catalogue(ctx, JSONObject().put("name", q).put("limit", 20)) ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { r ->
+            remember(ctx, r)
+            JSONObject().put("name", r.optString("name")).put("year", r.optInt("year")).put("bpm", r.optDouble("bpm", 0.0))
+                .put("style", r.optString("style")).put("songs", matchedCuts(r))
+        }
+    }
+
     private fun inCatalogue(ctx: Context, riddim: String): JSONObject? =
         catalogued[norm(riddim)] ?: cached(ctx, "cat:${norm(riddim)}")?.optJSONObject(0)?.also { catalogued[norm(riddim)] = it }
 
