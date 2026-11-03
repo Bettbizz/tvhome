@@ -91,6 +91,8 @@ internal object DjSource {
     fun styleOf(ctx: Context, t: DjSet.Track, fetch: Boolean = false): Long? {
         if (fetch) STYLES.forEach { styleSongs(ctx, it.first, fetch = true) }
         val a = norm(lead(t.artist))
+        // the styles named by their artists first: Les Wanyika is on Bongo Flava playlists too, but it's old rhumba
+        ARTIST_STYLES.entries.firstOrNull { (_, names) -> names.any { norm(it) == a } }?.let { return it.key }
         return STYLES.firstOrNull { a in styleArtists(ctx, it.first) }?.first
     }
 
