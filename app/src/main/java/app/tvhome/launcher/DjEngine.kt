@@ -589,6 +589,7 @@ object DjEngine {
     private fun match(from: Deck, to: Deck, hintFrom: Double, hintTo: Double, limit: Double, sameRiddim: Boolean = false, phrase: Boolean = false) {
         // a deck's locked tempo beats the hint: the song's figure can change mid-mix (a late analysis), and a reggae
         // song re-read at 4/3 of its tempo puts the grid on the offbeat skank
+        @Suppress("NAME_SHADOWING") var sameRiddim = sameRiddim
         val bpmFrom = if (from.beatFrames > 0) 60.0 * SR / from.beatFrames else hintFrom
         val bpmTo = if (to.beatFrames > 0) 60.0 * SR / to.beatFrames else hintTo
         val capF = from.cap; val capT = to.cap
@@ -597,6 +598,12 @@ object DjEngine {
         if (capT - start < SR * 4) { out("nomatch short"); return }
         val gF = analyze(from, capF - SR * 14, capF, bpmFrom) ?: run { out("nomatch no-beat-from"); return }
         val gT = analyze(to, max(start + SR / 4, capT - SR * 14), capT, bpmTo, preferNear = gF.bpm) ?: run { out("nomatch no-beat-to"); return }
+        // one riddim is one tempo only when they read close: a "Reloaded" release read 76.7 and 82 (other recordings),
+        // and held at one speed they clashed
+        if (sameRiddim && abs(ln(gT.bpm / gF.bpm)) > 0.03) {
+            out("same riddim but ${"%.1f".format(gF.bpm)} and ${"%.1f".format(gT.bpm)} BPM: matched as two songs")
+            sameRiddim = false
+        }
         // the new song's speed so its tempo equals deck A's tempo AS HEARD (deck A may itself be running sped up or
         // slowed down since its own mix): A's beat in output frames is gF.beatFrames / A's speed
         val fromSpeed = from.rate.at(outClock) * (1 + from.corr)

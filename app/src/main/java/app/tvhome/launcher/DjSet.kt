@@ -594,7 +594,9 @@ internal object DjSet {
                 var mates: List<Track> = emptyList()
                 // the song decides as well as the genre setting: a reggae song looks for its riddim whatever is selected
                 // and the catalogue over both: Deezer can file a riddim song under Pop
-                val allowed = DjMusic.riddimsAllowed(a) || DjRiddim.onCatalogue(a, t) || DjMusic.isReggae(a, t)
+                // ...but only the song a set starts from: mid-set, a reggae song let into an R&B set (no Deezer genre) took
+                // the whole set into Congo Man Riddim
+                val allowed = DjMusic.riddimsAllowed(a) || (mix && (DjRiddim.onCatalogue(a, t) || DjMusic.isReggae(a, t)))
                 if (known == null && allowed) {
                     // the riddim name with the most songs (counted on Deezer), then its songs on Spotify
                     r = DjRiddim.riddimsOf(a, t).filter { it !in riddimsDone }.take(3).maxByOrNull { DjRiddim.songCount(a, it) }
