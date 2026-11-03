@@ -757,7 +757,8 @@ object DjEngine {
             to.integ = (to.integ + 0.002 * en).coerceIn(-0.004, 0.004)
             // far apart they're brought together in seconds, not over the whole blend
             val far = abs(em) > SR * 0.03
-            to.corrT = ((if (tight) 0.0 else (if (far) 0.20 else 0.10) * en) + to.integ).coerceIn(if (far) -0.015 else -0.006, if (far) 0.015 else 0.006)
+            // (at most 1 % even then: 1.5 % on a steady live groove was heard as the song lurching, Porokondo)
+            to.corrT = ((if (tight) 0.0 else (if (far) 0.20 else 0.10) * en) + to.integ).coerceIn(if (far) -0.01 else -0.006, if (far) 0.01 else 0.006)
         }
     }
 
