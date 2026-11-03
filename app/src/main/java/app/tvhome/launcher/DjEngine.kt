@@ -670,7 +670,17 @@ object DjEngine {
             barOut = barF / fromRate
             out("matched ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()} ${(inOut * 1000 / SR).toLong()}")
         }
-        if (close) alignDrums(from, to, sameRiddim)
+        if (close && !alignDrums(from, to, sameRiddim)) {
+            // a changeover waiting long for a loop start: the new song's coming drums aren't in yet (its silence before it
+            // starts is), so try again as they come in, until just before the blend
+            val same = sameRiddim
+            Thread {
+                while (running && mixTo === to && outClock < t0 - SR) {
+                    Thread.sleep(2000)
+                    if (outClock < t0 - SR && alignDrums(from, to, same)) break
+                }
+            }.start()
+        }
         // how busy each groove is where they meet (hits per beat over the last 8 s), to learn how far apart they can be
         val bF = busy(from, from.cap - SR * 8, from.cap, gF.beatFrames)
         val bT = busy(to, max(start, capT - SR * 8), capT, gT.beatFrames)
@@ -693,12 +703,13 @@ object DjEngine {
      * its first bar. So while the new song is still silent, its coming drums (it has seconds of them buffered) are laid
      * over the outgoing song's last ones, whole bars earlier, and it's moved straight onto them.
      */
-    private fun alignDrums(from: Deck, to: Deck, sameRiddim: Boolean = false) {
+    /** True when it settled the placement (moved or found it right); false when it couldn't read the drums yet. */
+    private fun alignDrums(from: Deck, to: Deck, sameRiddim: Boolean = false): Boolean {
         val r = to.rate.at(outClock)
         val bars = floor(((to.cap - to.pos) / r - SR * 1.2) / barOut)
-        if (bars < 1) return
+        if (bars < 1) return false
         lockNarrow = false
-        var e = drumOffset(from, to, barOut / 8, bars * barOut) ?: run { out("aligned: unreadable"); return }
+        var e = drumOffset(from, to, barOut / 8, bars * barOut) ?: return false
         val near = lastBest; val nearPeak = lastPeak
         // the cue rule: the new song's bar has to start on the playing song's bar, not only its beat. A wrong "beat one"
         // (a one-drop's kick sits on 3) lines the drums up a beat or two off the melody; a whole-beat shift that agrees
@@ -714,7 +725,7 @@ object DjEngine {
         // a big move only on a clear reading: on rhumba a clear 222 ms gap was real (it started 200 ms apart), between two
         // riddims muddy readings of 116 and 329 ms were wrong
         if (!sameRiddim && abs(e) > SR * 0.06 && lastPeak < 1.3) {
-            out("aligned: ${(e * 1000 / SR).toInt()} ms left alone (unclear, ${"%.2f".format(lastPeak)})"); return
+            out("aligned: ${(e * 1000 / SR).toInt()} ms left alone (unclear, ${"%.2f".format(lastPeak)})"); return true
         }
         synchronized(lock) {
             val moved = to.pos + e * r
@@ -724,6 +735,7 @@ object DjEngine {
                 out("aligned ${(e * 1000 / SR).toInt()} ms before the blend (clarity ${"%.2f".format(lastPeak)})")
             }
         }
+        return true
     }
 
     /**
