@@ -662,6 +662,21 @@ object DjEngine {
             out("matched ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()} ${(inOut * 1000 / SR).toLong()}")
         }
         if (close) alignDrums(from, to, sameRiddim)
+        // how busy each groove is where they meet (hits per beat over the last 8 s), to learn how far apart they can be
+        val bF = busy(from, from.cap - SR * 8, from.cap, gF.beatFrames)
+        val bT = busy(to, max(start, capT - SR * 8), capT, gT.beatFrames)
+        if (bF != null && bT != null) out("groove ${"%.2f".format(bF)} ${"%.2f".format(bT)} hits a beat")
+    }
+
+    /** Hits a beat over a stretch of a deck: local peaks of its onsets that stand clear of the stretch's level. */
+    private fun busy(d: Deck, from: Long, to: Long, beatFrames: Double): Double? {
+        val (_, env) = envelope(d, from, to) ?: return null
+        if (beatFrames <= 0) return null
+        val mean = env.average()
+        if (mean <= 0) return null
+        var hits = 0
+        for (i in 1 until env.size - 1) if (env[i] > mean * 1.5 && env[i] > env[i - 1] && env[i] >= env[i + 1]) hits++
+        return hits / (env.size * BLOCK / beatFrames)
     }
 
     /**

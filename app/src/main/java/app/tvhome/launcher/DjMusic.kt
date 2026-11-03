@@ -90,6 +90,19 @@ internal object DjMusic {
         }
     }
 
+    /**
+     * How busy a song's groove is, 0-1: the share of its 16 steps that carry a hit, kick and snare counted most. Its
+     * shape (drumGap) doesn't say it: the patterns are scaled per band, so a sebene's running guitar and a slow rumba's
+     * sparse one-drop can share a shape and a tempo and still move a floor very differently.
+     */
+    fun busyness(ctx: Context, t: DjSet.Track): Double? {
+        val p = drums(ctx, t.uri) ?: return null
+        val w = doubleArrayOf(1.2, 1.0, 0.6)
+        var sum = 0.0
+        for (band in 0 until 3) sum += w[band] * (0 until 16).count { p[band * 16 + it] >= 0.6 } / 16.0
+        return sum / w.sum()
+    }
+
     /** Whether the last pick found a song at the tempo (false: only the closest ones were left). */
     @Volatile var inReach = true
 
@@ -279,6 +292,9 @@ internal object DjMusic {
             // drums: songs at one tempo can still have very different grooves; alike drums blend, a gentle preference
             // until it's been judged on real mixes
             s += cur?.let { drumGap(ctx, it, t) }?.let { (it - 0.3).coerceAtLeast(0.0) * 2.0 } ?: 0.2
+            // and how busy: a half-time groove after a running one (or the reverse) drops or lifts the mood at one tempo
+            val bc = cur?.let { busyness(ctx, it) }; val bt = busyness(ctx, t)
+            s += if (bc != null && bt != null) (abs(bc - bt) - 0.12).coerceAtLeast(0.0) * 6.0 else 0.15
             // relevance: related artist; same artist twice running is avoided
             if (ci != null && i != null) {
                 if (i.artistId in rel) s -= 0.3
