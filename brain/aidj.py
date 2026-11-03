@@ -49,9 +49,39 @@ def provider():
     return ",".join(p for p, _ in keys())
 
 
+chosen = {}                 # provider -> model found on its list
+
+
 def model(p=None):
     p = p or (keys()[0][0] if keys() else "")
-    return os.environ.get(p.upper() + "_MODEL", "").strip() or DEFAULTS.get(p, "")
+    return os.environ.get(p.upper() + "_MODEL", "").strip() or chosen.get(p) or DEFAULTS.get(p, "")
+
+
+def find_model(p, key):
+    """A current model from the provider's own list (names change: the defaults went out of date within months)."""
+    try:
+        if p == "groq":
+            ids = [m["id"] for m in requests.get("https://api.groq.com/openai/v1/models", timeout=15,
+                                                 headers={"Authorization": f"Bearer {key}"}).json().get("data", [])]
+            ids = [i for i in ids if not re.search(r"whisper|guard|tts|embed|vision|audio", i)]
+            prefer = [r"gpt-oss-120b", r"llama.*(70b|maverick|scout)", r"qwen", r"llama"]
+        elif p == "gemini":
+            ms = requests.get("https://generativelanguage.googleapis.com/v1beta/models", timeout=15,
+                              headers={"x-goog-api-key": key}).json().get("models", [])
+            ids = [m["name"].split("/")[-1] for m in ms if "generateContent" in m.get("supportedGenerationMethods", [])]
+            ids = [i for i in ids if not re.search(r"embed|image|tts|audio|live|exp|preview", i)]
+            ids.sort(key=lambda i: [int(x) for x in re.findall(r"\d+", i)[:2]] or [0], reverse=True)
+            prefer = [r"flash(?!-lite)", r"flash", r"pro"]
+        else:
+            return None
+        for pat in prefer:
+            hit = next((i for i in ids if re.search(pat, i)), None)
+            if hit:
+                chosen[p] = hit
+                return hit
+    except Exception:
+        pass
+    return None
 
 
 def ask(system, user):
@@ -61,6 +91,12 @@ def ask(system, user):
         try:
             return ask_one(p, key, system, user)
         except Exception as e:
+            # a model gone from the list: find a current one and try once more
+            if getattr(getattr(e, "response", None), "status_code", 0) == 404 and find_model(p, key):
+                try:
+                    return ask_one(p, key, system, user)
+                except Exception as e2:
+                    e = e2
             errs.append(f"{p}: {scrub(e)}")
     state["error"] = " | ".join(errs)[:300]
     raise RuntimeError(state["error"] or "no AI key")
@@ -170,5 +206,5 @@ def add_note(text, context, token):
 def stats():
     with lock:
         n = len(notes)
-    return {"on": configured(), "provider": provider() if configured() else "", "model": model() if configured() else "",
+    return {"on": configured(), "provider": provider() if configured() else "", "model": ",".join(model(p) for p, _ in keys()),
             "notes": n, "asked": state["asked"], "answered": state["answered"], "error": state["error"]}
