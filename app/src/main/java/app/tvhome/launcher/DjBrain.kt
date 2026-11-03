@@ -103,6 +103,20 @@ internal object DjBrain {
         }
     }
 
+    /** The AI DJ's choice among candidates (brain/aidj.py): {"pick", "why"} or {"error"}; null when it couldn't be asked. */
+    fun choose(ctx: Context, payload: JSONObject): JSONObject? {
+        val url = prefs(ctx).getString("url", null) ?: return null
+        val key = prefs(ctx).getString("key", null) ?: return null
+        return try { JSONObject(call(url, "choose", JSONArray().put(key).put(payload.toString())) ?: return null) } catch (e: Exception) { Log.w(TAG, "ai: $e"); null }
+    }
+
+    /** A note from you for the AI DJ, kept on the Space for every pick. Worker thread. */
+    fun note(ctx: Context, text: String, context: String): Boolean {
+        val url = prefs(ctx).getString("url", null) ?: return false
+        val key = prefs(ctx).getString("key", null) ?: return false
+        return try { call(url, "note", JSONArray().put(key).put(JSONObject().put("text", text).put("context", context).toString()))?.contains("\"ok\"") == true } catch (e: Exception) { false }
+    }
+
     /** The Space's riddim catalogue (brain/riddims.py): {"style", "lo", "hi", "limit"} or {"title", "artist"}. Null: it couldn't be asked. */
     fun catalogue(ctx: Context, query: JSONObject): JSONArray? {
         val url = prefs(ctx).getString("url", null) ?: return null

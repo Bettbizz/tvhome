@@ -383,6 +383,8 @@ internal object PhoneRemote {
             "songlen" -> q["v"]?.takeIf { v -> DjSet.SONG_LENGTHS.any { it.first == v } }?.let { DjSet.setSongLength(app, it) }
             "voiceover" -> q["db"]?.toDoubleOrNull()?.let { DjSet.setVoiceOverDb(app, it.coerceIn(-6.0, 12.0)) }
             "testdrop" -> DjSet.testDrop()
+            // a note for the AI DJ ("that changeover clashed"), kept on the Space for every pick from now on
+            "note" -> q["t"]?.trim()?.takeIf { it.isNotEmpty() }?.let { DjSet.sendNote(app, it.take(300)) }
             "analysis" -> if (DjBrain.configured(app)) DjBrain.setMode(app, q["to"] == "brain")
         }
     }

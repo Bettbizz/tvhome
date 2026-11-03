@@ -103,6 +103,23 @@ internal object DjMusic {
         return sum / w.sum()
     }
 
+    /** The last pick's best few, best first: the AI DJ chooses among them (DjSet.askAi). */
+    @Volatile var shortlist: List<DjSet.Track> = emptyList()
+
+    /** What the AI DJ is told about a song: only what we've measured. */
+    fun describe(ctx: Context, t: DjSet.Track, cur: DjSet.Track?): JSONObject {
+        val i = info(ctx, t, fetch = false)
+        val o = JSONObject().put("title", t.title).put("artist", t.artist)
+        i?.bpm?.takeIf { it > 0 }?.let { o.put("bpm", Math.round(fold(it) * 10) / 10.0) }
+        energyOf(ctx, t, i).let { (e, measured) -> if (measured) o.put("energy", Math.round(e * 100) / 100.0) }
+        DjEnergy.keyOf(ctx, t.uri)?.let { o.put("key", it) }
+        busyness(ctx, t)?.let { o.put("busy", Math.round(it * 100) / 100.0) }
+        if (cur != null) drumGap(ctx, cur, t)?.let { o.put("drums_unlike_now", Math.round(it * 100) / 100.0) }
+        DjStyle.of(ctx, t, fetch = false)?.let { s -> s.kind?.let { o.put("style", it) }; if (s.year > 0) o.put("year", s.year) }
+        t.riddim?.let { o.put("riddim", it) }
+        return o
+    }
+
     /** Whether the last pick found a song at the tempo (false: only the closest ones were left). */
     @Volatile var inReach = true
 
@@ -303,6 +320,7 @@ internal object DjMusic {
             t to s
         }.sortedBy { it.second }
         val best = scored.first().second
+        shortlist = scored.take(8).map { it.first }
         return scored.take(3).filter { it.second <= best + 0.15 }.random().first
     }
 

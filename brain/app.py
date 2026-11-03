@@ -29,6 +29,7 @@ import json
 
 import gradio as gr
 
+import aidj
 import riddims
 import songpool
 
@@ -329,7 +330,23 @@ def speak(key, text, voice):
 
 
 def health():
-    return json.dumps({"ok": True, "cached": len(cache), "voice": True, "pool": songpool.stats(), "riddims": riddims.stats()})
+    return json.dumps({"ok": True, "cached": len(cache), "voice": True, "pool": songpool.stats(), "riddims": riddims.stats(),
+                       "ai": aidj.stats()})
+
+
+def ai_choose(key, payload_json):
+    """Gradio API function: the AI DJ's pick among the TV's candidates (see aidj.py)."""
+    if not API_KEY or key != API_KEY:
+        return json.dumps({"error": "bad key"})
+    return json.dumps(aidj.choose(json.loads(payload_json)), ensure_ascii=False)
+
+
+def ai_note(key, note_json):
+    """Gradio API function: a listener's note ({"text", "context"}), kept for every pick from now on."""
+    if not API_KEY or key != API_KEY:
+        return json.dumps({"error": "bad key"})
+    n = json.loads(note_json)
+    return json.dumps(aidj.add_note(n.get("text", ""), n.get("context", ""), os.environ.get("HF_TOKEN", "")))
 
 
 # ZeroGPU hardware expects at least one GPU function to be declared; this one is never called (no GPU is needed)
@@ -351,11 +368,14 @@ with gr.Blocks(title="Bizzfy DJ brain") as demo:
     gr.Button("Health", visible=False).click(health, [], out, api_name="health")
     gr.Button("Pool", visible=False).click(pool_songs, [k, t], out, api_name="pool")
     gr.Button("Riddims", visible=False).click(riddim_list, [k, t], out, api_name="riddims")
+    gr.Button("Choose", visible=False).click(ai_choose, [k, t], out, api_name="choose", concurrency_limit=2)
+    gr.Button("Note", visible=False).click(ai_note, [k, t], out, api_name="note")
     v = gr.Textbox(visible=False)
     gr.Button("Speak", visible=False).click(speak, [k, t, v], out, api_name="speak", concurrency_limit=1)
 
 songpool.start(analyze_audio)
 riddims.start(os.environ.get("HF_TOKEN", ""))
+threading.Thread(target=aidj.load, args=(os.environ.get("HF_TOKEN", ""),), daemon=True).start()
 
 if __name__ == "__main__":
     demo.queue(default_concurrency_limit=2).launch()

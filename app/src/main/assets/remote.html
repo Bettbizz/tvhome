@@ -86,6 +86,10 @@ canvas{width:100%;display:block}
 <div class="level"><b id="vollevel">—</b><small id="volsub">LEVEL</small></div><button class="round" onclick="go('mute')" title="Mute">🔇</button></div>
 <div class="row" style="margin-top:12px"><button onclick="go('voldown',{i:5})">−5</button><button onclick="go('volup',{i:5})">+5</button></div></div>
 
+<div class="card"><div class="lbl"><span>Tell the AI DJ</span></div>
+<div style="color:var(--dim);font-size:13px;margin-bottom:8px">How did that sound? It's remembered for every pick from now on.</div>
+<textarea id="note" rows="2" style="width:100%;background:#0d1117;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;-webkit-user-select:text;user-select:text" placeholder="e.g. that changeover clashed, or less slow songs at night"></textarea>
+<div class="row" style="margin-top:8px"><button onclick="sendNote()">Send</button></div></div>
 <div class="card"><div class="lbl"><span>Decks</span><a id="decksToggle" onclick="toggleDecks()">Show</a></div>
 <div id="decksWrap" style="display:none;background:#000;border-radius:12px;padding:8px 4px"><canvas id="decks"></canvas></div></div>
 
@@ -106,6 +110,7 @@ function get(u){return fetch(u).then(r=>r.json())}
 async function go(a,o){await fetch('/api/do?a='+a+'&'+q(o));setTimeout(load,350);setTimeout(load,1200);setTimeout(loadNow,800)}
 function key(k){go('key',{k})}
 function b(label,on,fn){const x=document.createElement('button');x.textContent=label;if(on)x.className='on';x.onclick=fn;return x}
+function sendNote(){const n=document.getElementById('note'),t=n.value.trim();if(!t)return;fetch('/api/dj/do?a=note&t='+encodeURIComponent(t));n.value='';said='Noted: the AI DJ will keep that in mind.';saidAt=Date.now();banner()}
 function killRow(){const r=document.createElement('div');r.className='row';r.style.marginTop='10px';const k=b('⏻ Close everything',0,()=>{if(confirm('Close the AI DJ, both decks and Spotify?'))dj('kill')});k.className='red';r.appendChild(k);return r}
 function fill(id,items){const e=document.getElementById(id);e.innerHTML='';items.forEach(i=>e.appendChild(i))}
 function pref(k,d){try{const v=localStorage.getItem(k);return v==null?d:v=='1'}catch(e){return d}}

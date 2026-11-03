@@ -1,0 +1,146 @@
+"""
+The AI DJ's judgement: before each pick, the TV sends what's playing and its best few candidates (already within its
+rules: tempo, key, genre), and a language model chooses one the way a selector would, with your notes in mind.
+
+Any of three providers, set by the Space's secrets (you add them; nothing here holds a key):
+  AI_PROVIDER  groq (free tier), gemini (free tier) or anthropic
+  AI_KEY       that provider's API key
+  AI_MODEL     optional; each provider has a default below
+With no key it answers {"error": ...} and the TV keeps its own pick. Your notes ("feedback") are kept in the private
+dataset beside the song pool, so they last across restarts and go with every request.
+"""
+import json
+import os
+import re
+import threading
+import time
+
+import requests
+
+import songpool
+
+FILE = "feedback.jsonl"
+DEFAULTS = {"groq": "llama-3.3-70b-versatile", "gemini": "gemini-2.5-flash", "anthropic": "claude-haiku-5-5"}
+SYSTEM = (
+    "You are the selector for Bizzfy TV's AI DJ, playing for a home in Kenya. The DJ engine handles beatmatching; you "
+    "choose which of the candidate songs plays next. Every candidate already fits the tempo rule and the set's genre. "
+    "Choose for flow: keep the groove and mood moving smoothly (similar drum feel and busyness, energy stepping gently "
+    "along the arc), keep era and style together, avoid repeating an artist, and follow the listener's notes above "
+    "everything else. Answer only JSON: {\"pick\": <candidate number>, \"why\": \"<one short sentence>\"}."
+)
+
+notes = []
+lock = threading.Lock()
+state = {"loaded": False, "error": "", "asked": 0, "answered": 0}
+
+
+def provider():
+    return os.environ.get("AI_PROVIDER", "groq").strip().lower()
+
+
+def configured():
+    return bool(os.environ.get("AI_KEY", "").strip())
+
+
+def model():
+    return os.environ.get("AI_MODEL", "").strip() or DEFAULTS.get(provider(), "")
+
+
+def ask(system, user):
+    """One reply from the configured model (text), or raises."""
+    key = os.environ.get("AI_KEY", "").strip()
+    p, m = provider(), model()
+    if p == "anthropic":
+        r = requests.post("https://api.anthropic.com/v1/messages", timeout=25, headers={
+            "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+            json={"model": m, "max_tokens": 300, "system": system, "messages": [{"role": "user", "content": user}]})
+        r.raise_for_status()
+        return "".join(b.get("text", "") for b in r.json().get("content", []))
+    if p == "gemini":
+        r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent",
+                          params={"key": key}, timeout=25, json={
+                              "systemInstruction": {"parts": [{"text": system}]},
+                              "contents": [{"role": "user", "parts": [{"text": user}]}],
+                              "generationConfig": {"responseMimeType": "application/json", "temperature": 0.7}})
+        r.raise_for_status()
+        return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+    # groq (and anything speaking the OpenAI chat format)
+    base = os.environ.get("AI_URL", "https://api.groq.com/openai/v1")
+    r = requests.post(f"{base}/chat/completions", timeout=25, headers={"Authorization": f"Bearer {key}"}, json={
+        "model": m, "temperature": 0.7, "response_format": {"type": "json_object"},
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]})
+    r.raise_for_status()
+    return r.json()["choices"][0]["message"]["content"]
+
+
+def choose(payload):
+    """payload: {"now": song, "candidates": [song...], "recent": [titles], "genre": ..., "time": ...} -> {"pick", "why"}."""
+    if not configured():
+        return {"error": "no AI key on the Space"}
+    cands = payload.get("candidates") or []
+    if len(cands) < 2:
+        return {"error": "nothing to choose between"}
+    with lock:
+        recent_notes = notes[-25:]
+    lines = [f"Set genre: {payload.get('genre', '?')}. Local time: {payload.get('time', '?')}.",
+             f"Playing now: {json.dumps(payload.get('now', {}), ensure_ascii=False)}",
+             f"Played recently (oldest first): {json.dumps(payload.get('recent', []), ensure_ascii=False)}"]
+    if recent_notes:
+        lines.append("The listener's notes, newest last (follow them):")
+        lines += [f"- {n['text']}" + (f" (during: {n['context']})" if n.get("context") else "") for n in recent_notes]
+    lines.append("Candidates:")
+    lines += [f"{i}. {json.dumps(c, ensure_ascii=False)}" for i, c in enumerate(cands)]
+    state["asked"] += 1
+    try:
+        text = ask(SYSTEM, "\n".join(lines))
+        m = re.search(r"\{.*\}", text, re.S)
+        out = json.loads(m.group(0) if m else text)
+        pick = int(out.get("pick"))
+        if not 0 <= pick < len(cands):
+            return {"error": f"pick {pick} out of range"}
+        state["answered"] += 1
+        state["error"] = ""
+        return {"pick": pick, "why": str(out.get("why", ""))[:200]}
+    except Exception as e:
+        state["error"] = str(e)[:200]
+        return {"error": state["error"]}
+
+
+def load(token):
+    from huggingface_hub import hf_hub_download
+    try:
+        path = hf_hub_download(songpool.REPO, FILE, repo_type="dataset", token=token, force_download=True)
+        with open(path, encoding="utf-8") as f:
+            with lock:
+                notes[:] = [json.loads(l) for l in f if l.strip()]
+    except Exception:
+        pass
+    state["loaded"] = True
+
+
+def add_note(text, context, token):
+    """A note from the listener, kept for every pick from now on."""
+    text = (text or "").strip()[:300]
+    if not text:
+        return {"error": "empty note"}
+    with lock:
+        notes.append({"text": text, "context": (context or "")[:200], "at": int(time.time())})
+        lines = [json.dumps(n, ensure_ascii=False) for n in notes[-200:]]
+    if token:
+        from huggingface_hub import upload_file
+        path = "/tmp/" + FILE
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        try:
+            upload_file(path_or_fileobj=path, path_in_repo=FILE, repo_id=songpool.REPO, repo_type="dataset",
+                        token=token, commit_message="a listener's note")
+        except Exception as e:
+            state["error"] = str(e)[:200]
+    return {"ok": True, "notes": len(notes)}
+
+
+def stats():
+    with lock:
+        n = len(notes)
+    return {"on": configured(), "provider": provider() if configured() else "", "model": model() if configured() else "",
+            "notes": n, "asked": state["asked"], "answered": state["answered"], "error": state["error"]}

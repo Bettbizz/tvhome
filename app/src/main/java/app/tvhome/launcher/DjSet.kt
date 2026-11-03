@@ -225,6 +225,7 @@ internal object DjSet {
     }
 
     private fun remember(t: Track) {
+        synchronized(recentList) { recentList.add("${t.title} by ${t.artist}"); if (recentList.size > 30) recentList.removeAt(0) }
         app?.getSharedPreferences("dj_set", Context.MODE_PRIVATE)?.edit()
             ?.putString("last_uri", t.uri)?.putString("last_title", t.title)?.putString("last_artist", t.artist)?.apply()
     }
@@ -706,6 +707,7 @@ internal object DjSet {
         }
         // the tempo the set holds (not each song's own, so small differences don't add up)
         next = DjMusic.pick(a, cur, left, songNo + 1, playedKeys, tempoRef(), tempoRise())
+        next?.let { askAi(it) }
         if (!DjMusic.inReach) {
             grow(force = true)                               // nothing at the tempo: scan Deezer for more
             // no jump: this song plays on while the search goes on; only near its end does the closest song follow
@@ -1064,6 +1066,43 @@ internal object DjSet {
      */
     private fun speedUpMs(fromBpm: Double, toBpm: Double) =
         ((toBpm - fromBpm).coerceAtLeast(0.0) / SPEED_UP_BPM_PER_S * 1000).toLong().coerceIn(4_000, 60_000)
+
+    /**
+     * The AI DJ (on the Space, see brain/aidj.py) chooses among the picker's best few, in the background: the rules' pick
+     * stands at once, and is swapped for the AI's choice only if it answers before that song is cued.
+     */
+    private fun askAi(ruled: Track) {
+        val a = app ?: return
+        val list = DjMusic.shortlist.take(8)
+        if (list.size < 2 || !DjBrain.configured(a)) return
+        val cur = current
+        val payload = org.json.JSONObject()
+            .put("now", cur?.let { DjMusic.describe(a, it, null) } ?: org.json.JSONObject())
+            .put("candidates", org.json.JSONArray(list.map { DjMusic.describe(a, it, cur) }))
+            .put("recent", org.json.JSONArray(recentTitles()))
+            .put("genre", DjMusic.genresLabel(a))
+            .put("time", java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.US).format(java.util.Date()))
+        Thread {
+            val r = DjBrain.choose(a, payload) ?: return@Thread
+            if (r.has("error")) { Log.i(TAG, "ai: ${r.optString("error")}"); return@Thread }
+            val chosen = list.getOrNull(r.optInt("pick", -1)) ?: return@Thread
+            main.post {
+                if (next !== ruled || cueUri == ruled.uri || !running) return@post        // too late: the rules' pick is cued
+                if (chosen !== ruled) next = chosen
+                Log.i(TAG, "ai: ${chosen.title}${if (chosen === ruled) " (as the rules)" else " over ${ruled.title}"}: ${r.optString("why")}")
+            }
+        }.start()
+    }
+
+    private val recentList = ArrayList<String>()
+    private fun recentTitles(): List<String> = synchronized(recentList) { recentList.takeLast(10) }
+
+    /** Your note for the AI DJ, with what was playing then. */
+    fun sendNote(ctx: Context, text: String) {
+        val context = listOfNotNull(current?.let { "playing ${it.title} by ${it.artist}" }, recentTitles().dropLast(1).lastOrNull()?.let { "after $it" })
+            .joinToString(", ")
+        Thread { Log.i(TAG, "ai note: \"$text\" (${if (DjBrain.note(ctx.applicationContext, text, context)) "kept" else "not sent"})") }.start()
+    }
 
     /** Whether a voice may come in now, mid-song: away from changeovers and other voices. */
     private fun quietSpot(): Boolean {
