@@ -75,8 +75,11 @@ internal object DjRiddim {
 
     private val nameRe = Regex("""(?i)([\p{L}\p{N}'’&.\- ]{2,40}?\s(?:riddim|rhythm))\b""")
 
+    // VP's "Riddim Driven: Just Friends" series names the riddim after the colon (Admiral Tibet's Informer is on it)
+    private val drivenRe = Regex("""(?i)^riddim driven\s*[:\-–]\s*(.+?)\s*(?:\(.*)?$""")
+
     fun nameFrom(album: String): String? =
-        nameRe.find(album)?.groupValues?.get(1)?.trim()?.replace(Regex("""\s+"""), " ")?.takeIf { it.length > 6 }
+        drivenRe.find(album.trim())?.groupValues?.get(1)?.takeIf { it.length >= 3 }?.let { "$it Riddim" } ?: nameRe.find(album)?.groupValues?.get(1)?.trim()?.replace(Regex("""\s+"""), " ")?.takeIf { it.length > 6 }
 
     private fun norm(s: String) = s.lowercase().replace("&", "and").substringBefore(" - ").substringBefore(" (").substringBefore(" [").replace(Regex("[^a-z0-9]"), "")
 
