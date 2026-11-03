@@ -697,7 +697,18 @@ object DjEngine {
         val r = to.rate.at(outClock)
         val bars = floor(((to.cap - to.pos) / r - SR * 1.2) / barOut)
         if (bars < 1) return
-        val e = drumOffset(from, to, barOut / 8, bars * barOut) ?: run { out("aligned: unreadable"); return }
+        lockNarrow = false
+        var e = drumOffset(from, to, barOut / 8, bars * barOut) ?: run { out("aligned: unreadable"); return }
+        val near = lastBest; val nearPeak = lastPeak
+        // the cue rule: the new song's bar has to start on the playing song's bar, not only its beat. A wrong "beat one"
+        // (a one-drop's kick sits on 3) lines the drums up a beat or two off the melody; a whole-beat shift that agrees
+        // clearly better (15 %) puts it right
+        val beat = barOut / 4
+        val wide = drumOffset(from, to, beat * 2.5, bars * barOut)
+        if (wide != null && abs(wide - e) > beat * 0.75 && lastBest > near * 1.15) {
+            out("aligned: moved ${Math.round((wide - e) / beat)} beat(s) onto the bar (agreement ${"%.2f".format(lastBest / near)}x)")
+            e = wide
+        } else lastPeak = nearPeak
         // between two riddims a big gap is their patterns disagreeing, not a late beat (moves of 116 and 329 ms each
         // started near 280 ms apart); on one riddim it's the same instrumental, so a gap up to half a beat is real
         // a big move only on a clear reading: on rhumba a clear 222 ms gap was real (it started 200 ms apart), between two
@@ -709,6 +720,7 @@ object DjEngine {
             val moved = to.pos + e * r
             if (outClock < t0 && to.held && moved < to.cap - LAG) {
                 to.pos = moved
+                lockNarrow = true
                 out("aligned ${(e * 1000 / SR).toInt()} ms before the blend (clarity ${"%.2f".format(lastPeak)})")
             }
         }
@@ -731,6 +743,8 @@ object DjEngine {
 
     private val lockErrs = ArrayDeque<Double>()
     @Volatile private var lastPeak = 0.0              // how clearly drumOffset's best offset stood out (best / average)
+    @Volatile private var lastBest = 0.0              // drumOffset's best agreement score
+    @Volatile private var lockNarrow = false          // the blend was placed on the drums: the lock looks only near there
 
     private val lockSeen = ArrayList<Double>()
     private var lockMisreads = 0
@@ -753,7 +767,9 @@ object DjEngine {
         }
         val beatOut = from.beatFrames / from.rate.at(now)
         // up to half a beat while they come together, then only around where they are: they can't jump to another drum
-        val e = drumOffset(from, to, beatOut * (if (lockSeen.size < LOCK_SETTLE) 0.5 else 0.15))
+        // a half beat while they come together, unless the alignment already put them together: then only near there
+        // from the start (the half-beat search caught a rhumba's offbeat guitar and pushed a good start ~200 ms off)
+        val e = drumOffset(from, to, beatOut * (if (lockSeen.size < LOCK_SETTLE && !lockNarrow) 0.5 else 0.15))
         if (e == null) { lockMisreads++; return }
         lockErrs.addLast(e); while (lockErrs.size > 3) lockErrs.removeFirst()
         val em = lockErrs.sorted()[lockErrs.size / 2]
@@ -876,6 +892,7 @@ object DjEngine {
         val mean = score.average()
         if (mean <= 0 || score[best] < mean * 1.05) return null
         lastPeak = score[best] / mean
+        lastBest = score[best]
         // between the 5 ms steps: the top of the curve through the best one and its neighbours
         val l = score.getOrElse(best - 1) { score[best] }; val r = score.getOrElse(best + 1) { score[best] }
         val bend = l - 2 * score[best] + r
