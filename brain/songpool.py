@@ -189,6 +189,10 @@ def measure(t, style, analyze_audio):
     full = dz(f"/track/{t['id']}")
     if not full or not full.get("isrc") or not full.get("preview"):
         return None
+    # a chart style is exactly Deezer's genre: soul's related artists reach jazz (Al Jarreau, then Art Blakey, Monk)
+    gid = album_genre(full)
+    if "chart" in STYLES.get(style, {}) and gid != STYLES[style]["chart"]:
+        return None
     a = analyze_audio(full["preview"])
     if not a or not a.get("bpm"):
         return None
@@ -196,7 +200,33 @@ def measure(t, style, analyze_audio):
     return {"title": full["title"], "artist": full["artist"]["name"], "isrc": full["isrc"], "style": style,
             "album": album, "riddim": riddim_of(album), "duration": full.get("duration", 0), "rank": full.get("rank", 0),
             "bpm": real_tempo(a["bpm"], style), "measured": a["bpm"], "deezer_bpm": full.get("bpm", 0), "key": a["key"],
-            "energy": a["energy"], "drums": a.get("drums")}
+            "energy": a["energy"], "drums": a.get("drums"), "genre": gid}
+
+
+def album_genre(full):
+    """Deezer's genre for a track's album (0 unknown)."""
+    aid = (full.get("album") or {}).get("id")
+    return (dz(f"/album/{aid}") or {}).get("genre_id", 0) if aid else 0
+
+
+def check_genres():
+    """Songs of a chart style kept before genres were checked: each one's album genre looked up once; others go."""
+    with lock:
+        todo = [(k, s["isrc"], s["style"]) for k, s in songs.items() if "chart" in STYLES.get(s["style"], {}) and "genre" not in s]
+    gone = 0
+    for k, isrc, style in todo:
+        full = dz(f"/track/isrc:{isrc}")
+        if not full:
+            continue
+        gid = album_genre(full)
+        with lock:
+            if k not in songs:
+                continue
+            if gid and gid != STYLES[style]["chart"]:
+                del songs[k]; gone += 1
+            else:
+                songs[k]["genre"] = gid
+    state["cleaned"] = state.get("cleaned", 0) + gone
 
 
 def belongs(style, artist):
@@ -267,6 +297,7 @@ def refill(queues, artists):
 def walk(analyze_audio, hf_token):
     load(hf_token)
     clean()
+    threading.Thread(target=check_genres, daemon=True).start()
     queues = {}                                          # style -> tracks waiting
     artists = {}                                         # style -> artist ids not widened yet
     for style in STYLES:
