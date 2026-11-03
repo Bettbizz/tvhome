@@ -10,7 +10,9 @@ import android.content.Context
 internal object DjSource {
     private const val WEEK = 7 * 24 * 3600_000L
 
-    fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}0-9]"), "")
+    // accents off ("Koffi Olomidé" is "Koffi Olomide"), then letters and digits only
+    fun norm(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}"), "").replace(Regex("[^\\p{L}0-9]"), "")
 
     /** An artist's name as it leads a song's artist list ("A, B" or "A feat. B" -> "A"). */
     fun lead(artist: String) = artist.split(", ", " & ", " feat", " ft.").first().trim()
@@ -25,19 +27,26 @@ internal object DjSource {
         Triple(-4L, "Dancehall", listOf("dancehall")),
         Triple(-5L, "Roots reggae", listOf("roots reggae")),
         Triple(-6L, "Soft riddim", listOf("one drop riddim", "lovers rock reggae")),
-        Triple(-7L, "Soca", listOf("soca"))
+        Triple(-7L, "Soca", listOf("soca")),
+        Triple(-8L, "Old rhumba", emptyList()),
+        Triple(-9L, "Contemporary rhumba", emptyList())
     )
     const val AMAPIANO = -1L
     const val GENGE = -2L
     /** Genge is old-school Kenyan music, which no Deezer playlist names reliably: these artists' own top songs. */
     val GENGE_ARTISTS = listOf("Jua Cali", "Nonini", "Nameless", "E-Sir", "Pilipili", "Wahu", "Mejja", "Longombas",
         "Kleptomaniax", "Big Pin", "Deux Vultures", "Circuit & Jay A")
+    /** Congolese rumba, by era: the classic bands and voices, then today's stars (Koffi Olomide counts as today's). */
+    val RUMBA_OLD_ARTISTS = listOf("Franco Luambo", "Franco Et Le TP OK Jazz", "Tabu Ley Rochereau", "Papa Wemba", "Madilu System", "Sam Mangwana", "Pepe Kalle", "M'bilia Bel", "Simaro Lutumba", "Les Wanyika", "Orchestra Super Mazembe", "Samba Mapangala", "Dr. Nico", "Le Grand Kalle", "Josky Kiambukuta", "Zaiko Langa-Langa", "Awilo Longomba")
+    val RUMBA_NEW_ARTISTS = listOf("Koffi Olomide", "Fally Ipupa", "Ferre Gola", "Heritier Wata", "Werrason", "JB Mpiana", "Fabregas le Metis Noir", "Gaz Mawete", "Robinio Mundibu")
+    /** Styles that are exactly their artists' songs (no Deezer playlist names them reliably). */
+    val ARTIST_STYLES = mapOf(GENGE to GENGE_ARTISTS, -8L to RUMBA_OLD_ARTISTS, -9L to RUMBA_NEW_ARTISTS)
     private val artistsMemo = HashMap<Long, Set<String>>()
 
     /** A style's songs (title to artist), from the top Deezer playlists named after it (cached a week). */
     fun styleSongs(ctx: Context, id: Long, fetch: Boolean): List<Pair<String, String>> {
         val p = ctx.getSharedPreferences("dj_source", Context.MODE_PRIVATE)
-        val key = "style3:$id"                              // 3: Genge from its artists, the rest from playlists named after them
+        val key = "style4:$id"                              // 4: Genge and rumba from their artists, the rest from playlists
         p.getString(key, null)?.split("\n")?.let { lines ->
             val at = lines[0].toLongOrNull()
             if (at != null && (System.currentTimeMillis() - at < WEEK || !fetch))
@@ -46,7 +55,7 @@ internal object DjSource {
         if (!fetch) return emptyList()
         val words = STYLES.firstOrNull { it.first == id }?.third ?: return emptyList()
         val songs = LinkedHashMap<String, Pair<String, String>>()
-        if (id == GENGE) for (artist in GENGE_ARTISTS) {
+        for (artist in ARTIST_STYLES[id] ?: emptyList()) {
             val aid = artistId(artist) ?: continue
             for (t in DjRiddim.items(DjRiddim.deezer("/artist/$aid/top?limit=25"))) {
                 val title = t.optString("title")

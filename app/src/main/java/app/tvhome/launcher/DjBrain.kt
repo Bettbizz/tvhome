@@ -85,7 +85,7 @@ internal object DjBrain {
 
     /** The Space's song pool (brain/songpool.py): each genre's name there. */
     private val POOL_STYLES = mapOf(-1L to "amapiano", -2L to "genge", -3L to "bongo", -4L to "dancehall", -5L to "roots",
-        -6L to "soft", -7L to "soca", 2L to "afro", 116L to "rap", 165L to "rnb", 132L to "pop", 169L to "soul", 113L to "dance")
+        -6L to "soft", -7L to "soca", -8L to "rumba_old", -9L to "rumba_new", 2L to "afro", 116L to "rap", 165L to "rnb", 132L to "pop", 169L to "soul", 113L to "dance")
 
     fun inPool(id: Long) = id in POOL_STYLES
 

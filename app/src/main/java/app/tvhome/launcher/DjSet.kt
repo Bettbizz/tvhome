@@ -1276,7 +1276,7 @@ internal object DjSet {
                     Thread.sleep(500)                           // gently: Spotify's allowance is small
                 }
                 if (added.isEmpty()) for (artist in from) {
-                    val style = if (DjSource.GENGE in DjMusic.chosenGenres(a)) DjSource.GENGE_ARTISTS else emptyList()
+                    val style = DjMusic.chosenGenres(a).flatMap { DjSource.ARTIST_STYLES[it] ?: emptyList() }
                     for (r in style + DjSource.related(a, artist)) {
                         if (added.size >= 15 || !running) break
                         if (!usedArtists.add(DjSource.norm(r))) continue

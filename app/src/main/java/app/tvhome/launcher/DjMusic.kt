@@ -294,7 +294,7 @@ internal object DjMusic {
     /** Deezer genres that sit well together: a set leaving its genre moves within its family first. */
     private val FAMILIES = listOf(setOf(169L, 165L, 132L), REGGAES, setOf(2L), setOf(116L), setOf(113L, 106L),
         setOf(197L, 75L), setOf(152L, 85L, 464L), setOf(129L, 153L), setOf(466L, 84L),
-        setOf(DjSource.AMAPIANO, 113L, 2L), setOf(-2L, -3L, 2L))
+        setOf(DjSource.AMAPIANO, 113L, 2L), setOf(-2L, -3L, 2L), setOf(-8L, -9L))
 
     /** The genres given plus the rest of their families. */
     fun family(ids: Set<Long>): Set<Long> = ids + FAMILIES.filter { f -> f.any { it in ids } }.flatten()

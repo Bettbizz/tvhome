@@ -42,6 +42,9 @@ GENGE_SONGS = [("Nonini", "Manzi wa Nairobi"), ("Nonini", "Moyoni"), ("Nonini", 
                ("K-South", "Nairoberry"), ("K-South", "Kapuka"), ("Kalamashaka", "Tafsiri Hii"), ("Gidi Gidi", "Unbwogable"),
                ("Gidi Gidi", "Ting Badi Malo"), ("Hardstone", "Uhiki"), ("Poxi Presha", "Dhako Kelo"), ("Jaguar", "Kigeugeu"),
                ("Mr. Googz", "Githurai"), ("Deux Vultures", "Monalisa"), ("Madtraxx", "Get Down"), ("Abbas Kubaff", "Makanga")]
+# Congolese rumba by era (Koffi Olomide with today's), each artist checked on Deezer
+RUMBA_OLD = ["Franco Luambo", "Franco Et Le TP OK Jazz", "Tabu Ley Rochereau", "Papa Wemba", "Madilu System", "Sam Mangwana", "Pepe Kalle", "M'bilia Bel", "Simaro Lutumba", "Les Wanyika", "Orchestra Super Mazembe", "Samba Mapangala", "Dr. Nico", "Le Grand Kalle", "Josky Kiambukuta", "Zaiko Langa-Langa", "Awilo Longomba"]
+RUMBA_NEW = ["Koffi Olomide", "Fally Ipupa", "Ferre Gola", "Heritier Wata", "Werrason", "JB Mpiana", "Fabregas le Metis Noir", "Gaz Mawete", "Robinio Mundibu"]
 AMAPIANO = ["Kabza De Small", "DJ Maphorisa", "Focalistic", "Major League DJz", "Uncle Waffles", "Tyler ICU", "Vigro Deep",
             "Mellow & Sleazy", "DBN Gogo", "Young Stunna", "Kamo Mphela", "Sha Sha", "Lady Du", "MFR Souls", "De Mthuda",
             "Busta 929", "Daliwonga", "Mas Musiq", "Felo Le Tee", "Myztro", "Ch'cco", "Scotts Maphuma", "TitoM", "Yuppe",
@@ -60,6 +63,8 @@ STYLES = {
     "amapiano": {"artists": AMAPIANO},
     "bongo": {"artists": BONGO},
     "genge": {"artists": GENGE, "songs": GENGE_SONGS},
+    "rumba_old": {"artists": RUMBA_OLD},
+    "rumba_new": {"artists": RUMBA_NEW},
     "dancehall": {"playlists": ["dancehall"]},
     "roots": {"playlists": ["roots reggae"]},
     "soft": {"playlists": ["one drop riddim", "lovers rock reggae"]},
@@ -72,7 +77,7 @@ STYLES = {
     "dance": {"chart": 113},
 }
 REGGAE = {"dancehall", "roots", "soft"}
-CLOSED = {"genge", "amapiano", "bongo", "soca"}          # exactly their artists: no related artists
+CLOSED = {"genge", "amapiano", "bongo", "soca", "rumba_old", "rumba_new"}          # exactly their artists: no related artists
 
 songs = {}                 # key -> song
 lock = threading.Lock()
@@ -81,7 +86,9 @@ state = {"started": False, "error": "", "saved": 0}
 
 
 def norm(s):
-    return re.sub(r"[^\w]", "", s.lower(), flags=re.UNICODE)
+    import unicodedata
+    s = unicodedata.normalize("NFD", s.lower())
+    return re.sub(r"[^\w]", "", "".join(c for c in s if not unicodedata.combining(c)), flags=re.UNICODE)
 
 
 def key_of(title, artist):
