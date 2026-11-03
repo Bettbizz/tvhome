@@ -2,10 +2,11 @@
 The AI DJ's judgement: before each pick, the TV sends what's playing and its best few candidates (already within its
 rules: tempo, key, genre), and a language model chooses one the way a selector would, with your notes in mind.
 
-Any of three providers, set by the Space's secrets (you add them; nothing here holds a key):
-  AI_PROVIDER  groq (free tier), gemini (free tier) or anthropic
-  AI_KEY       that provider's API key
-  AI_MODEL     optional; each provider has a default below
+Providers by the Space's secrets (you add them; nothing here holds a key), tried in this order until one answers:
+  GROQ_KEY       Groq (free tier, fast)
+  GEMINI_KEY     Google Gemini (free tier)
+  ANTHROPIC_KEY  Claude (paid)
+  GROQ_MODEL / GEMINI_MODEL / ANTHROPIC_MODEL  optional; each has a default below
 With no key it answers {"error": ...} and the TV keeps its own pick. Your notes ("feedback") are kept in the private
 dataset beside the song pool, so they last across restarts and go with every request.
 """
@@ -34,22 +35,39 @@ lock = threading.Lock()
 state = {"loaded": False, "error": "", "asked": 0, "answered": 0}
 
 
-def provider():
-    return os.environ.get("AI_PROVIDER", "groq").strip().lower()
+def keys():
+    """(provider, key) for each key set, in the order they're tried."""
+    out = [(p, os.environ.get(p.upper() + "_KEY", "").strip()) for p in ("groq", "gemini", "anthropic")]
+    return [(p, k) for p, k in out if k]
 
 
 def configured():
-    return bool(os.environ.get("AI_KEY", "").strip())
+    return bool(keys())
 
 
-def model():
-    return os.environ.get("AI_MODEL", "").strip() or DEFAULTS.get(provider(), "")
+def provider():
+    return ",".join(p for p, _ in keys())
+
+
+def model(p=None):
+    p = p or (keys()[0][0] if keys() else "")
+    return os.environ.get(p.upper() + "_MODEL", "").strip() or DEFAULTS.get(p, "")
 
 
 def ask(system, user):
-    """One reply from the configured model (text), or raises."""
-    key = os.environ.get("AI_KEY", "").strip()
-    p, m = provider(), model()
+    """One reply from the first provider that answers (text), or raises the last error."""
+    err = None
+    for p, key in keys():
+        try:
+            return ask_one(p, key, system, user)
+        except Exception as e:
+            err = e
+            state["error"] = f"{p}: {str(e)[:150]}"
+    raise err or RuntimeError("no AI key")
+
+
+def ask_one(p, key, system, user):
+    m = model(p)
     if p == "anthropic":
         r = requests.post("https://api.anthropic.com/v1/messages", timeout=25, headers={
             "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
