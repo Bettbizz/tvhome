@@ -311,7 +311,11 @@ internal object DjRiddim {
             return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.sortedBy { it.optString("i").isBlank() }.map { it.getString("t") to it.getString("a") }
         }
         cached(ctx, "songs:$want")?.let { a -> return (0 until a.length()).map { a.getJSONObject(it) }.map { it.getString("t") to it.getString("a") } }
-        val albums = items(deezer("/search/album?q=${enc(riddim)}&limit=10")).filter { norm(it.optString("title")).contains(want) }.take(2)
+        // its albums by name, and VP's "Riddim Driven: <name>" for it (that one has no "riddim" after the name)
+        val driven = "Riddim Driven " + riddim.replace(Regex("""(?i)\s+riddim$"""), "")
+        val albums = (items(deezer("/search/album?q=${enc(riddim)}&limit=10")) + items(deezer("/search/album?q=${enc(driven)}&limit=10")))
+            .filter { a -> val t = a.optString("title"); norm(t).contains(want) || nameFrom(t)?.let { norm(it) == want } == true }
+            .distinctBy { it.optLong("id") }.take(2)
         var songs = albums.flatMap { al -> items(deezer("/album/${al.optLong("id")}/tracks?limit=50")) }
             .sortedByDescending { it.optLong("rank") }
             .map { it.optString("title") to (it.optJSONObject("artist")?.optString("name") ?: "") }
