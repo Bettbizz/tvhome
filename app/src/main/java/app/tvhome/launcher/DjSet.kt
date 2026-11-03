@@ -160,6 +160,8 @@ internal object DjSet {
         val ids = DjMusic.chosenGenres(a).toMutableSet()
         t?.let { DjMusic.info(a, it, fetch = false)?.genreId }?.let { ids.add(it) }
         return when {
+            // rhumba is live, without a click: over 12 bars two songs drift apart audibly; 8 bars (~16 s) stay together
+            -8L in ids || -9L in ids -> 15.0
             t?.riddim != null || DjMusic.reggaeChosen(a) || DjMusic.REGGAE in ids || 165L in ids || 169L in ids -> 30.0
             -2L in ids || -3L in ids -> 27.0
             else -> 25.0
