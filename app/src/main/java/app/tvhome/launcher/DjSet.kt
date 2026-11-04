@@ -555,7 +555,7 @@ internal object DjSet {
                         if (d === decks[live]) { heldBpm = DjMusic.fold(tb); if (next?.bpm?.let { abs(DjMusic.fold(it) - heldBpm) > 6 } == true) next = null }
                         send("tempo ${d.name} ${"%.2f".format(java.util.Locale.US, tb)} ${start + (ref * 48000).toLong()}") } }
                 } else if (!sameTempo) Log.i(TAG, "beat tracker: $title read at ${"%.1f".format(tb)} BPM, the engine hears ${"%.1f".format(heard)}: not used")
-                if (ref >= 0 && conf >= 0.7 && bpb == 4 && sameTempo) main.post { if (d.track?.uri == uri) send("grid ${d.name} ${start + (ref * 48000).toLong()}") }
+                if (ref >= 0 && conf >= 0.7 && (bpb == 4 || bpb == 2) && sameTempo) main.post { if (d.track?.uri == uri) send("grid ${d.name} ${start + (ref * 48000).toLong()} $bpb") }
             } catch (e: Exception) { Log.w(TAG, "beat tracker: $e") }
         }.start()
     }

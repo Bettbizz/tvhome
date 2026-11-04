@@ -401,7 +401,7 @@ object DjEngine {
             // the TV's own speakers: local 0 (silent, e.g. while you listen on the phone) or local 1
             "local" -> outTrack?.setVolume(if (c.getOrNull(1) == "0") 0f else 1f)
             // a downbeat of a deck's song by the Space's beat tracker (from a clip, see clipServer): grid <a|b> <capture frame>
-            "grid" -> deck(c.getOrNull(1))?.let { d -> c.getOrNull(2)?.toDoubleOrNull()?.let { regrid(d, it) } }
+            "grid" -> deck(c.getOrNull(1))?.let { d -> c.getOrNull(2)?.toDoubleOrNull()?.let { regrid(d, it, c.getOrNull(3)?.toIntOrNull() ?: 4) } }
             // the song's real tempo when our reading was a 4:3 or 3:2 misread (Deezer's figure held it there): tempo <a|b>
             // <bpm as recorded> <capture frame of a downbeat>; its loops count from that downbeat until its sections say
             "tempo" -> synchronized(lock) {
@@ -1018,13 +1018,19 @@ object DjEngine {
      * its real bar one (not our guess, a beat or two off on most Genge) is what meets the playing song's loop start, the
      * drums staying where the alignment put them. Any other: its loops counted again from its first bar on those bars.
      */
-    private fun regrid(d: Deck, f: Double) {
+    private fun regrid(d: Deck, f: Double, period: Int = 4) {
         synchronized(lock) {
-            d.dbRef = f
+            if (period == 4) d.dbRef = f
             if (d.cue1 < 0 || d.beatFrames <= 0) return
             val beat = d.beatFrames
+            // a tracker reading 2 beats a bar only says bar one is on one of its downbeats: a guess between two of them is a
+            // beat off for sure (moved one beat), one on them may be right or two off (left)
+            fun snap(x: Double): Double = if (period == 4) onBar(d, x, beat) else {
+                val diff = ((f - x) % (2 * beat) + 2 * beat) % (2 * beat)
+                if (Math.floorMod(Math.round(diff / beat).toInt(), 2) == 1) x + beat else x
+            }
             if (d === mixTo && d.held && t0 > outClock + SR / 2) {
-                var c = onBar(d, d.cue1, beat)
+                var c = snap(d.cue1)
                 if (d.start0 >= 0 && c < d.start0 - beat / 2) c += 4 * beat
                 val shift = c - d.cue1
                 if (abs(shift) < beat / 2) { out("grid ${d.name}: the beat tracker agrees on bar one of the song coming in"); return }
@@ -1034,7 +1040,7 @@ object DjEngine {
                 return
             }
             if (t0 > 0 && d === mixFrom) return                  // its changeover is already placed on its loops
-            val c = if (d.start0 >= 0) firstBar(d.start0, f, beat) + d.phraseBars * 4 * beat else onBar(d, d.cue1, beat)
+            val c = if (period == 4 && d.start0 >= 0) firstBar(d.start0, f, beat) + d.phraseBars * 4 * beat else snap(d.cue1)
             if (abs(c - d.cue1) > beat / 2) out("grid ${d.name}: loops now from bar one by the beat tracker (${Math.round((c - d.cue1) / beat)} beat(s))")
             else out("grid ${d.name}: the beat tracker agrees on bar one")
             d.cue1 = c
