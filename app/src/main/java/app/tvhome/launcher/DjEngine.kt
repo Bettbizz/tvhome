@@ -778,7 +778,12 @@ object DjEngine {
     /** True when it settled the placement (moved or found it right); false when it couldn't read the drums yet. */
     private fun alignDrums(from: Deck, to: Deck, sameRiddim: Boolean = false): Boolean {
         val r = to.rate.at(outClock)
-        val bars = floor(((to.cap - to.pos) / r - SR * 1.2) / barOut)
+        // whole bars ahead in the new song, few enough that the playing song's part of the comparison is still in its
+        // onsets (30 s are kept): a song that came in after a long wait plays ~38 s behind its capture, and with the new one
+        // compared 35 s ahead every reading of its drums fell outside them ("couldn't read the drums", blends 256 ms apart)
+        val lagA = (from.cap - from.pos) / (from.rate.at(outClock) * (1 + from.corr))
+        val lagB = (to.cap - to.pos) / r
+        val bars = floor(min(lagB - SR * 1.2, lagB - lagA + SR * 20.0) / barOut)
         if (bars < 1) return false
         lockNarrow = false
         var e = drumOffset(from, to, barOut / 8, bars * barOut) ?: return false
@@ -962,6 +967,8 @@ object DjEngine {
         val posF = from.pos; val posT = to.pos
         val end = min((from.cap - posF) / rF, (to.cap - posT) / rT - ahead)
         if (end < SR) return null
+        // (the playing song's part must lie in its last 30 s of onsets: the window ends at `end` and is 8 s long)
+        if ((from.cap - posF) / rF - end + SR * 8 > ENV * BLOCK.toDouble() - SR) return null
         val n = (SR * 8 / BLOCK).toInt()
         fun onset(d: Deck, frame: Double): Float {
             val k = frame / BLOCK; val i = k.toLong()
