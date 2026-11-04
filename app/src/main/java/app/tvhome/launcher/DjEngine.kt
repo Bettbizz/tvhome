@@ -678,9 +678,10 @@ object DjEngine {
             val posF = from.pos
             val barF = 4 * gF.beatFrames
             var dF = onBar(from, gF.downbeat, gF.beatFrames)
-            // on a loop start, at least 11 s ahead: the coming song's bar one by the beat tracker (asked 3.5 s after the match,
+            // on a loop start, at least 9 s ahead (11 s often meant the loop after, a 30 s wait with the coming song held near
+            // the end of its buffer): the coming song's bar one by the beat tracker (asked 2 s after the match,
             // answered in 2-8 s) can then still move it before it's heard
-            val ahead = if (phrase) max(2 * gF.beatFrames, SR * 11.0 * fromRate) else 2 * gF.beatFrames
+            val ahead = if (phrase) max(2 * gF.beatFrames, SR * 9.0 * fromRate) else 2 * gF.beatFrames
             while (dF < posF + ahead) dF += barF
             // on a loop start of the playing song: its cue 1 plus whole 8-bar loops, counted from the nearest bar so the
             // grid's small drift over the song can't shift it (the melody of each loop then meets the new song's first)

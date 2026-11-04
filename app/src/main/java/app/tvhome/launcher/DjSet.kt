@@ -1133,7 +1133,7 @@ internal object DjSet {
         // played so far: the engine moves it onto its real bar one while it's still silent. A clip under 10 s isn't asked
         // (8 s came back as 3/4 at 150 BPM)
         if (matchedOk && style == "blend") {
-            val delay = if (inMs + wait >= 9_500) 3_500L else (inMs + wait - 6_500).coerceAtLeast(0)
+            val delay = if (inMs + wait >= 8_000) 2_000L else (inMs + wait - 6_000).coerceAtLeast(0)
             val uri = other.track?.uri
             main.postDelayed({
                 val p = other.progressMs + (SystemClock.uptimeMillis() - other.progressAt)
