@@ -1025,7 +1025,8 @@ internal object DjSet {
                     setState(State.IDLE)
                 }
             }
-            State.MATCHING -> if (now - stateSince > 6000) startMix(null)
+            // (12 s: with the TV short of memory the engine took 7 s to place a match, and the blend fell back to a cut)
+            State.MATCHING -> if (now - stateSince > 12_000) startMix(null)
             // the playing song is being sped up to the next one's tempo; then match again (they're equal now)
             State.SPEEDING_UP -> if (now - stateSince > speedingUpMs + 800) {
                 val n = next
