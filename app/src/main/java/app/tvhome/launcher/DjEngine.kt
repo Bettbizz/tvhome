@@ -703,18 +703,21 @@ object DjEngine {
             var c1 = gT.downbeat
             while (c1 - barW >= start - gT.beatFrames / 2) c1 -= barW
             while (c1 < start - gT.beatFrames / 2) c1 += barW
+            // (a later loop start only has to be captured by the time it's heard, not now: capture runs on through the wait.
+            // Asking it of what was captured already put a 31 s wait's song in at a bar inside a loop)
+            val capAtBlend = capT + inOut
             var dT = c1
-            while (dT - r * inOut < capT - RING + SR * 2 && dT + 8 * barW <= capT - minLag) dT += 8 * barW
-            if (dT - r * inOut < capT - RING + SR * 2 || dT > capT - minLag) {
+            while (dT - r * inOut < capT - RING + SR * 2 && dT + 8 * barW <= capAtBlend - minLag) dT += 8 * barW
+            var inside = false
+            if (dT - r * inOut < capT - RING + SR * 2 || dT > capAtBlend - minLag || dT - r * inOut > capT - LAG) {
                 dT = gT.downbeat
                 while (dT + barT - r * inOut <= capT - wantLag) dT += barT
                 while (dT - r * inOut > capT - wantLag) dT -= barT
                 while (dT - r * inOut < start && dT + barT - r * inOut <= capT - minLag) dT += barT
-                c1 = dT
+                c1 = dT; inside = true
             }
             to.cue1 = c1
-            val how = if (dT == c1 && abs(c1 - firstBar(start.toDouble(), gT.downbeat, gT.beatFrames)) < barW / 2) "from its first bar"
-                else if (Math.floorMod(Math.round((dT - c1) / barW), 8L) == 0L) "from a later loop start" else "from a bar inside a loop (its first bar was gone)"
+            val how = if (inside) "from a bar inside a loop (no loop start fits the buffer)" else if (dT == c1) "from its first bar" else "from its loop ${Math.round((dT - c1) / barW) / 8 + 1}"
             out("entry ${to.name}: $how, onto ${if (phrase && from.cue1 >= 0) "a loop start" else "a bar"} of ${from.name}")
             val posT = dT - r * inOut
             if (posT < capT - RING + SR) { out("nomatch buffer"); return }
