@@ -113,7 +113,7 @@ object DjEngine {
         var dbRef = -1.0                              // capture frame of a downbeat by the Space's beat tracker (-1: none)
         // its sound through the song, for where its sections change: pitch classes and band levels every 80 ms
         val feat = FloatArray(FEAT_MAX * FEAT_DIM); var featN = 0; var featFrom = 0L; var featNext = 0L
-        var phraseSeen = -1; var phraseAt = 0L
+        var phraseSeen = -1; var phraseAt = 0L; var phraseDone = false
         val rate = Auto(1.0)                          // playback speed (match, glide back)
         var corr = 0.0; var integ = 0.0               // phase-lock speed correction while blending
         var corrT = 0.0                               // the correction it glides to
@@ -359,7 +359,7 @@ object DjEngine {
                     c.getOrNull(6)?.toLongOrNull() ?: 0, c.getOrNull(7) == "1")
             }
             "hint" -> deck(c.getOrNull(1))?.let { it.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0; it.beatFrames = 0.0; it.reports = 0; it.floor = it.cap; it.cue1 = -1.0
-                it.dbRef = -1.0; it.featN = 0; it.featFrom = it.cap; it.featNext = it.cap; it.phraseSeen = -1 }
+                it.dbRef = -1.0; it.featN = 0; it.featFrom = it.cap; it.featNext = it.cap; it.phraseSeen = -1; it.phraseDone = false }
             // a silent deck's tempo measured all the same: cue <a|b> <1|0>
             "cue" -> deck(c.getOrNull(1))?.let { it.cueing = c.getOrNull(2) == "1" }
             // speed a deck up (or set its speed) gradually: speed <a|b> <factor> <ms>; key lock keeps its pitch
@@ -1164,7 +1164,9 @@ object DjEngine {
      */
     private fun phrase(d: Deck) {
         val beat = d.beatFrames; val c1 = d.cue1
-        if (beat <= 0 || c1 < d.featFrom) return
+        // once a song: further on, the grid's small tempo error smears the bars and the reading wandered (bar 5, then 5
+        // again, then 8 in three minutes)
+        if (beat <= 0 || c1 < d.featFrom || d.phraseDone) return
         val bar = 4 * beat
         val nb = floor((d.featFrom + d.featN.toLong() * FEAT_HOP - c1) / bar).toInt()
         if (nb < 24) return
@@ -1207,7 +1209,7 @@ object DjEngine {
         val c4 = (0 until 4).maxByOrNull { s4[it].first } ?: return
         val others = (0 until 4).filter { it != c4 }.map { s4[it].first }.average()
         val clarity = if (others > 1e-9) s4[c4].first / others else 9.0
-        if (s4[c4].first <= 1e-9 || clarity < 1.5) return
+        if (s4[c4].first <= 1e-9 || clarity < 1.8) return
         var c = c4
         if (nb >= 40 && score(8, c4 + 4).first > score(8, c4).first * 1.4) c = c4 + 4
         val cl = "%.2f".format(clarity)
@@ -1217,7 +1219,7 @@ object DjEngine {
             if (t0 > 0) return                                   // a changeover is already placed on its loops
             d.cue1 += c * bar
         }
-        d.phraseSeen = 0
+        d.phraseSeen = 0; d.phraseDone = true
         out("phrase ${d.name}: its sections change on bar ${c + 1} of its loops (clarity $cl): its loops now count from there")
     }
 
