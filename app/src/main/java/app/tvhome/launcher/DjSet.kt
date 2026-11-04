@@ -544,8 +544,9 @@ internal object DjSet {
                 // double-time reading (176 for an 88 BPM one-drop)
                 val ratio = if (heard > 0 && tb > 0) tb / heard else 0.0
                 // ...and any other clear gap with it sure (8+ downbeats agreeing): Genge read 89-93 near its listed tempo plays
-                // near 103; only 2:1 stays ours (its own double time)
-                val misread = !sameTempo && conf >= 0.9 && bpb == 4 && r.optInt("downbeats") >= 8 &&
+                // near 103; only 2:1 stays ours (its own double time). Its beats count even when it reads 2 beats a bar (Nasinzia II: 86, ours 114.7 from a
+                // listed 117)
+                val misread = !sameTempo && conf >= 0.9 && (bpb == 4 || bpb == 2) && r.optInt("downbeats") >= 8 &&
                     ratio in 0.6..1.6 && abs(ln(ratio)) >= 0.06
                 if (misread) {
                     Log.i(TAG, "beat tracker: $title is ${"%.1f".format(tb)} BPM, the engine heard ${"%.1f".format(heard)}: the tracker's tempo wins")
