@@ -895,12 +895,12 @@ object DjEngine {
         val tight = abs(em) < SR * 0.004
         synchronized(lock) {
             // the lasting part (a real tempo gap: two recordings of one riddim ~1 % apart) learnt up to 1.2 %, within ~15 s
-            // (0.006 overshot: the reading swapped side 13 times in 45 on a Genge blend, 44 ms typical)
-            to.integ = (to.integ + 0.004 * en).coerceIn(-0.012, 0.012)
+            // (0.004 with a 0.07 quick term was no better: 8-15 side swaps a blend, 33 ms typical against 26)
+            to.integ = (to.integ + 0.006 * en).coerceIn(-0.012, 0.012)
             // far apart they're brought together in seconds, not over the whole blend
             val far = abs(em) > SR * 0.03
             // (at most 1 % even then: 1.5 % on a steady live groove was heard as the song lurching, Porokondo)
-            val quick = (if (tight) 0.0 else (if (far) 0.20 else 0.07) * en).coerceIn(if (far) -0.01 else -0.006, if (far) 0.01 else 0.006)
+            val quick = (if (tight) 0.0 else (if (far) 0.20 else 0.10) * en).coerceIn(if (far) -0.01 else -0.006, if (far) 0.01 else 0.006)
             to.corrT = quick + to.integ
         }
     }
