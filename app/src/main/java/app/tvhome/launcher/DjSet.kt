@@ -527,7 +527,11 @@ internal object DjSet {
                 val r = DjBrain.beats(a, pcm, 16000) ?: return@Thread
                 val ref = r.optDouble("ref", -1.0); val conf = r.optDouble("conf", 0.0); val bpb = r.optInt("beats_per_bar")
                 Log.i(TAG, "beat tracker: $title: ${r.optInt("downbeats")} downbeats, $bpb beats a bar, ${r.optDouble("bpm")} BPM, agreement ${"%.2f".format(conf)}")
-                if (ref >= 0 && conf >= 0.7 && bpb == 4) main.post { if (d.track?.uri == uri) send("grid ${d.name} ${start + (ref * 48000).toLong()}") }
+                // its tempo has to agree with the engine's (a double-time reading puts its "bars" two beats long)
+                val heard = d.beatBpm; val tb = r.optDouble("bpm", 0.0)
+                val sameTempo = heard > 0 && tb > 0 && abs(ln(tb / heard)) < 0.06
+                if (!sameTempo) Log.i(TAG, "beat tracker: $title read at ${"%.1f".format(tb)} BPM, the engine hears ${"%.1f".format(heard)}: not used")
+                if (ref >= 0 && conf >= 0.7 && bpb == 4 && sameTempo) main.post { if (d.track?.uri == uri) send("grid ${d.name} ${start + (ref * 48000).toLong()}") }
             } catch (e: Exception) { Log.w(TAG, "beat tracker: $e") }
         }.start()
     }
