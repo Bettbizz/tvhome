@@ -1160,11 +1160,11 @@ object DjEngine {
         for (i in 0 until d.featN) {
             val b = floor((d.featFrom + i.toLong() * FEAT_HOP + FEAT_N / 2 - c1) / bar).toInt()
             if (b < 0 || b >= nb) continue
-            for (q in 0 until FEAT_DIM) v[b][q] += d.feat[i * FEAT_DIM + q]
+            for (q in 0 until FEAT_DIM) v[b][q] += d.feat[i * FEAT_DIM + q].toDouble()
             cnt[b]++
         }
         if (cnt.any { it == 0 }) return
-        for (b in 0 until nb) for (q in 0 until FEAT_DIM) v[b][q] /= cnt[b]
+        for (b in 0 until nb) for (q in 0 until FEAT_DIM) v[b][q] /= cnt[b].toDouble()
         // harmony as each bar's difference from the song's usual mix of pitch classes; band levels as how far each bar is
         // from the song's usual (weighted to count about as much as the harmony)
         for (q in 0 until 12) { val m = (0 until nb).sumOf { v[it][q] } / nb; for (b in 0 until nb) v[b][q] -= m }
