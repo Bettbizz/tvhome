@@ -1128,11 +1128,12 @@ internal object DjSet {
         send("mix ${cur.name} ${other.name} $style $bars $fx $inMs ${if (clash) 1 else 0}")
         mixStartAt = SystemClock.uptimeMillis() + inMs + wait
         playDrop(inMs)
-        // the coming song's bar one by the beat tracker, 6.5 s before the blend (it answers in 2-8 s), from all it has
+        // the coming song's bar one by the beat tracker, 3.5 s after it's matched (it then has ~11 s; the tracker answers in
+        // 2-8 s and the blend is at least 11 s away), from all it has
         // played so far: the engine moves it onto its real bar one while it's still silent. A clip under 10 s isn't asked
         // (8 s came back as 3/4 at 150 BPM)
         if (matchedOk && style == "blend") {
-            val delay = (inMs + wait - 6_500).coerceAtLeast(0)
+            val delay = if (inMs + wait >= 9_500) 3_500L else (inMs + wait - 6_500).coerceAtLeast(0)
             val uri = other.track?.uri
             main.postDelayed({
                 val p = other.progressMs + (SystemClock.uptimeMillis() - other.progressAt)
