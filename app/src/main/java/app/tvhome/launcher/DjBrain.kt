@@ -132,6 +132,17 @@ internal object DjBrain {
         }
     }
 
+    /** Beats and downbeats of a clip (16-bit mono PCM) by the Space's beat tracker (brain/beats.py). Worker thread. */
+    fun beats(ctx: Context, pcm: ByteArray, sr: Int): JSONObject? {
+        val url = prefs(ctx).getString("url", null) ?: return null
+        val key = prefs(ctx).getString("key", null) ?: return null
+        val body = JSONObject().put("sr", sr).put("pcm", android.util.Base64.encodeToString(pcm, android.util.Base64.NO_WRAP))
+        return try {
+            val o = JSONObject(call(url, "beats", JSONArray().put(key).put(body.toString())) ?: return null)
+            if (o.has("error")) { Log.w(TAG, "beat tracker: ${o.optString("error")}"); null } else o
+        } catch (e: Exception) { Log.w(TAG, "beat tracker: $e"); null }
+    }
+
     /** A pool song found on Spotify: everything about it is already measured, nothing to analyse or look up. */
     fun storePool(ctx: Context, uri: String, s: JSONObject, id: Long) {
         val song = JSONObject().put("bpm", s.optDouble("bpm", 0.0)).put("key", s.optString("key")).put("energy", s.optDouble("energy", -1.0))

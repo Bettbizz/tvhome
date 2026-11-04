@@ -103,7 +103,16 @@ object DjEngine {
         var stallLogged = 0L
         var easedAt = 0L
         val x = Auto(0.0)                             // fade position 0..1, gain = sin(x * pi / 2)
-        val bass = Auto(1.0)                          // low band (< 180 Hz) gain, for the bass swap
+        // a three-band mixer channel (crossovers at 200 Hz and 2.5 kHz): the stems a blend hands over one at a time
+        val bass = Auto(1.0)                          // low band (< 200 Hz: kick and bassline)
+        val mid = Auto(1.0)                           // mid band (voices, chords, the melody)
+        val high = Auto(1.0)                          // top band (> 2.5 kHz: hats, shakers)
+        val eq = FloatArray(32)                       // the crossovers' filter state (8 biquads x 2 channels)
+        var pitchLock = false                         // key lock at any speed: kept at its own pitch, in tune with the other song
+        var dbRef = -1.0                              // capture frame of a downbeat by the Space's beat tracker (-1: none)
+        // its sound through the song, for where its sections change: pitch classes and band levels every 80 ms
+        val feat = FloatArray(FEAT_MAX * FEAT_DIM); var featN = 0; var featFrom = 0L; var featNext = 0L
+        var phraseSeen = -1; var phraseAt = 0L
         val rate = Auto(1.0)                          // playback speed (match, glide back)
         var corr = 0.0; var integ = 0.0               // phase-lock speed correction while blending
         var corrT = 0.0                               // the correction it glides to
@@ -130,7 +139,6 @@ object DjEngine {
         var stretching = false
         var leaveFade = 0                             // samples left of the crossfade back to plain playback
         // filter / effect state
-        val lp = FloatArray(2)
         val flange = Array(2) { FloatArray(4096) }; var flangeIdx = 0
         val ap = Array(2) { FloatArray(4) }; val apX = Array(2) { FloatArray(4) }; val phFb = FloatArray(2)
         var level = 0.0
@@ -155,7 +163,23 @@ object DjEngine {
     @Volatile private var running = true
     @Volatile private var outClock = 0L
     private var policy: Any? = null
-    private val lpAlpha = (1 - exp(-2 * PI * 180.0 / SR)).toFloat()
+    // Linkwitz-Riley crossovers (two Butterworth biquads in a row each side): the bands add back up to the song as it was
+    private class Biquad(val b0: Float, val b1: Float, val b2: Float, val a1: Float, val a2: Float)
+    private fun butter(fc: Double, high: Boolean): Biquad {
+        val w = 2 * PI * fc / SR; val cw = Math.cos(w); val al = sin(w) / (2 * 0.7071067811865476); val a0 = 1 + al
+        val b0 = (if (high) (1 + cw) / 2 else (1 - cw) / 2) / a0
+        val b1 = (if (high) -(1 + cw) else 1 - cw) / a0
+        return Biquad(b0.toFloat(), b1.toFloat(), b0.toFloat(), (-2 * cw / a0).toFloat(), ((1 - al) / a0).toFloat())
+    }
+    private val lo1 = butter(200.0, false); private val hi1 = butter(200.0, true)
+    private val lo2 = butter(2500.0, false); private val hi2 = butter(2500.0, true)
+    /** One biquad (transposed direct form II) on state s[k], s[k + 1]. */
+    private fun bq(f: Biquad, s: FloatArray, k: Int, x: Float): Float {
+        val y = f.b0 * x + s[k]
+        s[k] = f.b1 * x - f.a1 * y + s[k + 1]
+        s[k + 1] = f.b2 * x - f.a2 * y
+        return y
+    }
 
     // the pending / running mix
     private var t0 = -1L                              // output clock of the matched downbeat
@@ -217,6 +241,7 @@ object DjEngine {
         outLatencyMs = track.bufferSizeInFrames * 1000L / SR + 20
         out("latency $outLatencyMs")
         Thread { tapServer() }.apply { isDaemon = true }.start()     // never keeps the engine alive after "stop"
+        Thread { clipServer() }.apply { isDaemon = true }.start()
         val threads = listOf(
             Thread { capture(recs[0], decks[0]) }, Thread { capture(recs[1], decks[1]) }, Thread { play(track) },
             Thread { phaseLock() }, Thread { beatReport() }
@@ -322,15 +347,17 @@ object DjEngine {
             "match" -> {
                 val from = deck(c.getOrNull(1)) ?: return
                 val to = deck(c.getOrNull(2)) ?: return
-                match(from, to, c.getOrNull(3)?.toDoubleOrNull() ?: 0.0, c.getOrNull(4)?.toDoubleOrNull() ?: 0.0, c.getOrNull(5)?.toDoubleOrNull() ?: 0.0, c.getOrNull(6) == "1", c.getOrNull(7) == "1")
+                match(from, to, c.getOrNull(3)?.toDoubleOrNull() ?: 0.0, c.getOrNull(4)?.toDoubleOrNull() ?: 0.0, c.getOrNull(5)?.toDoubleOrNull() ?: 0.0, c.getOrNull(6) == "1", c.getOrNull(7) == "1",
+                    c.getOrNull(8)?.takeIf { keyRe.matches(it) }, c.getOrNull(9)?.takeIf { keyRe.matches(it) })
             }
             "mix" -> synchronized(lock) {
                 val from = deck(c.getOrNull(1)) ?: return
                 val to = deck(c.getOrNull(2)) ?: return
                 mix(from, to, c.getOrNull(3) ?: "blend", c.getOrNull(4)?.toIntOrNull() ?: 8, c.getOrNull(5) ?: "none",
-                    c.getOrNull(6)?.toLongOrNull() ?: 0)
+                    c.getOrNull(6)?.toLongOrNull() ?: 0, c.getOrNull(7) == "1")
             }
-            "hint" -> deck(c.getOrNull(1))?.let { it.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0; it.beatFrames = 0.0; it.reports = 0; it.floor = it.cap; it.cue1 = -1.0 }
+            "hint" -> deck(c.getOrNull(1))?.let { it.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0; it.beatFrames = 0.0; it.reports = 0; it.floor = it.cap; it.cue1 = -1.0
+                it.dbRef = -1.0; it.featN = 0; it.featFrom = it.cap; it.featNext = it.cap; it.phraseSeen = -1 }
             // a silent deck's tempo measured all the same: cue <a|b> <1|0>
             "cue" -> deck(c.getOrNull(1))?.let { it.cueing = c.getOrNull(2) == "1" }
             // speed a deck up (or set its speed) gradually: speed <a|b> <factor> <ms>; key lock keeps its pitch
@@ -368,6 +395,8 @@ object DjEngine {
             }
             // the TV's own speakers: local 0 (silent, e.g. while you listen on the phone) or local 1
             "local" -> outTrack?.setVolume(if (c.getOrNull(1) == "0") 0f else 1f)
+            // a downbeat of a deck's song by the Space's beat tracker (from a clip, see clipServer): grid <a|b> <capture frame>
+            "grid" -> deck(c.getOrNull(1))?.let { d -> c.getOrNull(2)?.toDoubleOrNull()?.let { regrid(d, it) } }
             "stop" -> running = false
         }
     }
@@ -586,7 +615,8 @@ object DjEngine {
      * its downbeats lands on `from`'s next downbeat as heard (t0). The delay leaves room for the faster speed to eat
      * into the buffer during the mix.
      */
-    private fun match(from: Deck, to: Deck, hintFrom: Double, hintTo: Double, limit: Double, sameRiddim: Boolean = false, phrase: Boolean = false) {
+    private fun match(from: Deck, to: Deck, hintFrom: Double, hintTo: Double, limit: Double, sameRiddim: Boolean = false, phrase: Boolean = false,
+                      keyFrom: String? = null, keyTo: String? = null) {
         // a deck's locked tempo beats the hint: the song's figure can change mid-mix (a late analysis), and a reggae
         // song re-read at 4/3 of its tempo puts the grid on the offbeat skank
         @Suppress("NAME_SHADOWING") var sameRiddim = sameRiddim
@@ -629,7 +659,7 @@ object DjEngine {
             val fromRate = from.rate.at(outClock)
             val posF = from.pos
             val barF = 4 * gF.beatFrames
-            var dF = gF.downbeat
+            var dF = onBar(from, gF.downbeat, gF.beatFrames)
             while (dF < posF + 2 * gF.beatFrames) dF += barF
             // on a loop start of the playing song: its cue 1 plus whole 8-bar loops, counted from the nearest bar so the
             // grid's small drift over the song can't shift it (the melody of each loop then meets the new song's first)
@@ -673,10 +703,11 @@ object DjEngine {
             matchedMsg = ("matched ${"%.2f".format(gF.bpm * fromSpeed)} ${"%.2f".format(gT.bpm)} ${"%.4f".format(r)} ${((capT - posT) * 1000 / SR).toLong()} ${(inOut * 1000 / SR).toLong()}")
         }
         if (matchedMsg.isEmpty()) return
+        val steps = tune(from, to, r, keyFrom, keyTo)
         // the set hears whether the blend was placed on the drums (last word 1) or not yet (0): unplaced between two
         // riddims it blends short, so a clash is brief
         val aligned = close && alignDrums(from, to, sameRiddim)
-        out("$matchedMsg ${if (aligned || !close) 1 else 0}")
+        out("$matchedMsg ${if (aligned || !close) 1 else 0} $steps")
         if (close && !aligned) {
             // a changeover waiting long for a loop start: the new song's coming drums aren't in yet (its silence before it
             // starts is), so try again as they come in, until just before the blend
@@ -823,6 +854,7 @@ object DjEngine {
             Thread.sleep(2000)
             for (d in decks) try {
                 val cap = d.cap
+                features(d)
                 if (d.level < 0.01 && d.x.at(outClock) <= 0.0 && !d.cueing) continue
                 // the tempo is measured once (around the song's reference BPM) and then locked: later readings only
                 // nudge it (within 0.5 BPM, smoothed), so the hub doesn't wander and the hands keep a steady bar
@@ -839,7 +871,7 @@ object DjEngine {
                 val now = outClock
                 val rate = d.rate.at(now) * (1 + d.corr)
                 val bar = 4 * g.beatFrames
-                var db = g.downbeat
+                var db = onBar(d, g.downbeat, g.beatFrames)
                 while (db < d.pos) db += bar
                 // in the engine's own time (when it's written): drops and mixes are timed on it; the screens add
                 // the output delay ("latency") to show the hands as heard
@@ -848,7 +880,7 @@ object DjEngine {
                 if (d.cue1 == -1.0 && locked) {
                     val s0 = soundSince(d, d.floor)
                     if (s0 == null || cap - s0 > SR * 14) d.cue1 = -2.0 else {
-                        var c = g.downbeat
+                        var c = onBar(d, g.downbeat, g.beatFrames)
                         while (c - bar >= s0 - g.beatFrames / 2) c -= bar
                         while (c < s0 - g.beatFrames / 2) c += bar
                         d.cue1 = c
@@ -857,6 +889,10 @@ object DjEngine {
                 // ms to its next loop start, so the set can put a changeover there (-1: not known)
                 val toLoop = if (d.cue1 >= 0) ((db - d.pos + Math.floorMod(-Math.round((db - d.cue1) / bar), 8L) * bar) / rate * 1000 / SR).toLong() else -1L
                 out("beat ${d.name} ${"%.2f".format(60.0 * SR / d.beatFrames * rate)} $ms ${((d.cap - d.pos) * 1000 / SR).toLong()} $toLoop")
+                // the song playing: are its loops counted from where its sections really change?
+                if (d.x.at(now) >= 0.95 && !d.cueing && d.cue1 >= 0 && System.currentTimeMillis() - d.phraseAt > 16_000) {
+                    d.phraseAt = System.currentTimeMillis(); phrase(d)
+                }
                 // the drums dropping out while the music plays on (a breakdown): the set may whisper over it
                 val nb = d.envBlocks
                 if (d.x.at(now) >= 0.95 && !d.cueing && nb > 1800 && System.currentTimeMillis() - d.lastBreak > 30_000) {
@@ -928,6 +964,251 @@ object DjEngine {
         return (best - steps + fine) * (BLOCK / 2)
     }
 
+    // ---------------- bar one by the beat tracker ----------------
+
+    /**
+     * A downbeat of the deck's grid moved by whole beats onto the bar the Space's beat tracker (Beat This!, CPJKU) found,
+     * when it found one: our own guess at "which beat is one" (the beat with the most bass) can be a beat or two off on a
+     * one-drop. Only whole beats: the grid's own phase is finer than the tracker's 20 ms.
+     */
+    private fun onBar(d: Deck, f: Double, beat: Double): Double {
+        if (d.dbRef < 0 || beat <= 0) return f
+        val bar = 4 * beat
+        val diff = ((d.dbRef - f) % bar + bar) % bar
+        val k = Math.floorMod(Math.round(diff / beat).toInt(), 4)
+        return f + (if (k == 3) -beat else k * beat)
+    }
+
+    private fun regrid(d: Deck, f: Double) {
+        synchronized(lock) {
+            d.dbRef = f
+            if (d.cue1 >= 0 && d.beatFrames > 0 && t0 < 0) {
+                val c = onBar(d, d.cue1, d.beatFrames)
+                if (abs(c - d.cue1) > d.beatFrames / 2) {
+                    out("grid ${d.name}: bar one moved ${Math.round((c - d.cue1) / d.beatFrames)} beat(s), by the beat tracker")
+                    d.cue1 = c
+                } else out("grid ${d.name}: the beat tracker agrees on bar one")
+            }
+        }
+    }
+
+    /**
+     * Clips of a deck's song for the Space's beat tracker, on 127.0.0.1:8767 (local only): "<a|b> <seconds>" gets back
+     * "<capture frame of its first sample> <samples>", then the samples, 16 kHz mono 16-bit.
+     */
+    private fun clipServer() {
+        val ss = try {
+            java.net.ServerSocket().apply { reuseAddress = true; bind(java.net.InetSocketAddress("127.0.0.1", 8767), 2) }
+        } catch (e: Throwable) { out("note: no clips ($e)"); return }
+        while (running) try {
+            ss.accept().use { s ->
+                s.soTimeout = 5000
+                val req = BufferedReader(InputStreamReader(s.getInputStream())).readLine()?.trim()?.split(" ") ?: return@use
+                val d = decks.firstOrNull { it.name == req.getOrNull(0) } ?: return@use
+                val sec = (req.getOrNull(1)?.toIntOrNull() ?: 30).coerceIn(4, 36)
+                val cap = d.cap
+                val from = maxOf(cap - sec.toLong() * SR, d.floor, cap - RING + SR * 2) / 3 * 3
+                val n = max(0L, (cap - from) / 3).toInt()
+                val b = ByteArray(n * 2)
+                for (i in 0 until n) {
+                    var acc = 0
+                    for (j in 0 until 3) { val k = ((((from + 3 * i + j) % RING) + RING) % RING * 2).toInt(); acc += d.ring[k] + d.ring[k + 1] }
+                    val v = (acc / 6).coerceIn(-32768, 32767)
+                    b[2 * i] = v.toByte(); b[2 * i + 1] = (v shr 8).toByte()
+                }
+                val o = java.io.BufferedOutputStream(s.getOutputStream(), 65536)
+                o.write("$from $n\n".toByteArray()); o.write(b); o.flush()
+            }
+        } catch (_: Throwable) {}
+        try { ss.close() } catch (_: Throwable) {}
+    }
+
+    // ---------------- keys: the new song kept in tune (AutoDJ's harmonic mixing) ----------------
+
+    private val keyRe = Regex("(1[0-2]|[1-9])[AB]")
+    private val CAM_MAJ = intArrayOf(8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1)    // Camelot number by tonic, C, C# ... B
+    private val CAM_MIN = intArrayOf(5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10)
+
+    /** A Camelot key moved by whole semitones (a song sped up a semitone is heard a key up). */
+    private fun shiftKey(code: String, semis: Int): String? {
+        val n = code.dropLast(1).toIntOrNull() ?: return null
+        val tab = if (code.last() == 'A') CAM_MIN else CAM_MAJ
+        val tonic = tab.indexOf(n).takeIf { it >= 0 } ?: return null
+        return "${tab[Math.floorMod(tonic + semis, 12)]}${code.last()}"
+    }
+
+    /** Steps between two keys on the Camelot wheel (as DjMusic.keySteps): 0 same, 1 neighbour or relative, 2, 3 or more. */
+    private fun keySteps(a: String, b: String): Int {
+        val na = a.dropLast(1).toIntOrNull() ?: return 3; val nb = b.dropLast(1).toIntOrNull() ?: return 3
+        val d = abs(na - nb).let { min(it, 12 - it) }
+        return if (a.last() == b.last()) d else d + 1
+    }
+
+    /**
+     * Sped up without key lock a song's pitch rises with it (3 % is half a semitone), and two songs in one key then
+     * sound out of tune with each other however well the drums sit. The new song takes the pitch (resampled with its
+     * speed, or key-locked at its own) that sits best with the playing song's as heard: in tune first (up to 12 cents
+     * isn't heard), then the closest keys on the Camelot wheel; key lock only when it helps (it costs a little sound).
+     * Returns the keys' steps apart as heard (-1: keys not known).
+     */
+    private fun tune(from: Deck, to: Deck, r: Double, kF: String?, kT: String?): Int {
+        val rF = from.rate.at(outClock)
+        val pF = if (from.pitchLock || abs(rF - 1) > KEY_LOCK_FROM) 1.0 else rF
+        val auto = abs(r - 1) > KEY_LOCK_FROM                      // locked anyway at that speed
+        var best = Double.MAX_VALUE; var lockIt = false; var steps = -1; var heard = 0.0
+        for (lk in listOf(false, true)) {
+            if (lk && auto) continue
+            val pT = if (lk || auto) 1.0 else r
+            val s = 12 * ln(pT / pF) / ln(2.0)
+            val semis = Math.round(s).toInt()
+            val st = if (kF != null && kT != null) shiftKey(kT, semis)?.let { keySteps(kF, it) } ?: -1 else -1
+            val cost = max(0.0, abs(s - semis) - 0.12) * 5 + (when (st) { -1, 0 -> 0.0; 1 -> 0.15; 2 -> 0.5; else -> 1.0 }) + (if (lk) 0.15 else 0.0)
+            if (cost < best) { best = cost; lockIt = lk; steps = st; heard = s }
+        }
+        to.pitchLock = lockIt
+        out("pitch ${to.name} ${"%+.2f".format(heard)} semitones from ${from.name}${if (lockIt) " (key-locked at its own pitch)" else ""}, keys ${kF ?: "?"} ${kT ?: "?"}${if (steps >= 0) ", $steps apart as heard" else ""}")
+        return steps
+    }
+
+    // ---------------- sections: where a song's loops really start (all-in-one's structure, on the TV) ----------------
+
+    private const val FEAT_N = 4096                    // 85 ms window
+    private const val FEAT_HOP = 3840                  // every 80 ms
+    private const val FEAT_DIM = 15                    // 12 pitch classes, then low / mid / high band levels
+    private const val FEAT_MAX = 7500                  // 10 minutes
+    private val featWin = DoubleArray(FEAT_N) { 0.5 - 0.5 * Math.cos(2 * PI * it / FEAT_N) }
+    private val featPc = IntArray(FEAT_N / 2) { b ->
+        val f = b * SR.toDouble() / FEAT_N
+        if (f < 60 || f > 2100) -1 else Math.floorMod(Math.round(12 * ln(f / 440.0) / ln(2.0)).toInt() + 69, 12)
+    }
+    private val fftCos = DoubleArray(FEAT_N / 2) { Math.cos(2 * PI * it / FEAT_N) }
+    private val fftSin = DoubleArray(FEAT_N / 2) { -Math.sin(2 * PI * it / FEAT_N) }
+    private val fre = DoubleArray(FEAT_N); private val fim = DoubleArray(FEAT_N)
+
+    /** In-place radix-2 FFT of fre / fim (FEAT_N points; the beat report's thread only). */
+    private fun fft() {
+        val n = FEAT_N
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+            j = j xor bit
+            if (i < j) { var t = fre[i]; fre[i] = fre[j]; fre[j] = t; t = fim[i]; fim[i] = fim[j]; fim[j] = t }
+        }
+        var len = 2
+        while (len <= n) {
+            val step = n / len; val half = len / 2
+            var i = 0
+            while (i < n) {
+                for (k in 0 until half) {
+                    val wr = fftCos[k * step]; val wi = fftSin[k * step]
+                    val a = i + k; val b = a + half
+                    val xr = fre[b] * wr - fim[b] * wi; val xi = fre[b] * wi + fim[b] * wr
+                    fre[b] = fre[a] - xr; fim[b] = fim[a] - xi
+                    fre[a] += xr; fim[a] += xi
+                }
+                i += len
+            }
+            len = len shl 1
+        }
+    }
+
+    /** The deck's sound since the last call, every 80 ms: how much of each pitch class, and its low / mid / high levels. */
+    private fun features(d: Deck) {
+        val cap = d.cap
+        if (d.featNext < cap - RING + FEAT_N) {                       // fell behind the ring (a long stall): left blank
+            val skip = ((cap - RING + FEAT_N - d.featNext) / FEAT_HOP + 1).toInt()
+            d.featN = min(FEAT_MAX, d.featN + skip); d.featNext += skip.toLong() * FEAT_HOP
+        }
+        while (d.featNext + FEAT_N <= cap && d.featN < FEAT_MAX) {
+            var idx = ((((d.featNext % RING) + RING) % RING) * 2).toInt()
+            for (k in 0 until FEAT_N) {
+                fre[k] = (d.ring[idx] + d.ring[idx + 1]) * featWin[k]; fim[k] = 0.0
+                idx += 2; if (idx >= RING * 2) idx = 0
+            }
+            fft()
+            val o = d.featN * FEAT_DIM
+            for (q in 0 until FEAT_DIM) d.feat[o + q] = 0f
+            var lo = 0.0; var mi = 0.0; var hi = 0.0; var cs = 0.0
+            for (b in 1 until FEAT_N / 2) {
+                val p = fre[b] * fre[b] + fim[b] * fim[b]
+                val f = b * SR.toDouble() / FEAT_N
+                if (f < 200) lo += p else if (f < 2500) mi += p else if (f < 11000) hi += p
+                val pc = featPc[b]
+                if (pc >= 0) { val m = sqrt(p); d.feat[o + pc] += m.toFloat(); cs += m }
+            }
+            if (cs > 0) for (q in 0 until 12) d.feat[o + q] = (d.feat[o + q] / cs).toFloat()
+            d.feat[o + 12] = Math.log10(lo + 1).toFloat(); d.feat[o + 13] = Math.log10(mi + 1).toFloat(); d.feat[o + 14] = Math.log10(hi + 1).toFloat()
+            d.featN++; d.featNext += FEAT_HOP
+        }
+    }
+
+    /**
+     * Where the playing song's sections really change: each bar's sound (pitch classes and band levels) compared with
+     * every other bar's, and the change at each bar from the four before to the four after (Foote's checkerboard over the
+     * similarity matrix). Sections change on loop starts, so if they keep changing on another bar of the 8-bar loops
+     * counted from cue 1 (an intro with a 2-bar pickup puts every loop start 2 bars off the melody), seen twice running,
+     * the loops count from there instead.
+     */
+    private fun phrase(d: Deck) {
+        val beat = d.beatFrames; val c1 = d.cue1
+        if (beat <= 0 || c1 < d.featFrom) return
+        val bar = 4 * beat
+        val nb = floor((d.featFrom + d.featN.toLong() * FEAT_HOP - c1) / bar).toInt()
+        if (nb < 24) return
+        val v = Array(nb) { DoubleArray(FEAT_DIM) }; val cnt = IntArray(nb)
+        for (i in 0 until d.featN) {
+            val b = floor((d.featFrom + i.toLong() * FEAT_HOP + FEAT_N / 2 - c1) / bar).toInt()
+            if (b < 0 || b >= nb) continue
+            for (q in 0 until FEAT_DIM) v[b][q] += d.feat[i * FEAT_DIM + q]
+            cnt[b]++
+        }
+        if (cnt.any { it == 0 }) return
+        for (b in 0 until nb) for (q in 0 until FEAT_DIM) v[b][q] /= cnt[b]
+        // harmony as each bar's difference from the song's usual mix of pitch classes; band levels as how far each bar is
+        // from the song's usual (weighted to count about as much as the harmony)
+        for (q in 0 until 12) { val m = (0 until nb).sumOf { v[it][q] } / nb; for (b in 0 until nb) v[b][q] -= m }
+        for (q in 12 until FEAT_DIM) {
+            val m = (0 until nb).sumOf { v[it][q] } / nb
+            val sd = sqrt((0 until nb).sumOf { (v[it][q] - m).pow(2) } / nb).takeIf { it > 1e-6 } ?: 1.0
+            for (b in 0 until nb) v[b][q] = (v[b][q] - m) / sd * 0.15
+        }
+        for (b in 0 until nb) { val n = sqrt(v[b].sumOf { it * it }); if (n > 1e-9) for (q in 0 until FEAT_DIM) v[b][q] /= n }
+        fun sim(i: Int, j: Int): Double { var s = 0.0; for (q in 0 until FEAT_DIM) s += v[i][q] * v[j][q]; return s }
+        val half = 4
+        val nov = DoubleArray(nb)
+        for (b in half..nb - half) {
+            var s = 0.0
+            for (i in -half until half) for (j in -half until half) {
+                val sg = (if (i < 0) -1 else 1) * (if (j < 0) -1 else 1)
+                s += sg * exp(-((i + 0.5) * (i + 0.5) + (j + 0.5) * (j + 0.5)) / (half * half / 2.0)) * sim(b + i, b + j)
+            }
+            nov[b] = max(0.0, s)
+        }
+        fun score(m: Int, c: Int): Pair<Double, Int> {
+            var s = 0.0; var k = 0; var b = c
+            while (b < nb) { if (b in half..nb - half) { s += nov[b]; k++ }; b += m }
+            return (if (k > 0) s / k else 0.0) to k
+        }
+        val s4 = (0 until 4).map { score(4, it) }
+        if (s4.any { it.second < 4 }) return
+        val c4 = (0 until 4).maxByOrNull { s4[it].first } ?: return
+        val others = (0 until 4).filter { it != c4 }.map { s4[it].first }.average()
+        val clarity = if (others > 1e-9) s4[c4].first / others else 9.0
+        if (s4[c4].first <= 1e-9 || clarity < 1.5) return
+        var c = c4
+        if (nb >= 40 && score(8, c4 + 4).first > score(8, c4).first * 1.4) c = c4 + 4
+        val cl = "%.2f".format(clarity)
+        if (c == 0) { if (d.phraseSeen != 0) out("phrase ${d.name}: its sections change on its loop starts (clarity $cl, $nb bars)"); d.phraseSeen = 0; return }
+        if (c != d.phraseSeen) { d.phraseSeen = c; out("phrase ${d.name}: its sections seem to change on bar ${c + 1} of its loops (clarity $cl), checking again"); return }
+        synchronized(lock) {
+            if (t0 > 0) return                                   // a changeover is already placed on its loops
+            d.cue1 += c * bar
+        }
+        d.phraseSeen = 0
+        out("phrase ${d.name}: its sections change on bar ${c + 1} of its loops (clarity $cl): its loops now count from there")
+    }
+
     // ---------------- transitions ----------------
 
     /**
@@ -935,7 +1216,7 @@ object DjEngine {
      * the matched downbeat nearest to the moment the outgoing song reaches inMs further than what was just captured
      * (e.g. the first line of a chorus), so the blend runs over that chorus.
      */
-    private fun mix(from: Deck, to: Deck, style: String, barsWanted: Int, fx: String, inMs: Long) {
+    private fun mix(from: Deck, to: Deck, style: String, barsWanted: Int, fx: String, inMs: Long, clash: Boolean = false) {
         val now = outClock
         var start = if (t0 > now + SR / 20) t0 else now + SR / 5
         val bar = barOut
@@ -945,13 +1226,13 @@ object DjEngine {
             if (t0 > 0) { while (start + bar / 2 < heard) start += bar.toLong() } else start = max(start, heard)
         }
         val beat = bar / 4
-        listOf(from, to).forEach { d -> d.x.settle(now); d.bass.settle(now); d.fxWet.settle(now); d.reverbSend.settle(now); d.echoSend.settle(now) }
+        listOf(from, to).forEach { d -> d.x.settle(now); d.bass.settle(now); d.mid.settle(now); d.high.settle(now); d.fxWet.settle(now); d.reverbSend.settle(now); d.echoSend.settle(now) }
         if (!to.held) {
             // not beatmatched: it still comes in with a cushion (from where its sound starts, at most 7 s back)
             to.pos = max((soundSince(to, to.cap - SR * 14) ?: (to.cap - LAG)).toDouble(), (to.cap - PRIME_FRAMES).toDouble())
             to.held = true
         }
-        to.x.set(0.0); to.bass.set(1.0)
+        to.x.set(0.0); to.bass.set(1.0); to.mid.set(1.0); to.high.set(1.0)
         from.fx = when (fx) { "flanger" -> 1; "phaser" -> 2; else -> 0 }
         mixFrom = from; mixTo = to
         lockFrom = Long.MAX_VALUE; lockUntil = 0
@@ -967,10 +1248,19 @@ object DjEngine {
                 val n = bars.toDouble()
                 to.x.ramp(start, (n * 0.6 * bar).toLong(), 0.0, 1.0)
                 from.x.ramp(at(n * 0.5), (n * 0.5 * bar).toLong(), 1.0, 0.0)
-                // bass swap: gradual, over the middle half of the blend
+                // The stems handed over one at a time, as on a three-band mixer (ai-remixmate's stem blend, pyCrossfade's
+                // EQ curves): the new song's hats and shakers come in first, its voices and chords (mids) held low until
+                // a fifth in; the bass (kick and bassline) swapped in one go on a bar line halfway, so only one kick is
+                // ever heard (two kicks a few ms apart are what's heard as a clash, a gradual swap had both at half);
+                // the old song's mids step back as it fades. Keys that don't sit together: the melodies overlap less
+                val sb = if (n >= 4) Math.round(n / 2).toDouble() else 1.0
+                val q = (bar / 16).toLong()                          // a quarter beat either side of the bar line
                 to.bass.set(0.0)
-                to.bass.ramp(at(n / 4), (bar * (n - n / 4 * 2)).toLong(), 0.0, 1.0)
-                from.bass.ramp(at(n / 4), (bar * (n - n / 4 * 2)).toLong(), 1.0, 0.0)
+                to.bass.ramp(at(sb) - q, 2 * q, 0.0, 1.0)
+                from.bass.ramp(at(sb) - q, 2 * q, 1.0, 0.0)
+                to.mid.set(0.3)
+                to.mid.ramp(at(n * (if (clash) 0.45 else 0.2)), (n * 0.3 * bar).toLong(), 0.3, 1.0)
+                from.mid.ramp(at(n * (if (clash) 0.4 else 0.5)), (n * 0.3 * bar).toLong(), 1.0, if (clash) 0.2 else 0.4)
                 // effect builds on the old song through the second half, with a gentle reverb wash at the end
                 if (from.fx != 0) from.fxWet.ramp(at(n / 2), (n / 2 * bar).toLong(), 0.0, 0.85)
                 val clean = fx.startsWith("clean")
@@ -1014,7 +1304,7 @@ object DjEngine {
                 mixEnd = drop + SR
             }
         }
-        out("mixing $style $bars $fx")
+        out("mixing $style $bars $fx${if (clash) " keys apart" else ""}")
     }
 
     // ---------------- output ----------------
@@ -1209,7 +1499,7 @@ object DjEngine {
                             if (t < 1) { rate = -2.6 * (1 - t).pow(1.3); rg = (1 - 0.4 * t).toFloat() } else d.rewindStart = Long.MAX_VALUE
                         }
                         // key lock only far off its own speed (and not spinning back); nearer, resampled like a pitch fader
-                        val stretch = haveSound && rate > 0 && abs(rate - 1) > KEY_LOCK_FROM
+                        val stretch = haveSound && rate > 0 && (abs(rate - 1) > KEY_LOCK_FROM || d.pitchLock && abs(rate - 1) > 0.001)
                         if (stretch != d.stretching) {
                             if (stretch) d.ws.reset() else d.leaveFade = WS_HOP
                             d.stretching = stretch
@@ -1222,6 +1512,7 @@ object DjEngine {
                         }
                         if (haveSound && g > 0f) {
                             val bassG = d.bass.at(clock).toFloat()
+                            val midG = d.mid.at(clock).toFloat(); val highG = d.high.at(clock).toFloat()
                             val wet = d.fxWet.at(clock).toFloat()
                             val rs = d.reverbSend.at(clock).toFloat()
                             val es = d.echoSend.at(clock).toFloat()
@@ -1234,8 +1525,12 @@ object DjEngine {
                                     d.leaveFade > 0 -> { val f = d.leaveFade.toFloat() / WS_HOP; (if (ch == 0) wl else wr) * f + direct * (1 - f) }
                                     else -> direct
                                 }
-                                d.lp[ch] += lpAlpha * (v - d.lp[ch])
-                                var o = d.lp[ch] * bassG + (v - d.lp[ch])
+                                val s = d.eq; val k = ch * 16
+                                val low = bq(lo1, s, k + 2, bq(lo1, s, k, v))
+                                val up = bq(hi1, s, k + 6, bq(hi1, s, k + 4, v))
+                                val midB = bq(lo2, s, k + 10, bq(lo2, s, k + 8, up))
+                                val top = bq(hi2, s, k + 14, bq(hi2, s, k + 12, up))
+                                var o = low * bassG + midB * midG + top * highG
                                 if (hc > 1.0) { d.hp[ch] += hpA * (o - d.hp[ch]); o -= d.hp[ch] }   // filter-out
                                 val pre = effect(d, ch, o, wet, clock) * rg
                                 o = pre * g
@@ -1286,7 +1581,8 @@ object DjEngine {
                         out("faded ${to.name}")
                     }
                     from?.let {
-                        it.x.set(0.0); it.fxWet.set(0.0); it.reverbSend.set(0.0); it.echoSend.set(0.0); it.bass.set(1.0); it.fx = 0; it.held = false
+                        it.x.set(0.0); it.fxWet.set(0.0); it.reverbSend.set(0.0); it.echoSend.set(0.0); it.bass.set(1.0); it.mid.set(1.0); it.high.set(1.0); it.fx = 0; it.held = false
+                        it.pitchLock = false
                         it.echoPre = false; it.hpCut.set(0.0); it.hp.fill(0f)
                     }
                     mixFrom = null; mixTo = null; t0 = -1

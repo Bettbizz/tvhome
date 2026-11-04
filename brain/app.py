@@ -30,6 +30,7 @@ import json
 import gradio as gr
 
 import aidj
+import beats
 import riddims
 import songpool
 
@@ -352,6 +353,18 @@ def ai_note(key, note_json):
                                     n.get("genres") or []))
 
 
+def beat_track(key, clip_json):
+    """Gradio API function: {"sr", "pcm": base64 16-bit mono} -> the clip's bar one by Beat This! (see beats.py)."""
+    import base64
+    if not API_KEY or key != API_KEY:
+        return json.dumps({"error": "bad key"})
+    try:
+        c = json.loads(clip_json)
+        return json.dumps(beats.track(base64.b64decode(c["pcm"]), int(c.get("sr", 16000))))
+    except Exception as e:
+        return json.dumps({"error": str(e)[:200]})
+
+
 # ZeroGPU hardware expects at least one GPU function to be declared; this one is never called (no GPU is needed)
 try:
     import spaces
@@ -373,6 +386,7 @@ with gr.Blocks(title="Bizzfy DJ brain") as demo:
     gr.Button("Riddims", visible=False).click(riddim_list, [k, t], out, api_name="riddims")
     gr.Button("Choose", visible=False).click(ai_choose, [k, t], out, api_name="choose", concurrency_limit=2)
     gr.Button("Note", visible=False).click(ai_note, [k, t], out, api_name="note")
+    gr.Button("Beats", visible=False).click(beat_track, [k, t], out, api_name="beats", concurrency_limit=1)
     v = gr.Textbox(visible=False)
     gr.Button("Speak", visible=False).click(speak, [k, t, v], out, api_name="speak", concurrency_limit=1)
 

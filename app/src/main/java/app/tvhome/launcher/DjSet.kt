@@ -61,6 +61,7 @@ internal object DjSet {
         var mixAtMs = 0L             // when this song hands over to the next (chosen when it starts)
         var vocalsEndMs = 0L         // when its singing ends (Amapiano hands over after it); 0 not looked up, -1 unknown
         @Volatile var beatBpm = 0.0  // tempo as heard (engine "beat" reports)
+        var gridFor: String? = null  // uri of the song whose bar one was asked of the beat tracker
         @Volatile var loopAt = 0L    // uptime of its next loop start (engine "beat" reports; 0 not known)
         var mixSnapped = false       // its handover was moved onto a loop start
         var whisperAt = 0L           // song position for a whisper on its own (0 not planned yet, -1 none)
@@ -502,6 +503,48 @@ internal object DjSet {
         h?.postDelayed(::tick, 2000)
     }
 
+    /** The match command: the two songs' tempos, the cap, one riddim or not, on a loop start or not, and their keys. */
+    private fun matchCmd(cur: Deck, other: Deck): String {
+        val a = app
+        fun key(d: Deck) = d.track?.let { t -> a?.let { DjEnergy.keyOf(it, t.uri) } } ?: "-"
+        return "match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()} ${sameRiddim(cur, other)} ${if (loopMix) 1 else 0} ${key(cur)} ${key(other)}"
+    }
+
+    /**
+     * The playing song's bar one by Beat This! (CPJKU's beat tracker, on the Space): 30 s of the song as the engine
+     * captured it go up (16 kHz mono, ~1 MB), its downbeats come back, and the engine moves its bar one onto theirs
+     * when it was a beat or two off. Only a clear answer in 4/4 is passed on.
+     */
+    private fun askGrid(d: Deck) {
+        val a = app ?: return
+        if (!DjBrain.useBrain(a)) return
+        val uri = d.track?.uri ?: return
+        val title = d.track?.title
+        Thread {
+            try {
+                val (start, pcm) = clip(d.name, 30) ?: return@Thread
+                if (pcm.size < 16000 * 2 * 10) return@Thread
+                val r = DjBrain.beats(a, pcm, 16000) ?: return@Thread
+                val ref = r.optDouble("ref", -1.0); val conf = r.optDouble("conf", 0.0); val bpb = r.optInt("beats_per_bar")
+                Log.i(TAG, "beat tracker: $title: ${r.optInt("downbeats")} downbeats, $bpb beats a bar, ${r.optDouble("bpm")} BPM, agreement ${"%.2f".format(conf)}")
+                if (ref >= 0 && conf >= 0.7 && bpb == 4) main.post { if (d.track?.uri == uri) send("grid ${d.name} ${start + (ref * 48000).toLong()}") }
+            } catch (e: Exception) { Log.w(TAG, "beat tracker: $e") }
+        }.start()
+    }
+
+    /** A clip of a deck's song from the engine (its capture frame, then 16 kHz mono 16-bit PCM). Worker thread. */
+    private fun clip(deck: String, sec: Int): Pair<Long, ByteArray>? = java.net.Socket("127.0.0.1", 8767).use { s ->
+        s.soTimeout = 8000
+        s.getOutputStream().apply { write("$deck $sec\n".toByteArray()); flush() }
+        val ins = java.io.DataInputStream(java.io.BufferedInputStream(s.getInputStream()))
+        val head = StringBuilder()
+        while (true) { val c = ins.read(); if (c < 0) return null; if (c == '\n'.code) break; head.append(c.toChar()) }
+        val p = head.split(" ")
+        val start = p.getOrNull(0)?.toLongOrNull() ?: return null; val n = p.getOrNull(1)?.toIntOrNull() ?: return null
+        val b = ByteArray(n * 2); ins.readFully(b)
+        start to b
+    }
+
     private fun startOn(d: Deck, t: Track, cue: Boolean = false): Boolean {
         if (!cue && cueUntil > 0) { cueUntil = 0; send("cue ${d.name} 0") }
         val a = app ?: return false
@@ -512,7 +555,7 @@ internal object DjSet {
             d.beatBpm = 0.0; d.downbeatAt = 0L
             d.track = t; d.progressMs = 0; d.durationMs = 0; d.progressAt = SystemClock.uptimeMillis(); d.playing = true; d.lagMs = 0; d.readAt = 0
             d.mixAtMs = 0; d.chorusEndMs = 0; d.choruses = null; d.lookingUp = false; d.vocalsEndMs = 0
-            d.loopAt = 0L; d.mixSnapped = false; d.whisperAt = 0L; d.nowAt = 0L
+            d.loopAt = 0L; d.mixSnapped = false; d.gridFor = null; d.whisperAt = 0L; d.nowAt = 0L
         }
         return ok
     }
@@ -895,6 +938,8 @@ internal object DjSet {
                 if (cur.whisperAt > 0 && progress >= cur.whisperAt) { cur.whisperAt = -1L; whisperNow("at random") }
                 if (cur.nowAt == 0L) cur.nowAt = if (Math.random() < 0.2) (35_000L..75_000L).random() else -1L
                 if (cur.nowAt > 0 && progress >= cur.nowAt) { cur.nowAt = -1L; nowPlayingDrop() }
+                // its bar one by the Space's beat tracker, from 30 s of it as heard
+                if (cur.gridFor != cur.track?.uri && progress > 32_000) { cur.gridFor = cur.track?.uri; askGrid(cur) }
                 // a chorus handover needs the next song ready (found its beat) before the chorus starts
                 // ...and when the next song is faster, the playing song first speeds up to it (speedUpMs) too
                 val heardNow = cur.beatBpm.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: cur.track?.bpm?.takeIf { it > 0 }?.let { DjMusic.fold(it) } ?: 0.0
@@ -950,7 +995,7 @@ internal object DjSet {
             State.STARTING_NEXT -> {
                 refresh(other, 1_000)
                 if (other.playing && other.track?.uri == next?.uri && other.progressMs > PREROLL_MS) {
-                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()} ${sameRiddim(cur, other)} ${if (loopMix) 1 else 0}")
+                    send(matchCmd(cur, other))
                     setState(State.MATCHING)
                 } else if (now - stateSince > 30_000) {
                     Log.w(TAG, "next song didn't start on deck ${other.name}")
@@ -966,7 +1011,7 @@ internal object DjSet {
                     // a long climb found only once the song had started: it played through it, so from the top again
                     setState(State.STARTING_NEXT)
                 } else {
-                    send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()} ${sameRiddim(cur, other)} ${if (loopMix) 1 else 0}")
+                    send(matchCmd(cur, other))
                     setState(State.MATCHING)
                 }
             }
@@ -1012,6 +1057,11 @@ internal object DjSet {
         var inMs = 0L
         if (matchedOk) bars = if (other.track?.let { amapiano(cur.track, it) } == true) amapianoBars(cur)
             else maxOf(8, (blendSeconds(cur.track) / barSec / 4).roundToInt() * 4)
+        // keys that don't sit together as heard (3 or more steps on the Camelot wheel, after the engine's pitch choice):
+        // at most 8 bars, and the engine overlaps the melodies less
+        val keySteps = w?.getOrNull(7)?.toIntOrNull() ?: -1
+        val clash = matchedOk && keySteps >= 3
+        if (clash && bars > 8) { bars = 8; Log.i(TAG, "keys $keySteps steps apart: an 8-bar blend") }
         // between two riddims with the drums not placed (the alignment couldn't read them): short, so a clash is brief
         if (matchedOk && w?.getOrNull(6) == "0" && sameRiddim(cur, other) == 0) {
             bars = 4
@@ -1024,7 +1074,7 @@ internal object DjSet {
         }
         // clean blends end with an outro tail (echo out, filter out, or both) in the old song's last moments
         val fx = if (matchedOk) listOf("clean-echo", "clean-echo", "clean-filter", "clean-dub").random() else "none"
-        send("mix ${cur.name} ${other.name} $style $bars $fx $inMs")
+        send("mix ${cur.name} ${other.name} $style $bars $fx $inMs ${if (clash) 1 else 0}")
         mixStartAt = SystemClock.uptimeMillis() + inMs + wait
         playDrop(inMs)
         lastStyle = style
@@ -1318,7 +1368,7 @@ internal object DjSet {
                     if (state == State.MATCHING) {
                         val cur = decks[live]; val other = decks[1 - live]
                         setState(State.MATCHING)
-                        send("match ${cur.name} ${other.name} ${cur.track?.bpm ?: 0.0} ${other.track?.bpm ?: 0.0} ${tempoLimit()} ${sameRiddim(cur, other)} ${if (loopMix) 1 else 0}")
+                        send(matchCmd(cur, other))
                     }
                 }, 2000)
             }
