@@ -861,6 +861,7 @@ object DjEngine {
     @Volatile private var lockNarrow = false          // the blend was placed on the drums: the lock looks only near there
 
     private val lockSeen = ArrayList<Double>()
+    private var lockFlips = 0; private var lockLastSign = 0      // how often the reading swapped side (two drums near-equal)
     private var lockMisreads = 0
     private const val LOCK_SETTLE = 6                 // readings (3 s) for the two beats to come together
 
@@ -874,9 +875,9 @@ object DjEngine {
             if (lockSeen.size > LOCK_SETTLE) {
                 val first = lockSeen.take(LOCK_SETTLE).maxOrNull() ?: 0.0
                 val v = lockSeen.drop(LOCK_SETTLE).sorted()
-                out("lock ${v[v.size / 2].toInt()} ms typical, ${v[v.size * 9 / 10].toInt()} ms at 90 %, ${v.last().toInt()} ms worst, ${first.toInt()} ms at the start, $lockMisreads unreadable, ${v.size} readings")
+                out("lock ${v[v.size / 2].toInt()} ms typical, ${v[v.size * 9 / 10].toInt()} ms at 90 %, ${v.last().toInt()} ms worst, ${first.toInt()} ms at the start, $lockMisreads unreadable, ${v.size} readings, $lockFlips side swaps")
             }
-            lockSeen.clear(); lockMisreads = 0
+            lockSeen.clear(); lockMisreads = 0; lockFlips = 0; lockLastSign = 0
             return
         }
         val beatOut = from.beatFrames / from.rate.at(now)
@@ -888,6 +889,8 @@ object DjEngine {
         lockErrs.addLast(e); while (lockErrs.size > 3) lockErrs.removeFirst()
         val em = lockErrs.sorted()[lockErrs.size / 2]
         lockSeen.add(abs(em) * 1000.0 / SR)
+        val sg = if (em > SR * 0.006) 1 else if (em < -SR * 0.006) -1 else 0
+        if (sg != 0) { if (lockLastSign != 0 && sg != lockLastSign) lockFlips++; lockLastSign = sg }
         val en = (em / beatOut).coerceIn(-0.5, 0.5)              // > 0: the new song's beat is late
         val tight = abs(em) < SR * 0.004
         synchronized(lock) {
