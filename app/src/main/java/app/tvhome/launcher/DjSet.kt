@@ -553,7 +553,9 @@ internal object DjSet {
                     main.post { if (d.track?.uri == uri) {
                         d.track?.bpm = tb
                         // the set's tempo goes with it: picks were still looking for songs at the misread tempo
-                        if (d === decks[live]) { heldBpm = DjMusic.fold(tb); if (next?.bpm?.let { abs(DjMusic.fold(it) - heldBpm) > 6 } == true) next = null }
+                        // (as heard: a song sped up to match plays faster than its own tempo; Sinzia, 85 of its own, played at 87.5)
+                        val sped = d.track?.measured?.takeIf { it > 0 && heard > 0 }?.let { (heard / it).coerceIn(1.0, 1.06) } ?: 1.0
+                        if (d === decks[live]) { heldBpm = DjMusic.fold(tb * sped); if (next?.bpm?.let { abs(DjMusic.fold(it) - heldBpm) > 6 } == true) next = null }
                         send("tempo ${d.name} ${"%.2f".format(java.util.Locale.US, tb)} ${start + (ref * 48000).toLong()}") } }
                 } else if (!sameTempo) Log.i(TAG, "beat tracker: $title read at ${"%.1f".format(tb)} BPM, the engine hears ${"%.1f".format(heard)}: not used")
                 if (ref >= 0 && conf >= 0.7 && (bpb == 4 || bpb == 2) && sameTempo) main.post { if (d.track?.uri == uri) send("grid ${d.name} ${start + (ref * 48000).toLong()} $bpb") }
