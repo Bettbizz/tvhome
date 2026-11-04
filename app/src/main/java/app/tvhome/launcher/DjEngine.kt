@@ -1034,10 +1034,29 @@ object DjEngine {
                 var c = snap(d.cue1)
                 if (d.start0 >= 0 && c < d.start0 - beat / 2) c += 4 * beat
                 val shift = c - d.cue1
-                if (abs(shift) < beat / 2) { out("grid ${d.name}: the beat tracker agrees on bar one of the song coming in"); return }
-                if (d.pos + shift >= d.cap - LAG || d.pos + shift < d.cap - RING + SR) { out("grid ${d.name}: bar one is ${Math.round(shift / beat)} beat(s) off, but the buffer can't take the move"); return }
-                d.pos += shift; d.cue1 = c
-                out("grid ${d.name}: the song coming in moved ${Math.round(shift / beat)} beat(s) so its bar one meets the loop start (${(t0 - outClock) * 1000 / SR} ms before the blend)")
+                if (abs(shift) < beat / 2) out("grid ${d.name}: the beat tracker agrees on bar one of the song coming in")
+                else if (d.pos + shift >= d.cap - LAG || d.pos + shift < d.cap - RING + SR) out("grid ${d.name}: bar one is ${Math.round(shift / beat)} beat(s) off, but the buffer can't take the move")
+                else {
+                    d.pos += shift; d.cue1 = c
+                    out("grid ${d.name}: the song coming in moved ${Math.round(shift / beat)} beat(s) so its bar one meets the loop start (${(t0 - outClock) * 1000 / SR} ms before the blend)")
+                }
+                // its drums couldn't be read against the playing song's (a blend that started 256 ms apart): its beats put on
+                // the playing song's, both as the beat tracker found them
+                val a = mixFrom
+                if (!lockNarrow && a != null && a.dbRef >= 0 && a.beatFrames > 0) {
+                    val dt = (t0 - outClock).toDouble()
+                    val rA = a.rate.at(outClock) * (1 + a.corr); val rB = d.rate.at(outClock)
+                    val bo = a.beatFrames / rA
+                    val pA = ((a.pos + dt * rA - a.dbRef) % a.beatFrames + a.beatFrames) % a.beatFrames / rA
+                    val pB = ((d.pos + dt * rB - f) % beat + beat) % beat / rB
+                    var e = pB - pA
+                    while (e > bo / 2) e -= bo
+                    while (e < -bo / 2) e += bo
+                    if (abs(e) > SR * 0.008 && d.pos - e * rB < d.cap - LAG) {
+                        d.pos -= e * rB; lockNarrow = true
+                        out("grid ${d.name}: drums unread, the song coming in put on the beat tracker's beats (${(e * 1000 / SR).toInt()} ms)")
+                    } else if (abs(e) <= SR * 0.008) { lockNarrow = true; out("grid ${d.name}: drums unread, but on the beat tracker's beats already") }
+                }
                 return
             }
             if (t0 > 0 && d === mixFrom) return                  // its changeover is already placed on its loops
