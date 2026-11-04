@@ -730,23 +730,28 @@ object DjEngine {
         val steps = tune(from, to, r, keyFrom, keyTo)
         // the set hears whether the blend was placed on the drums (last word 1) or not yet (0): unplaced between two
         // riddims it blends short, so a clash is brief
-        val aligned = close && alignDrums(from, to, sameRiddim)
-        out("$matchedMsg ${if (aligned || !close) 1 else 0} $steps")
-        if (close && !aligned) {
-            // a changeover waiting long for a loop start: the new song's coming drums aren't in yet (its silence before it
-            // starts is), so try again as they come in, until just before the blend
-            val same = sameRiddim
-            Thread {
+        // The drums placed now, or within the next 8 s as the new song's drums come in (its silence before it starts is
+        // what's buffered at first), before the set hears the match: an unplaced blend between two riddims goes short, and
+        // deciding that at once made 4-bar blends of songs whose drums could be read a second later. Then on until just
+        // before the blend. (The mix is set only after this line is out: until then mixTo is still empty, and a check for
+        // it alone gave up at once, with 27 s left to read the drums in.)
+        val same = sameRiddim; val msg = matchedMsg
+        Thread {
+            var aligned = close && alignDrums(from, to, same)
+            if (close && !aligned) {
+                val until = min(t0 - SR * 2, outClock + SR * 8L)
+                while (running && t0 > 0 && outClock < until && !aligned) { Thread.sleep(1000); aligned = alignDrums(from, to, same) }
+            }
+            out("$msg ${if (aligned || !close) 1 else 0} $steps")
+            if (close && !aligned) {
                 var done = false
-                // (the mix is set just after this line is out: until then mixTo is still empty, and a check for it alone
-                // gave up at once, the blend then going short with 27 s left to read the drums in)
                 while (running && t0 > 0 && (mixTo == null || mixTo === to) && outClock < t0 - SR) {
                     Thread.sleep(2000)
                     if (outClock < t0 - SR && alignDrums(from, to, same)) { done = true; break }
                 }
                 if (!done) out("aligned: couldn't read the drums before the blend")
-            }.start()
-        }
+            }
+        }.start()
         // how busy each groove is where they meet (hits per beat over the last 8 s), to learn how far apart they can be
         val bF = busy(from, from.cap - SR * 8, from.cap, gF.beatFrames)
         val bT = busy(to, max(start, capT - SR * 8), capT, gT.beatFrames)
