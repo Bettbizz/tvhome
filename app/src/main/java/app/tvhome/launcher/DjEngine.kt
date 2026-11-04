@@ -738,7 +738,9 @@ object DjEngine {
             val same = sameRiddim
             Thread {
                 var done = false
-                while (running && mixTo === to && outClock < t0 - SR) {
+                // (the mix is set just after this line is out: until then mixTo is still empty, and a check for it alone
+                // gave up at once, the blend then going short with 27 s left to read the drums in)
+                while (running && t0 > 0 && (mixTo == null || mixTo === to) && outClock < t0 - SR) {
                     Thread.sleep(2000)
                     if (outClock < t0 - SR && alignDrums(from, to, same)) { done = true; break }
                 }
