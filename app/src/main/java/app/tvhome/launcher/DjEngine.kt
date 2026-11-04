@@ -1213,6 +1213,58 @@ object DjEngine {
 
     // ---------------- transitions ----------------
 
+    /** Level (RMS, 16-bit scale) of a deck's bass (< 150 Hz) over capture frames [from, from + len), read every 4th frame. */
+    private fun lowLevel(d: Deck, from: Double, len: Double): Double {
+        val a = 1 - exp(-2 * PI * 150.0 / (SR / 4.0))
+        val f0 = max(from - len / 4, (d.cap - RING + SR).toDouble()).toLong()
+        val f1 = min(from + len, d.cap.toDouble()).toLong()
+        if (f1 - from.toLong() < SR / 2) return -1.0                 // not captured yet
+        var lp = 0.0; var sum = 0.0; var n = 0
+        var f = f0
+        while (f < f1) {
+            val k = (((f % RING) + RING) % RING * 2).toInt()
+            lp += a * ((d.ring[k] + d.ring[k + 1]) * 0.5 - lp)
+            if (f >= from) { sum += lp * lp; n++ }
+            f += 4
+        }
+        return if (n > 0) sqrt(sum / n) else -1.0
+    }
+
+    /**
+     * The bass swap of a blend: on the first bar line from bar `sb` where the new song has a bass of its own (its
+     * coming bar's low end at least a third of the old song's last bar's), both basses swap in a quarter beat either side
+     * of it. Decided half a bar ahead, from the new song's audio already buffered. If its bass never comes in during the
+     * blend, the old song keeps its own and fades out with it, and the new one's bass comes up as the blend ends.
+     */
+    private fun bassSwap(from: Deck, to: Deck, start: Long, bar: Double, sb: Int, n: Int) {
+        val q = (bar / 16).toLong()
+        var k = sb; var said = false
+        while (running && mixTo === to && mixFrom === from && k < n) {
+            val swapAt = start + (k * bar).toLong()
+            if (outClock < swapAt - bar * 0.5) { Thread.sleep(50); continue }
+            val rT = to.rate.at(outClock) * (1 + to.corr); val rF = from.rate.at(outClock) * (1 + from.corr)
+            val bLow = lowLevel(to, to.pos + (swapAt - outClock) * rT, bar * rT)
+            val aLow = lowLevel(from, from.pos - bar * rF, bar * rF)
+            if (bLow < 0 || bLow >= 300 && bLow >= aLow * 0.33) {
+                synchronized(lock) {
+                    if (mixTo !== to) return
+                    to.bass.ramp(swapAt - q, 2 * q, 0.0, 1.0)
+                    from.bass.ramp(swapAt - q, 2 * q, 1.0, 0.0)
+                }
+                out("bass swap on bar ${k + 1} of $n (new ${bLow.toInt()}, old ${aLow.toInt()})"); return
+            }
+            if (!said) { out("bass: the new song has no bass yet at bar ${k + 1} (${bLow.toInt()} against ${aLow.toInt()}): the old one keeps its own"); said = true }
+            k++
+            while (running && outClock < swapAt + (bar * 0.5).toLong()) Thread.sleep(50)
+        }
+        synchronized(lock) {
+            if (mixTo !== to) return
+            val end = start + (n * bar).toLong()
+            to.bass.ramp(max(outClock, end - 4 * q), 4 * q, 0.0, 1.0)
+        }
+        out("bass: no swap in the blend, the new song's bass comes up as it ends")
+    }
+
     /**
      * Schedule one transition from the matched downbeat (or a moment from now without a match). inMs > 0: start at
      * the matched downbeat nearest to the moment the outgoing song reaches inMs further than what was just captured
@@ -1255,11 +1307,11 @@ object DjEngine {
                 // a fifth in; the bass (kick and bassline) swapped in one go on a bar line halfway, so only one kick is
                 // ever heard (two kicks a few ms apart are what's heard as a clash, a gradual swap had both at half);
                 // the old song's mids step back as it fades. Keys that don't sit together: the melodies overlap less
-                val sb = if (n >= 4) Math.round(n / 2).toDouble() else 1.0
-                val q = (bar / 16).toLong()                          // a quarter beat either side of the bar line
+                // (and only once the new song has a bass of its own: many open without kick or bassline, and killing the
+                // old one's then left no bass at all for the rest of the blend)
                 to.bass.set(0.0)
-                to.bass.ramp(at(sb) - q, 2 * q, 0.0, 1.0)
-                from.bass.ramp(at(sb) - q, 2 * q, 1.0, 0.0)
+                val s0 = start; val sb = if (n >= 4) Math.round(n / 2).toInt() else 1
+                Thread { try { bassSwap(from, to, s0, bar, sb, n.toInt()) } catch (e: Throwable) { out("error bass: $e") } }.start()
                 to.mid.set(0.3)
                 to.mid.ramp(at(n * (if (clash) 0.45 else 0.2)), (n * 0.3 * bar).toLong(), 0.3, 1.0)
                 from.mid.ramp(at(n * (if (clash) 0.4 else 0.5)), (n * 0.3 * bar).toLong(), 1.0, if (clash) 0.2 else 0.4)
