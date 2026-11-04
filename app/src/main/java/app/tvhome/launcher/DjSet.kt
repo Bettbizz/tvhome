@@ -542,7 +542,10 @@ internal object DjSet {
                 // We Kamu, listed 136, read 134.8, really 103), so the tracker's tempo wins. Not 2:1: that was its own
                 // double-time reading (176 for an 88 BPM one-drop)
                 val ratio = if (heard > 0 && tb > 0) tb / heard else 0.0
-                val misread = !sameTempo && conf >= 0.9 && bpb == 4 && listOf(0.75, 4.0 / 3, 2.0 / 3, 1.5).any { abs(ln(ratio / it)) < 0.03 }
+                // ...and any other clear gap with it sure (8+ downbeats agreeing): Genge read 89-93 near its listed tempo plays
+                // near 103; only 2:1 stays ours (its own double time)
+                val misread = !sameTempo && conf >= 0.9 && bpb == 4 && r.optInt("downbeats") >= 8 &&
+                    ratio in 0.6..1.6 && abs(ln(ratio)) >= 0.06
                 if (misread) {
                     Log.i(TAG, "beat tracker: $title is ${"%.1f".format(tb)} BPM, the engine heard ${"%.1f".format(heard)}: the tracker's tempo wins")
                     main.post { if (d.track?.uri == uri) {

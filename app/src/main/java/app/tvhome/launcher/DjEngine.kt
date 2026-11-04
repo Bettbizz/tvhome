@@ -409,9 +409,10 @@ object DjEngine {
                 val bpm = c.getOrNull(2)?.toDoubleOrNull()?.takeIf { it in 60.0..200.0 } ?: return
                 val f = c.getOrNull(3)?.toDoubleOrNull() ?: return
                 if (t0 > 0 && (d === mixFrom || d === mixTo)) return    // not under a changeover already placed
-                d.beatFrames = 60.0 * SR / bpm; d.hint = bpm; d.dbRef = f; d.phraseSeen = -1; d.phraseDone = false; d.phraseBars = 0
+                val g = analyze(d, d.cap - SR * 8, d.cap, bpm, span = 1.5)
+                d.beatFrames = g?.beatFrames ?: (60.0 * SR / bpm); d.hint = bpm; d.dbRef = f; d.phraseSeen = -1; d.phraseDone = false; d.phraseBars = 0
                 d.cue1 = if (d.start0 >= 0) firstBar(d.start0, f, d.beatFrames) else f
-                out("tempo ${d.name}: ${"%.2f".format(bpm)} BPM by the beat tracker, its loops from its downbeat")
+                out("tempo ${d.name}: ${"%.2f".format(60.0 * SR / d.beatFrames)} BPM (the beat tracker said ${"%.1f".format(bpm)}), its loops from its first bar")
             }
             "stop" -> running = false
         }

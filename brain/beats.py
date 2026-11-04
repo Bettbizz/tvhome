@@ -40,6 +40,6 @@ def track(pcm16, sr):
     on = [i for i in idx if i % max(1, bpb) == common and i < len(beats) - 2]
     if not on:
         return {"error": "no whole bar"}
-    ibi = float(np.median(np.diff(beats)))
+    ibi = float(np.polyfit(np.arange(len(beats)), beats, 1)[0]) if len(beats) >= 8 else float(np.median(np.diff(beats)))
     return {"ref": round(float(beats[on[-1]]), 3), "conf": round(float(conf), 2), "beats_per_bar": bpb,
             "bpm": round(60.0 / ibi, 2) if ibi > 0 else 0, "downbeats": int(len(downbeats)), "beats": int(len(beats))}
