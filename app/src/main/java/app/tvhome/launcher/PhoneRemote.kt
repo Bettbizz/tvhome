@@ -370,7 +370,7 @@ internal object PhoneRemote {
             "song" -> if (!DjSet.running) {
                 val t = DjSet.Track(q["u"] ?: return, q["t"] ?: "", q["ar"] ?: "")
                 DjRecent.add(app, t)
-                onMain { DjSet.startFrom(app, t) }
+                onMain { DjSet.startFrom(app, t, keepGenres = q["keep"] == "1") }
             }
             "genre" -> {
                 val id = q["id"]?.toLongOrNull() ?: return

@@ -145,6 +145,7 @@ internal object DjSet {
     private var stream: AdbShellStream? = null
 
     @Volatile private var genreLocked = false
+    @Volatile private var keptGenres = false                     // the set started from a song keeps the genres you chose
 
     /** An Amapiano changeover: Amapiano chosen as the genre, or both songs Amapiano. */
     private fun amapiano(a: Track?, b: Track): Boolean {
@@ -214,9 +215,14 @@ internal object DjSet {
         }.start()
     }
 
-    /** A set that starts with one song you chose and grows from it (its riddim, its artist, related artists). */
-    fun startFrom(ctx: Context, seed: Track) {
+    /**
+     * A set that starts with one song you chose and grows from it (its riddim, its artist, related artists).
+     * keepGenres: the genres you chose stay (the song only starts the set: no switch to its genre, no riddim run from it).
+     */
+    fun startFrom(ctx: Context, seed: Track, keepGenres: Boolean = false) {
         val a = ctx.applicationContext
+        keptGenres = keepGenres && DjMusic.chosenGenres(a).isNotEmpty()
+        if (keptGenres) genreLocked = true
         begin(a, seed.title, listOf(seed), seed)
     }
 
@@ -665,7 +671,7 @@ internal object DjSet {
                 // and the catalogue over both: Deezer can file a riddim song under Pop
                 // ...but only the song a set starts from: mid-set, a reggae song let into an R&B set (no Deezer genre) took
                 // the whole set into Congo Man Riddim
-                val allowed = (mix && chosenRiddim != null) || DjMusic.riddimsAllowed(a) || (mix && (DjRiddim.onCatalogue(a, t) || DjMusic.isReggae(a, t)))
+                val allowed = (mix && chosenRiddim != null) || DjMusic.riddimsAllowed(a) || (mix && !keptGenres && (DjRiddim.onCatalogue(a, t) || DjMusic.isReggae(a, t)))
                 if (known == null && allowed) {
                     // the riddim name with the most songs (counted on Deezer), then its songs on Spotify
                     // the riddim you picked, else the name the song is best known under
