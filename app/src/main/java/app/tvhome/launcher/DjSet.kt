@@ -536,7 +536,7 @@ internal object DjSet {
                 val ref = r.optDouble("ref", -1.0); val conf = r.optDouble("conf", 0.0); val bpb = r.optInt("beats_per_bar")
                 Log.i(TAG, "beat tracker: $title: ${r.optInt("downbeats")} downbeats, $bpb beats a bar, ${r.optDouble("bpm")} BPM, agreement ${"%.2f".format(conf)}")
                 // its tempo has to agree with the engine's (a double-time reading puts its "bars" two beats long)
-                val heard = d.beatBpm; val tb = r.optDouble("bpm", 0.0)
+                val heard = d.beatBpm.takeIf { it > 0 } ?: d.track?.measured ?: 0.0; val tb = r.optDouble("bpm", 0.0)
                 val sameTempo = heard > 0 && tb > 0 && abs(ln(tb / heard)) < 0.06
                 // a 4:3 or 3:2 gap with the tracker sure of it: the engine's reading was held to a wrong listed tempo (Nonini's
                 // We Kamu, listed 136, read 134.8, really 103), so the tracker's tempo wins. Not 2:1: that was its own
@@ -1020,9 +1020,6 @@ internal object DjSet {
                 refresh(other, 1_000)
                 if (other.playing && other.track?.uri == next?.uri && other.progressMs > PREROLL_MS) {
                     send(matchCmd(cur, other))
-                    // the coming song's bar one by the beat tracker, from what it has played so far, while it waits for the
-                    // loop start: the engine moves it onto its real bar one if the answer comes before the blend
-                    askGrid(other, (other.progressMs / 1000).toInt().coerceIn(8, 30))
                     setState(State.MATCHING)
                 } else if (now - stateSince > 30_000) {
                     Log.w(TAG, "next song didn't start on deck ${other.name}")
@@ -1105,6 +1102,17 @@ internal object DjSet {
         send("mix ${cur.name} ${other.name} $style $bars $fx $inMs ${if (clash) 1 else 0}")
         mixStartAt = SystemClock.uptimeMillis() + inMs + wait
         playDrop(inMs)
+        // the coming song's bar one by the beat tracker, 4.5 s before the blend (it answers in ~2-3 s), from all it has
+        // played so far: the engine moves it onto its real bar one while it's still silent. A clip under 10 s isn't asked
+        // (8 s came back as 3/4 at 150 BPM)
+        if (matchedOk && style == "blend") {
+            val delay = (inMs + wait - 4_500).coerceAtLeast(0)
+            val uri = other.track?.uri
+            main.postDelayed({
+                val p = other.progressMs + (SystemClock.uptimeMillis() - other.progressAt)
+                if (other.track?.uri == uri && state == State.MIXING && p >= 10_000) askGrid(other, (p / 1000).toInt().coerceAtMost(30))
+            }, delay)
+        }
         lastStyle = style
         mixLen = inMs + wait + when (style) {
             "blend" -> (bars * barSec * 1000).toLong(); "quick" -> (8 * barSec * 1000).toLong(); "cut" -> (2 * barSec * 1000).toLong()

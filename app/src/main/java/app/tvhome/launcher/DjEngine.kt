@@ -899,7 +899,9 @@ object DjEngine {
                 val ms = ((db - d.pos) / rate * 1000 / SR).toLong()
                 // cue 1 of a song that started on its own (the first of a set): its first bar after the sound starts
                 if (d.cue1 == -1.0 && locked) {
-                    d.cue1 = if (d.start0 < 0) -2.0 else firstBar(d.start0, onBar(d, g.downbeat, g.beatFrames), g.beatFrames)
+                    // (its sound start not seen, e.g. it came in during a silence: from a downbeat all the same, the sections
+                    // then say where its loops start)
+                    d.cue1 = if (d.start0 < 0) onBar(d, g.downbeat, g.beatFrames) else firstBar(d.start0, onBar(d, g.downbeat, g.beatFrames), g.beatFrames)
                 }
                 // ms to its next loop start, so the set can put a changeover there (-1: not known)
                 val toLoop = if (d.cue1 >= 0) ((db - d.pos + Math.floorMod(-Math.round((db - d.cue1) / bar), 8L) * bar) / rate * 1000 / SR).toLong() else -1L
