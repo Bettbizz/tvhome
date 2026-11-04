@@ -547,7 +547,9 @@ internal object DjSet {
                 // near 103; only 2:1 stays ours (its own double time). Its beats count even when it reads 2 beats a bar (Nasinzia II: 86, ours 114.7 from a
                 // listed 117)
                 val misread = !sameTempo && conf >= 0.9 && (bpb == 4 || bpb == 2) && r.optInt("downbeats") >= 8 &&
-                    ratio in 0.6..1.6 && abs(ln(ratio)) >= 0.06
+                    // only a metrical misread (4:3, 3:2), ours held by a wrong listed tempo: it read Weka Weka 102.8, sure of
+                    // it, while the blend at our 91.6 held 41 ms all through
+                    listOf(0.75, 4.0 / 3, 2.0 / 3, 1.5).any { abs(ln(ratio / it)) < 0.04 }
                 if (misread) {
                     Log.i(TAG, "beat tracker: $title is ${"%.1f".format(tb)} BPM, the engine heard ${"%.1f".format(heard)}: the tracker's tempo wins")
                     main.post { if (d.track?.uri == uri) {
