@@ -356,8 +356,10 @@ def ai_note(key, note_json):
 def beat_track(key, clip_json):
     """Gradio API function: {"sr", "pcm": base64 16-bit mono} -> the clip's bar one by Beat This! (see beats.py)."""
     import base64
+    import time
     if not API_KEY or key != API_KEY:
         return json.dumps({"error": "bad key"})
+    songpool.busy_until[0] = time.time() + 90           # the pool walk gives way: with it running answers took 16-19 s
     try:
         c = json.loads(clip_json)
         return json.dumps(beats.track(base64.b64decode(c["pcm"]), int(c.get("sr", 16000))))
