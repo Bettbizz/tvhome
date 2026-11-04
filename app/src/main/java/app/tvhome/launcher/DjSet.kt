@@ -536,7 +536,15 @@ internal object DjSet {
                 // its tempo has to agree with the engine's (a double-time reading puts its "bars" two beats long)
                 val heard = d.beatBpm; val tb = r.optDouble("bpm", 0.0)
                 val sameTempo = heard > 0 && tb > 0 && abs(ln(tb / heard)) < 0.06
-                if (!sameTempo) Log.i(TAG, "beat tracker: $title read at ${"%.1f".format(tb)} BPM, the engine hears ${"%.1f".format(heard)}: not used")
+                // a 4:3 or 3:2 gap with the tracker sure of it: the engine's reading was held to a wrong listed tempo (Nonini's
+                // We Kamu, listed 136, read 134.8, really 103), so the tracker's tempo wins. Not 2:1: that was its own
+                // double-time reading (176 for an 88 BPM one-drop)
+                val ratio = if (heard > 0 && tb > 0) tb / heard else 0.0
+                val misread = !sameTempo && conf >= 0.9 && bpb == 4 && listOf(0.75, 4.0 / 3, 2.0 / 3, 1.5).any { abs(ln(ratio / it)) < 0.03 }
+                if (misread) {
+                    Log.i(TAG, "beat tracker: $title is ${"%.1f".format(tb)} BPM, the engine heard ${"%.1f".format(heard)}: the tracker's tempo wins")
+                    main.post { if (d.track?.uri == uri) { d.track?.bpm = tb; send("tempo ${d.name} ${"%.2f".format(java.util.Locale.US, tb)} ${start + (ref * 48000).toLong()}") } }
+                } else if (!sameTempo) Log.i(TAG, "beat tracker: $title read at ${"%.1f".format(tb)} BPM, the engine hears ${"%.1f".format(heard)}: not used")
                 if (ref >= 0 && conf >= 0.7 && bpb == 4 && sameTempo) main.post { if (d.track?.uri == uri) send("grid ${d.name} ${start + (ref * 48000).toLong()}") }
             } catch (e: Exception) { Log.w(TAG, "beat tracker: $e") }
         }.start()

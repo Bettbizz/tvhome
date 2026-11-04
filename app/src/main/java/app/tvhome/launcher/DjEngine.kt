@@ -399,6 +399,16 @@ object DjEngine {
             "local" -> outTrack?.setVolume(if (c.getOrNull(1) == "0") 0f else 1f)
             // a downbeat of a deck's song by the Space's beat tracker (from a clip, see clipServer): grid <a|b> <capture frame>
             "grid" -> deck(c.getOrNull(1))?.let { d -> c.getOrNull(2)?.toDoubleOrNull()?.let { regrid(d, it) } }
+            // the song's real tempo when our reading was a 4:3 or 3:2 misread (Deezer's figure held it there): tempo <a|b>
+            // <bpm as recorded> <capture frame of a downbeat>; its loops count from that downbeat until its sections say
+            "tempo" -> synchronized(lock) {
+                val d = deck(c.getOrNull(1)) ?: return
+                val bpm = c.getOrNull(2)?.toDoubleOrNull()?.takeIf { it in 60.0..200.0 } ?: return
+                val f = c.getOrNull(3)?.toDoubleOrNull() ?: return
+                if (t0 > 0 && (d === mixFrom || d === mixTo)) return    // not under a changeover already placed
+                d.beatFrames = 60.0 * SR / bpm; d.hint = bpm; d.dbRef = f; d.cue1 = f; d.phraseSeen = -1
+                out("tempo ${d.name}: ${"%.2f".format(bpm)} BPM by the beat tracker, its loops from its downbeat")
+            }
             "stop" -> running = false
         }
     }
