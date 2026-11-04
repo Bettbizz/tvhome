@@ -108,6 +108,7 @@ object DjEngine {
         val mid = Auto(1.0)                           // mid band (voices, chords, the melody)
         val high = Auto(1.0)                          // top band (> 2.5 kHz: hats, shakers)
         val eq = FloatArray(32)                       // the crossovers' filter state (8 biquads x 2 channels)
+        var eqMix = 0f                                // 0 plain, 1 through the crossovers (only around a changeover: they cost)
         var pitchLock = false                         // key lock at any speed: kept at its own pitch, in tune with the other song
         var dbRef = -1.0                              // capture frame of a downbeat by the Space's beat tracker (-1: none)
         // its sound through the song, for where its sections change: pitch classes and band levels every 80 ms
@@ -171,6 +172,7 @@ object DjEngine {
         val b1 = (if (high) -(1 + cw) else 1 - cw) / a0
         return Biquad(b0.toFloat(), b1.toFloat(), b0.toFloat(), (-2 * cw / a0).toFloat(), ((1 - al) / a0).toFloat())
     }
+    private const val EQ_STEP = 1f / 960
     private val lo1 = butter(200.0, false); private val hi1 = butter(200.0, true)
     private val lo2 = butter(2500.0, false); private val hi2 = butter(2500.0, true)
     /** One biquad (transposed direct form II) on state s[k], s[k + 1]. */
@@ -1489,6 +1491,9 @@ object DjEngine {
                     d.corr += (d.corrT - d.corr) * 0.02                  // glide (10 ms blocks: ~0.5 s)
                     var sum = 0.0
                     val haveSound = d.cap - d.pos > BLOCK * 3 && d.pos >= 0 && !d.priming
+                    // the three-band crossovers run only while the deck is in a changeover (eased in and out over 20 ms):
+                    // on the real-time thread all song long they took processor time the screen needed
+                    val eqWant = d === mixTo || d === mixFrom
                     for (i in 0 until BLOCK) {
                         val clock = outClock + i
                         val g = sin(d.x.at(clock) * PI / 2).toFloat()
@@ -1504,6 +1509,8 @@ object DjEngine {
                             if (stretch) d.ws.reset() else d.leaveFade = WS_HOP
                             d.stretching = stretch
                         }
+                        if (eqWant) { if (d.eqMix < 1f) d.eqMix = min(1f, d.eqMix + EQ_STEP) }
+                        else if (d.eqMix > 0f) { d.eqMix = max(0f, d.eqMix - EQ_STEP); if (d.eqMix == 0f) d.eq.fill(0f) }
                         val useWs = d.stretching || d.leaveFade > 0
                         var wl = 0f; var wr = 0f
                         if (useWs && haveSound) {
@@ -1511,8 +1518,10 @@ object DjEngine {
                             wl = d.ws.out[2 * d.ws.outIdx]; wr = d.ws.out[2 * d.ws.outIdx + 1]; d.ws.outIdx++
                         }
                         if (haveSound && g > 0f) {
-                            val bassG = d.bass.at(clock).toFloat()
-                            val midG = d.mid.at(clock).toFloat(); val highG = d.high.at(clock).toFloat()
+                            val eqW = d.eqMix
+                            val bassG = if (eqW > 0f) d.bass.at(clock).toFloat() else 1f
+                            val midG = if (eqW > 0f) d.mid.at(clock).toFloat() else 1f
+                            val highG = if (eqW > 0f) d.high.at(clock).toFloat() else 1f
                             val wet = d.fxWet.at(clock).toFloat()
                             val rs = d.reverbSend.at(clock).toFloat()
                             val es = d.echoSend.at(clock).toFloat()
@@ -1525,12 +1534,16 @@ object DjEngine {
                                     d.leaveFade > 0 -> { val f = d.leaveFade.toFloat() / WS_HOP; (if (ch == 0) wl else wr) * f + direct * (1 - f) }
                                     else -> direct
                                 }
-                                val s = d.eq; val k = ch * 16
-                                val low = bq(lo1, s, k + 2, bq(lo1, s, k, v))
-                                val up = bq(hi1, s, k + 6, bq(hi1, s, k + 4, v))
-                                val midB = bq(lo2, s, k + 10, bq(lo2, s, k + 8, up))
-                                val top = bq(hi2, s, k + 14, bq(hi2, s, k + 12, up))
-                                var o = low * bassG + midB * midG + top * highG
+                                var o = v
+                                if (eqW > 0f) {
+                                    val s = d.eq; val k = ch * 16
+                                    val low = bq(lo1, s, k + 2, bq(lo1, s, k, v))
+                                    val up = bq(hi1, s, k + 6, bq(hi1, s, k + 4, v))
+                                    val midB = bq(lo2, s, k + 10, bq(lo2, s, k + 8, up))
+                                    val top = bq(hi2, s, k + 14, bq(hi2, s, k + 12, up))
+                                    val f = low * bassG + midB * midG + top * highG
+                                    o = if (eqW >= 1f) f else v + (f - v) * eqW
+                                }
                                 if (hc > 1.0) { d.hp[ch] += hpA * (o - d.hp[ch]); o -= d.hp[ch] }   // filter-out
                                 val pre = effect(d, ch, o, wet, clock) * rg
                                 o = pre * g

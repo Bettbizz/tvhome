@@ -522,7 +522,7 @@ internal object DjSet {
         val title = d.track?.title
         Thread {
             try {
-                val (start, pcm) = clip(d.name, 30) ?: return@Thread
+                val (start, pcm) = clip(d.name, 24) ?: return@Thread
                 if (pcm.size < 16000 * 2 * 10) return@Thread
                 val r = DjBrain.beats(a, pcm, 16000) ?: return@Thread
                 val ref = r.optDouble("ref", -1.0); val conf = r.optDouble("conf", 0.0); val bpb = r.optInt("beats_per_bar")
