@@ -786,8 +786,10 @@ object DjEngine {
         // compared 35 s ahead every reading of its drums fell outside them ("couldn't read the drums", blends 256 ms apart)
         val lagA = (from.cap - from.pos) / (from.rate.at(outClock) * (1 + from.corr))
         val lagB = (to.cap - to.pos) / r
+        // (the playing song far behind its capture: the new song's earlier bars instead, its drums repeat bar to bar; its own
+        // part of the comparison must lie in its kept onsets too)
         val bars = floor(min(lagB - SR * 1.2, lagB - lagA + SR * 20.0) / barOut)
-        if (bars < 1) return false
+        if (bars * barOut < lagB - lagA - SR * 8.0) return false
         lockNarrow = false
         var e = drumOffset(from, to, barOut / 8, bars * barOut) ?: return false
         val near = lastBest; val nearPeak = lastPeak
