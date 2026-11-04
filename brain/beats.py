@@ -22,7 +22,7 @@ def _get():
 def track(pcm16, sr):
     """{"ref": a downbeat (s from the clip's start), "conf": how many downbeats agree with it, "beats_per_bar", "bpm"}."""
     y = np.frombuffer(pcm16, dtype="<i2").astype(np.float32) / 32768.0
-    if len(y) < sr * 8:
+    if len(y) < sr * 6:
         return {"error": "clip too short"}
     with _lock:
         beats, downbeats = _get()(y, sr)

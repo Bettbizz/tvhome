@@ -114,6 +114,8 @@ object DjEngine {
         // its sound through the song, for where its sections change: pitch classes and band levels every 80 ms
         val feat = FloatArray(FEAT_MAX * FEAT_DIM); var featN = 0; var featFrom = 0L; var featNext = 0L
         var phraseSeen = -1; var phraseAt = 0L; var phraseDone = false
+        var start0 = -1.0                             // capture frame where its song's sound starts (-1: not seen)
+        var phraseBars = 0                            // its loops start this many bars after its first bar (its sections)
         val rate = Auto(1.0)                          // playback speed (match, glide back)
         var corr = 0.0; var integ = 0.0               // phase-lock speed correction while blending
         var corrT = 0.0                               // the correction it glides to
@@ -359,7 +361,8 @@ object DjEngine {
                     c.getOrNull(6)?.toLongOrNull() ?: 0, c.getOrNull(7) == "1")
             }
             "hint" -> deck(c.getOrNull(1))?.let { it.hint = c.getOrNull(2)?.toDoubleOrNull() ?: 0.0; it.beatFrames = 0.0; it.reports = 0; it.floor = it.cap; it.cue1 = -1.0
-                it.dbRef = -1.0; it.featN = 0; it.featFrom = it.cap; it.featNext = it.cap; it.phraseSeen = -1; it.phraseDone = false }
+                it.dbRef = -1.0; it.featN = 0; it.featFrom = it.cap; it.featNext = it.cap; it.phraseSeen = -1; it.phraseDone = false
+                it.start0 = -1.0; it.phraseBars = 0 }
             // a silent deck's tempo measured all the same: cue <a|b> <1|0>
             "cue" -> deck(c.getOrNull(1))?.let { it.cueing = c.getOrNull(2) == "1" }
             // speed a deck up (or set its speed) gradually: speed <a|b> <factor> <ms>; key lock keeps its pitch
@@ -406,7 +409,8 @@ object DjEngine {
                 val bpm = c.getOrNull(2)?.toDoubleOrNull()?.takeIf { it in 60.0..200.0 } ?: return
                 val f = c.getOrNull(3)?.toDoubleOrNull() ?: return
                 if (t0 > 0 && (d === mixFrom || d === mixTo)) return    // not under a changeover already placed
-                d.beatFrames = 60.0 * SR / bpm; d.hint = bpm; d.dbRef = f; d.cue1 = f; d.phraseSeen = -1
+                d.beatFrames = 60.0 * SR / bpm; d.hint = bpm; d.dbRef = f; d.phraseSeen = -1; d.phraseDone = false; d.phraseBars = 0
+                d.cue1 = if (d.start0 >= 0) firstBar(d.start0, f, d.beatFrames) else f
                 out("tempo ${d.name}: ${"%.2f".format(bpm)} BPM by the beat tracker, its loops from its downbeat")
             }
             "stop" -> running = false
@@ -638,6 +642,7 @@ object DjEngine {
         // where the new song's sound starts (its cue 1 is the first bar after it): up to 30 s back, Spotify can be slow
         val start = soundSince(to, capT - SR * 30) ?: run { out("nomatch silent"); return }
         if (capT - start < SR * 4) { out("nomatch short"); return }
+        if (to.start0 < 0) to.start0 = start.toDouble()
         val gF = analyze(from, capF - SR * 14, capF, bpmFrom) ?: run { out("nomatch no-beat-from"); return }
         val gT = analyze(to, max(start + SR / 4, capT - SR * 14), capT, bpmTo, preferNear = gF.bpm) ?: run { out("nomatch no-beat-to"); return }
         // one riddim, one tempo, unless they read really apart (other recordings): a single song's reading wobbles by
@@ -703,6 +708,9 @@ object DjEngine {
                 c1 = dT
             }
             to.cue1 = c1
+            val how = if (dT == c1 && abs(c1 - firstBar(start.toDouble(), gT.downbeat, gT.beatFrames)) < barW / 2) "from its first bar"
+                else if (Math.floorMod(Math.round((dT - c1) / barW), 8L) == 0L) "from a later loop start" else "from a bar inside a loop (its first bar was gone)"
+            out("entry ${to.name}: $how, onto ${if (phrase && from.cue1 >= 0) "a loop start" else "a bar"} of ${from.name}")
             val posT = dT - r * inOut
             if (posT < capT - RING + SR) { out("nomatch buffer"); return }
             to.pos = posT
@@ -867,6 +875,7 @@ object DjEngine {
             for (d in decks) try {
                 val cap = d.cap
                 features(d)
+                if (d.start0 < 0 && d.floor / BLOCK > d.envBlocks - ENV + 1) soundSince(d, d.floor)?.let { d.start0 = it.toDouble() }
                 if (d.level < 0.01 && d.x.at(outClock) <= 0.0 && !d.cueing) continue
                 // the tempo is measured once (around the song's reference BPM) and then locked: later readings only
                 // nudge it (within 0.5 BPM, smoothed), so the hub doesn't wander and the hands keep a steady bar
@@ -890,13 +899,7 @@ object DjEngine {
                 val ms = ((db - d.pos) / rate * 1000 / SR).toLong()
                 // cue 1 of a song that started on its own (the first of a set): its first bar after the sound starts
                 if (d.cue1 == -1.0 && locked) {
-                    val s0 = soundSince(d, d.floor)
-                    if (s0 == null || cap - s0 > SR * 14) d.cue1 = -2.0 else {
-                        var c = onBar(d, g.downbeat, g.beatFrames)
-                        while (c - bar >= s0 - g.beatFrames / 2) c -= bar
-                        while (c < s0 - g.beatFrames / 2) c += bar
-                        d.cue1 = c
-                    }
+                    d.cue1 = if (d.start0 < 0) -2.0 else firstBar(d.start0, onBar(d, g.downbeat, g.beatFrames), g.beatFrames)
                 }
                 // ms to its next loop start, so the set can put a changeover there (-1: not known)
                 val toLoop = if (d.cue1 >= 0) ((db - d.pos + Math.floorMod(-Math.round((db - d.cue1) / bar), 8L) * bar) / rate * 1000 / SR).toLong() else -1L
@@ -991,16 +994,37 @@ object DjEngine {
         return f + (if (k == 3) -beat else k * beat)
     }
 
+    /** The first bar line on a grid (a downbeat `phase`) at or after a song's sound starts (half a beat of pickup allowed). */
+    private fun firstBar(start: Double, phase: Double, beat: Double): Double {
+        val bar = 4 * beat; val lo = start - beat / 2
+        return phase - floor((phase - lo) / bar) * bar
+    }
+
+    /**
+     * The beat tracker's bar one for a deck. The song coming in, still silent before its blend: moved by whole beats so
+     * its real bar one (not our guess, a beat or two off on most Genge) is what meets the playing song's loop start, the
+     * drums staying where the alignment put them. Any other: its loops counted again from its first bar on those bars.
+     */
     private fun regrid(d: Deck, f: Double) {
         synchronized(lock) {
             d.dbRef = f
-            if (d.cue1 >= 0 && d.beatFrames > 0 && t0 < 0) {
-                val c = onBar(d, d.cue1, d.beatFrames)
-                if (abs(c - d.cue1) > d.beatFrames / 2) {
-                    out("grid ${d.name}: bar one moved ${Math.round((c - d.cue1) / d.beatFrames)} beat(s), by the beat tracker")
-                    d.cue1 = c
-                } else out("grid ${d.name}: the beat tracker agrees on bar one")
+            if (d.cue1 < 0 || d.beatFrames <= 0) return
+            val beat = d.beatFrames
+            if (d === mixTo && d.held && t0 > outClock + SR / 2) {
+                var c = onBar(d, d.cue1, beat)
+                if (d.start0 >= 0 && c < d.start0 - beat / 2) c += 4 * beat
+                val shift = c - d.cue1
+                if (abs(shift) < beat / 2) { out("grid ${d.name}: the beat tracker agrees on bar one of the song coming in"); return }
+                if (d.pos + shift >= d.cap - LAG || d.pos + shift < d.cap - RING + SR) { out("grid ${d.name}: bar one is ${Math.round(shift / beat)} beat(s) off, but the buffer can't take the move"); return }
+                d.pos += shift; d.cue1 = c
+                out("grid ${d.name}: the song coming in moved ${Math.round(shift / beat)} beat(s) so its bar one meets the loop start (${(t0 - outClock) * 1000 / SR} ms before the blend)")
+                return
             }
+            if (t0 > 0 && d === mixFrom) return                  // its changeover is already placed on its loops
+            val c = if (d.start0 >= 0) firstBar(d.start0, f, beat) + d.phraseBars * 4 * beat else onBar(d, d.cue1, beat)
+            if (abs(c - d.cue1) > beat / 2) out("grid ${d.name}: loops now from bar one by the beat tracker (${Math.round((c - d.cue1) / beat)} beat(s))")
+            else out("grid ${d.name}: the beat tracker agrees on bar one")
+            d.cue1 = c
         }
     }
 
@@ -1218,6 +1242,7 @@ object DjEngine {
         synchronized(lock) {
             if (t0 > 0) return                                   // a changeover is already placed on its loops
             d.cue1 += c * bar
+            d.phraseBars = (d.phraseBars + c) % 8
         }
         d.phraseSeen = 0; d.phraseDone = true
         out("phrase ${d.name}: its sections change on bar ${c + 1} of its loops (clarity $cl): its loops now count from there")

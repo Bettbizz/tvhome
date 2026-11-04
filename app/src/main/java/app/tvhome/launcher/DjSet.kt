@@ -521,16 +521,18 @@ internal object DjSet {
      * captured it go up (16 kHz mono, ~1 MB), its downbeats come back, and the engine moves its bar one onto theirs
      * when it was a beat or two off. Only a clear answer in 4/4 is passed on.
      */
-    private fun askGrid(d: Deck) {
+    private fun askGrid(d: Deck, sec: Int = 24) {
         val a = app ?: return
         if (!DjBrain.useBrain(a)) return
         val uri = d.track?.uri ?: return
         val title = d.track?.title
         Thread {
             try {
-                val (start, pcm) = clip(d.name, 24) ?: return@Thread
-                if (pcm.size < 16000 * 2 * 10) return@Thread
+                val asked = SystemClock.uptimeMillis()
+                val (start, pcm) = clip(d.name, sec) ?: return@Thread
+                if (pcm.size < 16000 * 2 * 7) return@Thread
                 val r = DjBrain.beats(a, pcm, 16000) ?: return@Thread
+                Log.i(TAG, "beat tracker: answered in ${SystemClock.uptimeMillis() - asked} ms (${pcm.size / 32000} s clip)")
                 val ref = r.optDouble("ref", -1.0); val conf = r.optDouble("conf", 0.0); val bpb = r.optInt("beats_per_bar")
                 Log.i(TAG, "beat tracker: $title: ${r.optInt("downbeats")} downbeats, $bpb beats a bar, ${r.optDouble("bpm")} BPM, agreement ${"%.2f".format(conf)}")
                 // its tempo has to agree with the engine's (a double-time reading puts its "bars" two beats long)
@@ -970,7 +972,7 @@ internal object DjSet {
                 // never more than the rise allowed in one go, whatever the held tempo says (113 -> 117.5 was heard)
                 val climb = faster && nextBpm / heardNow <= 1.04 && nextBpm - heardNow <= TEMPO_RISE + 0.2 &&
                     (tempoLimit() <= 0 || nextBpm <= tempoLimit())
-                val lead = PREROLL_MS + (if (cur.chorusEndMs > 0) 5_000 else 0) + (if (cur.mixSnapped) 5_000 else 0) + (if (climb) speedUpMs(heardNow, nextBpm) else 0)
+                val lead = PREROLL_MS + (if (cur.chorusEndMs > 0) 5_000 else 0) + (if (cur.mixSnapped) 11_000 else 0) + (if (climb) speedUpMs(heardNow, nextBpm) else 0)
                 // (a loop-start handover starts the next song 5 s sooner: Spotify's start and the 8 s the engine needs would
                 // otherwise land just past that loop start, and the changeover would wait a whole loop for the next one)
                 val due = cur.mixAtMs > 0 && progress >= cur.mixAtMs - lead
@@ -1018,6 +1020,9 @@ internal object DjSet {
                 refresh(other, 1_000)
                 if (other.playing && other.track?.uri == next?.uri && other.progressMs > PREROLL_MS) {
                     send(matchCmd(cur, other))
+                    // the coming song's bar one by the beat tracker, from what it has played so far, while it waits for the
+                    // loop start: the engine moves it onto its real bar one if the answer comes before the blend
+                    askGrid(other, (other.progressMs / 1000).toInt().coerceIn(8, 30))
                     setState(State.MATCHING)
                 } else if (now - stateSince > 30_000) {
                     Log.w(TAG, "next song didn't start on deck ${other.name}")
