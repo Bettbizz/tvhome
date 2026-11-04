@@ -264,6 +264,14 @@ internal object DjMusic {
             listOf(1.0, 2.0, 3.0, 4.0).asSequence()
                 .map { tol -> withBpm.filter { val d = it.second - now; d <= maxUp && d >= -tol }.map { it.first } }
                 .firstOrNull { it.isNotEmpty() }?.also { p -> inReach = true; Log.i(TAG, "tempo ${"%.1f".format(now)}: ${p.size} songs within reach") }
+                // none: songs whose listed tempo looks a 4:3 or 3:4 misread of one in reach (Genge listed at 133-136 plays
+                // near 100; the beat tracker caught it on the songs that played), taken at that tempo; the tracker checks
+                // each again once it plays
+                ?: withBpm.mapNotNull { (t, b) -> listOf(b * 0.75, b * 4.0 / 3).map { fold(it) }.firstOrNull { val d = it - now; d <= maxUp && d >= -4.0 }?.let { t to it } }
+                    .takeIf { it.isNotEmpty() }?.also { p ->
+                        inReach = true; p.forEach { (t, b) -> t.bpm = b }
+                        Log.i(TAG, "tempo ${"%.1f".format(now)}: ${p.size} songs within reach if their listed tempo is a 4:3 misread")
+                    }?.map { it.first }
                 // none within reach: the closest ones, not any song (a faster one costs more: it can't be matched)
                 ?: withBpm.sortedBy { (_, b) -> if (b <= now) now - b else (b - now) * 3 }.take(3).map { it.first }
                     .also { p -> inReach = false; Log.i(TAG, "tempo ${"%.1f".format(now)}: none within reach, the ${p.size} closest") }.ifEmpty { left }
