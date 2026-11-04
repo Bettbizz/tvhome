@@ -233,6 +233,7 @@ internal object DjSet {
         DjDeck.holdMain(ctx)
         pool.clear(); pool.addAll(tracks)
         played.clear(); playedNames.clear(); playedLog.clear(); riddimQueue.clear(); riddimsDone.clear(); riddimChecked = null; playedKeys.clear()
+        restorePlayed(ctx.applicationContext)
         riddimMix = false; nextRiddim = null; findingRiddim = false
         seedUri = seed?.uri
         decks.forEach { it.track = null; it.device = null; it.playing = false; it.mixAtMs = 0 }
@@ -732,6 +733,28 @@ internal object DjSet {
     private fun markPlayed(t: Track) {
         played.add(t.uri); playedNames.add(nameKey(t))
         playedLog.addLast(Triple(SystemClock.uptimeMillis(), t.uri, nameKey(t)))
+        app?.let { a ->
+            val p = a.getSharedPreferences("dj_set", Context.MODE_PRIVATE)
+            val arr = try { org.json.JSONArray(p.getString("played_log", "[]")) } catch (_: Exception) { org.json.JSONArray() }
+            arr.put(org.json.JSONArray().put(System.currentTimeMillis()).put(t.uri).put(nameKey(t)))
+            val keep = org.json.JSONArray(); for (i in maxOf(0, arr.length() - 150) until arr.length()) keep.put(arr.get(i))
+            p.edit().putString("played_log", keep.toString()).apply()
+        }
+    }
+
+    /** The songs played in the last hour, by this set or one stopped since (a restart doesn't bring them back). */
+    private fun restorePlayed(a: Context) {
+        val arr = try { org.json.JSONArray(a.getSharedPreferences("dj_set", Context.MODE_PRIVATE).getString("played_log", "[]")) } catch (_: Exception) { return }
+        val now = System.currentTimeMillis(); val up = SystemClock.uptimeMillis()
+        for (i in 0 until arr.length()) {
+            val e = arr.optJSONArray(i) ?: continue
+            val ago = now - e.optLong(0)
+            if (ago < 0 || ago > REPEAT_MS) continue
+            val uri = e.optString(1); val name = e.optString(2)
+            played.add(uri); if (name.isNotEmpty()) playedNames.add(name)
+            playedLog.addLast(Triple(up - ago, uri, name))
+        }
+        if (played.isNotEmpty()) Log.i(TAG, "set: ${played.size} songs played in the last hour stay out")
     }
 
     /** Songs played over an hour ago may play again. */
@@ -1105,11 +1128,11 @@ internal object DjSet {
         send("mix ${cur.name} ${other.name} $style $bars $fx $inMs ${if (clash) 1 else 0}")
         mixStartAt = SystemClock.uptimeMillis() + inMs + wait
         playDrop(inMs)
-        // the coming song's bar one by the beat tracker, 4.5 s before the blend (it answers in ~2-3 s), from all it has
+        // the coming song's bar one by the beat tracker, 6.5 s before the blend (it answers in 2-8 s), from all it has
         // played so far: the engine moves it onto its real bar one while it's still silent. A clip under 10 s isn't asked
         // (8 s came back as 3/4 at 150 BPM)
         if (matchedOk && style == "blend") {
-            val delay = (inMs + wait - 4_500).coerceAtLeast(0)
+            val delay = (inMs + wait - 6_500).coerceAtLeast(0)
             val uri = other.track?.uri
             main.postDelayed({
                 val p = other.progressMs + (SystemClock.uptimeMillis() - other.progressAt)
