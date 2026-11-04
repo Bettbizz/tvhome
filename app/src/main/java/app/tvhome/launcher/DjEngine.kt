@@ -645,7 +645,22 @@ object DjEngine {
         if (capT - start < SR * 4) { out("nomatch short"); return }
         if (to.start0 < 0) to.start0 = start.toDouble()
         val gF = analyze(from, capF - SR * 14, capF, bpmFrom) ?: run { out("nomatch no-beat-from"); return }
-        val gT = analyze(to, max(start + SR / 4, capT - SR * 14), capT, bpmTo, preferNear = gF.bpm) ?: run { out("nomatch no-beat-to"); return }
+        var gT = analyze(to, max(start + SR / 4, capT - SR * 14), capT, bpmTo, preferNear = gF.bpm) ?: run { out("nomatch no-beat-to"); return }
+        // read 4:3 or 3:2 off the playing song: a listed tempo can hold the reading there (Furahia, listed ~134, read 134.7
+        // after a 102 BPM song: a cut). Measured near the playing song's tempo too, and taken if it fits about as well
+        run {
+            val heardF = gF.bpm * from.rate.at(outClock) * (1 + from.corr)
+            val q = gT.bpm / heardF
+            if (!sameRiddim && listOf(4.0 / 3, 0.75, 1.5, 2.0 / 3).any { abs(ln(q / it)) < 0.04 }) {
+                val w0 = max(start + SR / 4, capT - SR * 14)
+                val base = analyze(to, w0, capT, gT.bpm, span = 0.5)
+                val alt = analyze(to, w0, capT, heardF, span = 2.5)
+                if (base != null && alt != null && alt.score >= base.score * 0.85) {
+                    out("tempo ${to.name}: read ${"%.1f".format(alt.bpm)} near the playing song, not ${"%.1f".format(gT.bpm)} (fit ${"%.2f".format(alt.score / base.score)})")
+                    gT = alt
+                }
+            }
+        }
         // one riddim, one tempo, unless they read really apart (other recordings): a single song's reading wobbles by
         // 4 % (Mari-Wanna read 76.7, 79.6 and 83.1 on the 80 BPM Congo Man riddim), and at 3 % this sped the next song
         // up to a misreading and everything went out of sync
