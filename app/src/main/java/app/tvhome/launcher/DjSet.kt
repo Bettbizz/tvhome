@@ -37,6 +37,7 @@ internal object DjSet {
         var bpm: Double? = null      // null: not looked up yet; 0: unknown
         var riddim: String? = null   // the riddim it is on, once known
         var measured: Double? = null // tempo the engine measured when beatmatching it
+        var matchedIn = false        // came in on a beatmatched blend: its tempo is proven against the song before
     }
 
     /** What the DJ screensaver draws for each deck. */
@@ -546,7 +547,9 @@ internal object DjSet {
                 // ...and any other clear gap with it sure (8+ downbeats agreeing): Genge read 89-93 near its listed tempo plays
                 // near 103; only 2:1 stays ours (its own double time). Its beats count even when it reads 2 beats a bar (Nasinzia II: 86, ours 114.7 from a
                 // listed 117)
-                val misread = !sameTempo && conf >= 0.9 && (bpb == 4 || bpb == 2) && r.optInt("downbeats") >= 8 &&
+                // (never for a song that came in on a beatmatched blend: Bless Ma Room blended at 110 with the drums 11 ms
+                // apart, then the tracker called it 146)
+                val misread = !sameTempo && d.track?.matchedIn != true && conf >= 0.9 && (bpb == 4 || bpb == 2) && r.optInt("downbeats") >= 8 &&
                     // only a metrical misread (4:3, 3:2), ours held by a wrong listed tempo: it read Weka Weka 102.8, sure of
                     // it, while the blend at our 91.6 held 41 ms all through
                     listOf(0.75, 4.0 / 3, 2.0 / 3, 1.5).any { abs(ln(ratio / it)) < 0.04 }
@@ -1134,6 +1137,7 @@ internal object DjSet {
         // clean blends end with an outro tail (echo out, filter out, or both) in the old song's last moments
         val fx = if (matchedOk) listOf("clean-echo", "clean-echo", "clean-filter", "clean-dub").random() else "none"
         send("mix ${cur.name} ${other.name} $style $bars $fx $inMs ${if (clash) 1 else 0}")
+        if (style == "blend" && matchedOk) other.track?.matchedIn = true
         mixStartAt = SystemClock.uptimeMillis() + inMs + wait
         playDrop(inMs)
         // the coming song's bar one by the beat tracker, 3.5 s after it's matched (it then has ~11 s; the tracker answers in
