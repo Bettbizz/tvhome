@@ -67,6 +67,10 @@ canvas{width:100%;display:block}
 </style></head><body>
 <header><b>BIZZFY TV</b><span id="front"></span></header>
 
+<div class="card"><div class="lbl"><span>Tell the TV</span></div>
+ <div style="display:flex;gap:8px"><input id="cmd" placeholder="Play some Nameless · Open YouTube · Louder" enterkeyhint="send" autocomplete="off" style="flex:1">
+ <button id="cmdMic" class="round" style="display:none" title="Speak">🎙</button><button id="cmdGo" style="flex:0 0 auto;min-width:70px">Go</button></div>
+ <div id="cmdOut" style="color:var(--dim);font-size:14px;margin-top:8px">Type it, or tap the mic on your keyboard and say it.</div></div>
 <div class="card"><div class="lbl"><span>Remote</span></div>
 <div class="remote">
  <div class="topkeys"><button class="round red" onclick="if(confirm('Turn the TV off?'))go('sleep')" title="Power"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></button>
@@ -299,4 +303,15 @@ setInterval(load,4000);setInterval(loadNow,3000);setInterval(loadDecks,1500);
 let tick=0;setInterval(()=>{tick++;const i=document.getElementById('sq');if((i&&document.activeElement===i)||sq)return;
  if(Date.now()<fastUntil||tick%5==0)loadDj()},1000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();loadNow();loadDj()}});
-</script></body></html>
+</script><script>
+(function(){
+ const box=document.getElementById('cmd'),out=document.getElementById('cmdOut'),mic=document.getElementById('cmdMic');
+ async function go(){const t=box.value.trim();if(!t)return;out.textContent='…';
+  try{const r=await (await fetch('/api/cmd?t='+encodeURIComponent(t))).json();out.textContent=r.reply;if(r.ok!==false)box.value=''}catch(e){out.textContent="Couldn't reach the TV"}}
+ document.getElementById('cmdGo').onclick=go;box.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();go();box.blur()}};
+ // the page's own mic only works over https (e.g. through Tailscale); otherwise the keyboard's mic does it
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(SR&&window.isSecureContext){mic.style.display='';mic.onclick=()=>{const r=new SR();r.lang='en-KE';r.onresult=e=>{box.value=e.results[0][0].transcript;go()};r.onerror=()=>{out.textContent='Mic not available: use the keyboard mic'};out.textContent='Listening…';r.start()}}
+})();
+</script>
+</body></html>

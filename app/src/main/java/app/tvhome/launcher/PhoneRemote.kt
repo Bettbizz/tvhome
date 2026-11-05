@@ -191,6 +191,7 @@ internal object PhoneRemote {
             "/api/do" -> { act(app, q); json(ok) }
             "/api/dj" -> json(djState(app))
             "/api/dj/do" -> { djAct(app, q); json(ok) }
+            "/api/cmd" -> json(q["t"]?.trim()?.takeIf { it.isNotEmpty() }?.let { TvCommand.run(app, it.take(300)) } ?: JSONObject().put("reply", "Say something first"))
             "/api/search" -> json(search(app, q["q"] ?: ""))
             "/api/riddims" -> json(JSONObject().put("riddims", JSONArray(DjRiddim.search(app, q["q"] ?: ""))))
             "/api/decks" -> json(decks())

@@ -144,6 +144,16 @@ internal object DjBrain {
         } catch (e: Exception) { Log.w(TAG, "brain fact: $e"); null }
     }
 
+    /** A typed or spoken command understood (brain/command.py): {"action", "args", "reply"}, null on failure. */
+    fun command(ctx: Context, c: JSONObject): JSONObject? {
+        val url = prefs(ctx).getString("url", null) ?: return null
+        val key = prefs(ctx).getString("key", null) ?: return null
+        return try {
+            val o = JSONObject(call(url, "command", JSONArray().put(key).put(c.toString())) ?: return null)
+            if (o.has("error")) { Log.w(TAG, "brain command: ${o.optString("error")}"); null } else o
+        } catch (e: Exception) { Log.w(TAG, "brain command: $e"); null }
+    }
+
     /** The morning brief (brain/morning.py): {"script", "weather", "headlines"}, null on failure. Worker thread. */
     fun morning(ctx: Context, city: String, name: String): JSONObject? {
         val url = prefs(ctx).getString("url", null) ?: return null
