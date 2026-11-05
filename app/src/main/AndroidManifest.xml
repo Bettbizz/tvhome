@@ -117,6 +117,8 @@
 
         <!-- Match reminder alarms -->
         <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <!-- Morning wake-up alarm -->
+        <receiver android:name=".MorningReceiver" android:exported="false" />
 
         <!-- adb test hook for music commands; only the shell (DUMP) can send it -->
         <receiver

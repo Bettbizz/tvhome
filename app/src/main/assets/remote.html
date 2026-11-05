@@ -223,6 +223,19 @@ async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
  px.append(b('🎤 Karaoke',D.karaoke,()=>dj('karaoke',{on:D.karaoke?0:1})),b('🎉 Request page',0,()=>{location.href='/party'}),b('Clear requests',0,()=>{if(confirm('Clear the guests' requests?'))dj('partyclear')}));
  if(D.party){const pu=document.createElement('div');pu.style.cssText='width:100%;color:var(--dim);font-size:13px';pu.textContent='Guests: scan the code on the DJ screen, or open '+D.party;px.appendChild(pu)}
  box.appendChild(px);
+ box.appendChild(sub('Morning wake-up'));const mo=document.createElement('div');mo.className='row';const M=D.morning||{};
+ mo.append(b('⏰ On',M.on,()=>dj('morning',{on:1})),b('Off',!M.on,()=>dj('morning',{on:0})));
+ const mf=document.createElement('div');mf.style.cssText='width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px';
+ const tm=document.createElement('input');tm.type='time';tm.value=M.time||'06:30';tm.onchange=()=>dj('morning',{time:tm.value});
+ const ct=document.createElement('input');ct.placeholder='Town';ct.value=M.city||'Nairobi';ct.onchange=()=>dj('morning',{city:ct.value});
+ const nm=document.createElement('input');nm.placeholder='Your name (optional)';nm.value=M.name||'';nm.onchange=()=>dj('morning',{name:nm.value});
+ const ds=document.createElement('select');ds.style.cssText='background:#0D1116;color:var(--text);border:1px solid var(--line);border-radius:14px;padding:12px';
+ [['weekdays','Weekdays'],['daily','Every day']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;o.selected=M.days==v;ds.appendChild(o)});ds.onchange=()=>dj('morning',{days:ds.value});
+ const gs=ds.cloneNode(false);[[0,'Music: last set']].concat(D.genres.map(x=>[x.id,x.name])).forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;o.selected=M.genre==v;gs.appendChild(o)});gs.onchange=()=>dj('morning',{genre:gs.value});
+ mf.append(tm,ds,ct,gs,nm);mo.appendChild(mf);
+ if(M.on&&M.next){const nx=document.createElement('div');nx.style.cssText='width:100%;color:var(--dim);font-size:13px';nx.textContent='Next: '+new Date(M.next).toLocaleString([], {weekday:'long',hour:'2-digit',minute:'2-digit'});mo.appendChild(nx)}
+ mo.append(b('▶ Try it now',0,()=>{if(confirm('Play the morning brief and start the music now?'))dj('morningtry')}));
+ box.appendChild(mo);
  box.appendChild(sub('Mixtape'));const mx=document.createElement('div');mx.className='row';
  mx.append(b(D.rec?'⏹ Stop recording ('+Math.floor(D.recSec/60)+':'+String(D.recSec%60).padStart(2,'0')+')':'⏺ Record the mix',D.rec,()=>dj('rec',{on:D.rec?0:1})));
  (D.mixes||[]).forEach(m=>{const r=document.createElement('div');r.style.cssText='width:100%;display:flex;gap:8px;align-items:center';

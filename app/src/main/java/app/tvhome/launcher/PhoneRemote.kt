@@ -367,6 +367,7 @@ internal object PhoneRemote {
             .put("voice", DjVoice.enabled(app)).put("voiceKey", DjVoice.hasKey(app)).put("voiceChars", DjVoice.charsThisMonth(app))
             .put("voiceOver", DjSet.voiceOverDb(app)).put("tvSpeakers", DjSet.tvSpeakers(app))
             .put("karaoke", Karaoke.on).put("party", Party.url() ?: "")
+            .put("morning", Morning.settings(app).put("next", Morning.next(app)))
             .put("rec", MixRecorder.recording).put("recSec", MixRecorder.seconds())
             .put("mixes", JSONArray(MixRecorder.list(app).map { (n, size) -> JSONObject().put("n", n).put("mb", size / 1_000_000.0) }))
             .put("songLen", DjSet.songLength(app)).put("storage", Housekeeping.freeLabel())
@@ -411,6 +412,8 @@ internal object PhoneRemote {
             "voiceover" -> q["db"]?.toDoubleOrNull()?.let { DjSet.setVoiceOverDb(app, it.coerceIn(-6.0, 12.0)) }
             "testdrop" -> DjSet.testDrop()
             "karaoke" -> Karaoke.set(app, q["on"] == "1")
+            "morning" -> Morning.set(app, q)
+            "morningtry" -> Thread { Morning.play(app) }.start()
             "partyclear" -> Party.clear()
             "rec" -> if (q["on"] == "1") MixRecorder.start(app) else MixRecorder.stop(app)
             "mixdel" -> q["n"]?.let { MixRecorder.delete(app, it) }

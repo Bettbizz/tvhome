@@ -10,6 +10,8 @@ import android.content.Intent
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
+        // alarms don't outlive an update or a reboot: the morning wake-up is set again
+        if (intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED || intent?.action == Intent.ACTION_BOOT_COMPLETED) Morning.schedule(context)
         if (intent?.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             Updater.afterUpdate(context)
             return

@@ -32,6 +32,7 @@ import gradio as gr
 import aidj
 import beats
 import facts
+import morning
 import riddims
 import songpool
 
@@ -362,6 +363,14 @@ def song_fact(key, song_json):
     return json.dumps({"line": facts.fact(s.get("title", ""), s.get("artist", ""), s.get("style", ""))}, ensure_ascii=False)
 
 
+def morning_brief(key, opts_json):
+    """Gradio API function: {"city", "name"} -> {"script": the morning brief to say, "weather", "headlines"} (morning.py)."""
+    if not API_KEY or key != API_KEY:
+        return json.dumps({"error": "bad key"})
+    o = json.loads(opts_json or "{}")
+    return json.dumps(morning.brief(o.get("city") or "Nairobi", o.get("name") or ""), ensure_ascii=False)
+
+
 def beat_track(key, clip_json):
     """Gradio API function: {"sr", "pcm": base64 16-bit mono} -> the clip's bar one by Beat This! (see beats.py)."""
     import base64
@@ -398,6 +407,7 @@ with gr.Blocks(title="Bizzfy DJ brain") as demo:
     gr.Button("Choose", visible=False).click(ai_choose, [k, t], out, api_name="choose", concurrency_limit=2)
     gr.Button("Note", visible=False).click(ai_note, [k, t], out, api_name="note")
     gr.Button("Fact", visible=False).click(song_fact, [k, t], out, api_name="fact", concurrency_limit=2)
+    gr.Button("Morning", visible=False).click(morning_brief, [k, t], out, api_name="morning", concurrency_limit=1)
     gr.Button("Beats", visible=False).click(beat_track, [k, t], out, api_name="beats", concurrency_limit=1)
     v = gr.Textbox(visible=False)
     gr.Button("Speak", visible=False).click(speak, [k, t, v], out, api_name="speak", concurrency_limit=1)
