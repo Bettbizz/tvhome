@@ -164,6 +164,24 @@ internal object DjVoice {
         return RADIO.random() to listOf(listOf("You're listening to $nt by $na.", "This is $na, $nt.", "$na with $nt, right now.").random())
     }
 
+    /** A fact about the song playing (DjBrain.fact), said mid-song: the voice and its pieces. */
+    fun factDrop(t: DjSet.Track, line: String): Pair<String, List<String>> {
+        val (nt, na) = say(t)
+        val lead = listOf("", "", "Did you know?", "Here's one for you.", "Quick one.").random()
+        val tail = if (Math.random() < 0.5) listOf("This is $nt.", "$na, $nt.", "That's $nt, playing now.").random() else ""
+        return RADIO.random() to listOf(lead, line, tail).filter { it.isNotEmpty() }
+    }
+
+    /**
+     * A fact's pieces: each fact is said once, so they're kept off ElevenLabs once a third of its month is used (the
+     * names and fixed lines it records are kept and come back free); the free voice then says the whole drop.
+     */
+    fun prepareFact(ctx: Context, voice: String, parts: List<String>): List<File> {
+        if (charsThisMonth(ctx) + parts.sumOf { it.length } <= MONTHLY_CHARS / 3) return prepare(ctx, voice, parts)
+        val fr = parts.map { free(ctx, voice, it) }
+        return if (fr.all { it != null }) fr.filterNotNull() else emptyList()
+    }
+
     /** "Bizzfy Entertainment" whispered by a woman (the Space's whisper voice), recorded once and kept. */
     private fun whisper(ctx: Context): File? {
         val f = fileFor(ctx, "whisper", NAME)

@@ -133,6 +133,17 @@ internal object DjBrain {
     }
 
     /** Beats and downbeats of a clip (16-bit mono PCM) by the Space's beat tracker (brain/beats.py). Worker thread. */
+    /** One fact the DJ can say about a song (from Wikipedia, in a DJ's words by the Space's AI), "" for none, null on failure. */
+    fun fact(ctx: Context, title: String, artist: String): String? {
+        val url = prefs(ctx).getString("url", null) ?: return null
+        val key = prefs(ctx).getString("key", null) ?: return null
+        val body = JSONObject().put("title", title).put("artist", artist)
+        return try {
+            val o = JSONObject(call(url, "fact", JSONArray().put(key).put(body.toString())) ?: return null)
+            if (o.has("error")) { Log.w(TAG, "brain fact: ${o.optString("error")}"); null } else o.optString("line")
+        } catch (e: Exception) { Log.w(TAG, "brain fact: $e"); null }
+    }
+
     fun beats(ctx: Context, pcm: ByteArray, sr: Int): JSONObject? {
         val url = prefs(ctx).getString("url", null) ?: return null
         val key = prefs(ctx).getString("key", null) ?: return null

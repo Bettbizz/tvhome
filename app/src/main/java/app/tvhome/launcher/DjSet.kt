@@ -67,6 +67,8 @@ internal object DjSet {
         var mixSnapped = false       // its handover was moved onto a loop start
         var whisperAt = 0L           // song position for a whisper on its own (0 not planned yet, -1 none)
         var nowAt = 0L               // song position for a mid-song "you're listening to" (0 not planned yet, -1 none)
+        var factAt = 0L              // song position for a fact about it (0 not planned yet, -1 none)
+        @Volatile var fact: String? = null   // the fact, looked up when planned
         @Volatile var lagMs = 0L     // how far behind Spotify's position the deck is heard (the engine's cushion)
         @Volatile var downbeatAt = 0L
         var chorusEndMs = 0L         // > 0: the handover is a blend over the chorus from mixAtMs to here
@@ -593,7 +595,7 @@ internal object DjSet {
             d.beatBpm = 0.0; d.downbeatAt = 0L
             d.track = t; d.progressMs = 0; d.durationMs = 0; d.progressAt = SystemClock.uptimeMillis(); d.playing = true; d.lagMs = 0; d.readAt = 0
             d.mixAtMs = 0; d.chorusEndMs = 0; d.choruses = null; d.lookingUp = false; d.vocalsEndMs = 0
-            d.loopAt = 0L; d.mixSnapped = false; d.gridFor = null; d.whisperAt = 0L; d.nowAt = 0L
+            d.loopAt = 0L; d.mixSnapped = false; d.gridFor = null; d.whisperAt = 0L; d.nowAt = 0L; d.factAt = 0L; d.fact = null
         }
         return ok
     }
@@ -999,6 +1001,13 @@ internal object DjSet {
                 if (cur.whisperAt > 0 && progress >= cur.whisperAt) { cur.whisperAt = -1L; whisperNow("at random") }
                 if (cur.nowAt == 0L) cur.nowAt = if (Math.random() < 0.2) (35_000L..75_000L).random() else -1L
                 if (cur.nowAt > 0 && progress >= cur.nowAt) { cur.nowAt = -1L; nowPlayingDrop() }
+                // now and then a fact about the song, its artist or its time (your ask: a little chatty, not too chatty):
+                // about one song in three, never two within 4 minutes; looked up at once so it's ready
+                if (cur.factAt == 0L) {
+                    cur.factAt = if (Math.random() < 0.35 && now - lastFactAt > 240_000) (28_000L..60_000L).random() else -1L
+                    if (cur.factAt > 0) lookUpFact(cur)
+                }
+                if (cur.factAt > 0 && progress >= cur.factAt) { cur.factAt = -1L; factDrop(cur) }
                 // its bar one by the Space's beat tracker, from 30 s of it as heard
                 if (cur.gridFor != cur.track?.uri && progress > 32_000) { cur.gridFor = cur.track?.uri; askGrid(cur) }
                 // a chorus handover needs the next song ready (found its beat) before the chorus starts
@@ -1321,6 +1330,38 @@ internal object DjSet {
                 if (files.isEmpty() || !quietSpot()) return@post
                 Log.i(TAG, "voice: now playing, ${parts.joinToString(" | ")}")
                 send("duck 0.9 300")
+                playVoice(files, gapMs = { untilBeat(false).coerceAtLeast(120) }) { main.postDelayed({ send("duck 1 900") }, 300) }
+            }
+        }.start()
+    }
+
+    private var lastFactAt = 0L
+
+    private fun lookUpFact(d: Deck) {
+        val a = app ?: return
+        val t = d.track ?: return
+        Thread {
+            val line = DjBrain.fact(a, t.title.substringBefore(" - ").substringBefore(" (").trim(), t.artist)
+            if (d.track === t) d.fact = line
+            Log.i(TAG, "fact for ${t.title}: ${if (line.isNullOrEmpty()) "none" else line}")
+        }.start()
+    }
+
+    /** The song's fact, said over it at a quiet spot (if it came back in time). */
+    private fun factDrop(d: Deck) {
+        val a = app ?: return
+        val t = d.track ?: return
+        val line = d.fact?.takeIf { it.isNotBlank() } ?: return
+        if (!quietSpot() || !DjVoice.enabled(a)) return
+        DjVoice.init(a)
+        lastFactAt = SystemClock.uptimeMillis()
+        Thread {
+            val (voice, parts) = DjVoice.factDrop(t, line)
+            val files = DjVoice.prepareFact(a, voice, parts)
+            main.post {
+                if (files.size != parts.size || !quietSpot() || d.track !== t) return@post
+                Log.i(TAG, "voice: fact, ${parts.joinToString(" | ")}")
+                send("duck 0.85 300")
                 playVoice(files, gapMs = { untilBeat(false).coerceAtLeast(120) }) { main.postDelayed({ send("duck 1 900") }, 300) }
             }
         }.start()
