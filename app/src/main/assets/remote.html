@@ -219,6 +219,17 @@ async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
   const lv=document.createElement('div');lv.style.cssText='width:100%;margin-top:6px';lv.textContent='Drop level: '+(D.voiceOver>0?'+':'')+D.voiceOver.toFixed(0)+' dB above the music';v.appendChild(lv);
   v.append(b('− 1 dB',0,()=>dj('voiceover',{db:D.voiceOver-1})),b('+ 1 dB',0,()=>dj('voiceover',{db:D.voiceOver+1})),b('▶ Test drop',0,()=>dj('testdrop')))}
  box.appendChild(v);
+ box.appendChild(sub('Party & karaoke'));const px=document.createElement('div');px.className='row';
+ px.append(b('🎤 Karaoke',D.karaoke,()=>dj('karaoke',{on:D.karaoke?0:1})),b('🎉 Request page',0,()=>{location.href='/party'}),b('Clear requests',0,()=>{if(confirm('Clear the guests' requests?'))dj('partyclear')}));
+ if(D.party){const pu=document.createElement('div');pu.style.cssText='width:100%;color:var(--dim);font-size:13px';pu.textContent='Guests: scan the code on the DJ screen, or open '+D.party;px.appendChild(pu)}
+ box.appendChild(px);
+ box.appendChild(sub('Mixtape'));const mx=document.createElement('div');mx.className='row';
+ mx.append(b(D.rec?'⏹ Stop recording ('+Math.floor(D.recSec/60)+':'+String(D.recSec%60).padStart(2,'0')+')':'⏺ Record the mix',D.rec,()=>dj('rec',{on:D.rec?0:1})));
+ (D.mixes||[]).forEach(m=>{const r=document.createElement('div');r.style.cssText='width:100%;display:flex;gap:8px;align-items:center';
+  const a=document.createElement('a');a.href='/mix/'+encodeURIComponent(m.n);a.download=m.n;a.textContent='⬇ '+m.n+' ('+m.mb.toFixed(0)+' MB)';a.style.cssText='flex:1;color:var(--acc);overflow-wrap:anywhere';
+  const tl=document.createElement('a');tl.href='/mix/'+encodeURIComponent(m.n.replace(/\.m4a$/,'.txt'));tl.textContent='tracklist';tl.style.cssText='color:var(--dim);font-size:13px';
+  r.append(a,tl,b('🗑',0,()=>{if(confirm('Delete '+m.n+'?'))dj('mixdel',{n:m.n})}));mx.appendChild(r)});
+ box.appendChild(mx);
  box.appendChild(sub('Analysis'));const an=document.createElement('div');an.className='row';
  if(!D.brainSet){const n=document.createElement('div');n.style.color='var(--dim)';n.textContent='On the TV (no service set up).';an.appendChild(n)}
  else{an.append(b('☁ Hugging Face',D.brain,()=>dj('analysis',{to:'brain'})),b('TV',!D.brain,()=>dj('analysis',{to:'tv'})));

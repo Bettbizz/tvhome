@@ -346,11 +346,27 @@ internal object DjSet {
         return Triple(view(decks[0]), view(decks[1]), if (a + b > 0) b / (a + b) else 0f)
     }
 
+    /** The song you hear most of now (the louder deck) and how far into it you are, as heard: for karaoke lyrics. */
+    fun heard(): Pair<Track, Long>? {
+        if (!running) return null
+        val d = if (decks[1 - live].gain > decks[live].gain) decks[1 - live] else decks[live]
+        val t = d.track ?: return null
+        val now = SystemClock.uptimeMillis()
+        val pos = (if (d.playing) d.progressMs + (now - d.progressAt) else d.progressMs) - d.lagMs - outLatencyMs
+        return t to pos.coerceAtLeast(0)
+    }
+
+    /** The length of a song on a deck (0 when not known). */
+    fun durationOf(t: Track): Long = decks.firstOrNull { it.track === t }?.durationMs ?: 0L
+
+    /** Karaoke on or off in the engine: the singer taken out of the music. */
+    fun setKaraoke(on: Boolean) = send("karaoke ${if (on) 1 else 0}")
+
     /** The DJ's latest message (also shown on the phone remote) and when it came. */
     @Volatile var lastMessage = ""; private set
     @Volatile var lastMessageAt = 0L; private set
 
-    private fun say(s: String) {
+    fun say(s: String) {
         lastMessage = s; lastMessageAt = System.currentTimeMillis()
         main.post { app?.let { Toast.makeText(it, s, Toast.LENGTH_SHORT).show() } }
     }
@@ -455,6 +471,7 @@ internal object DjSet {
         if (!DjDeck.wake(a)) return fail("the hidden deck didn't start")
         if (!openEngine(a, uidA, uidB)) return fail("couldn't take over the sound")
         if (!tvSpeakers(a)) send("local 0")
+        if (Karaoke.on) send("karaoke 1")
         val until = SystemClock.uptimeMillis() + 90_000
         while (running && SystemClock.uptimeMillis() < until && (decks[0].device == null || decks[1].device == null)) {
             for (d in decks) if (d.device == null) d.device = SpotifyApi.tvDevice(a, d.api)?.id
@@ -916,6 +933,12 @@ internal object DjSet {
                 "(${if (d.vocalsEndMs > 0) "vocals end ${d.vocalsEndMs / 1000} s" else "vocals not known"})")
             return
         }
+        if (Karaoke.on) {
+            val at = (dur - 20_000).coerceAtLeast(PREROLL_MS + 20_000)
+            d.chorusEndMs = 0; d.mixAtMs = at
+            Log.i(TAG, "${d.track?.title}: karaoke, plays to its end, hands over at ${at / 1000} s of ${dur / 1000} s")
+            return
+        }
         val all = d.choruses ?: emptyList()
         // soul and R&B songs (Deezer's genres) play at least two minutes; everything else (reggae, riddims, Kenyan
         // music...) at the mixtape pace, about a minute
@@ -1306,7 +1329,7 @@ internal object DjSet {
         val a = app ?: return false
         val cur = decks[live]
         val progress = cur.progressMs + (SystemClock.uptimeMillis() - cur.progressAt)
-        return running && state == State.IDLE && DjVoice.enabled(a) && progress > 20_000 &&
+        return running && !Karaoke.on && state == State.IDLE && DjVoice.enabled(a) && progress > 20_000 &&
             SystemClock.uptimeMillis() - lastVoiceAt > 60_000 && (cur.mixAtMs == 0L || cur.mixAtMs - progress > 25_000)
     }
 

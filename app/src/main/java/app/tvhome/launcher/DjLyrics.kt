@@ -79,6 +79,24 @@ internal object DjLyrics {
 
     private class Line(val ms: Long, val text: String)
 
+    /** A song's synced lyrics as written (for karaoke on screen): start ms and line; empty when none. Worker thread. */
+    fun synced(t: DjSet.Track, durationMs: Long): List<Pair<Long, String>> {
+        val artist = t.artist.split(", ", " & ", " feat").first()
+        val title = t.title.substringBefore(" - ").substringBefore(" (")
+        val body = try { get("https://lrclib.net/api/search?artist_name=${enc(artist)}&track_name=${enc(title)}") } catch (e: Exception) { null } ?: return emptyList()
+        val arr = JSONArray(body)
+        val sec = durationMs / 1000.0
+        // the version whose length is Spotify's (its timestamps fit); with the length unknown, the first synced one
+        val hit = (0 until arr.length()).map { arr.getJSONObject(it) }
+            .filter { it.optString("syncedLyrics").isNotBlank() }
+            .filter { durationMs <= 0 || Math.abs(it.optDouble("duration", 0.0) - sec) <= 4.0 }
+            .minByOrNull { if (durationMs > 0) Math.abs(it.optDouble("duration", 0.0) - sec) else 0.0 } ?: return emptyList()
+        val re = Regex("""\[(\d+):(\d+(?:\.\d+)?)\](.*)""")
+        return hit.getString("syncedLyrics").lines().mapNotNull { re.find(it) }.map { m ->
+            (m.groupValues[1].toLong() * 60_000 + (m.groupValues[2].toDouble() * 1000).toLong()) to m.groupValues[3].trim()
+        }
+    }
+
     private fun parse(lrc: String): List<Line> {
         val re = Regex("""\[(\d+):(\d+(?:\.\d+)?)\](.*)""")
         return lrc.lines().mapNotNull { re.find(it) }.map { m ->

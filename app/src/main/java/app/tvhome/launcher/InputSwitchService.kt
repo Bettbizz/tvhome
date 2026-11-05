@@ -29,6 +29,23 @@ class InputSwitchService : AccessibilityService() {
         fun isRunning(): Boolean = instance != null
         fun dumpScreen() { instance?.dumpScreen() }
         fun forceScreensaver() { instance?.showScreensaver() }
+        /** A full-screen layer over everything (karaoke lyrics); false when the helper isn't running. Main thread. */
+        fun showOverlay(v: android.view.View): Boolean {
+            val s = instance ?: return false
+            s.hideScreensaver()
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                PixelFormat.OPAQUE
+            )
+            return try { (s.getSystemService(WINDOW_SERVICE) as WindowManager).addView(v, lp); true } catch (_: Exception) { false }
+        }
+        fun removeOverlay(v: android.view.View) {
+            val s = instance ?: return
+            try { (s.getSystemService(WINDOW_SERVICE) as WindowManager).removeView(v) } catch (_: Exception) {}
+        }
         fun goHome() { instance?.goHome() }
 
         /**
@@ -292,7 +309,7 @@ class InputSwitchService : AccessibilityService() {
         getSharedPreferences("tvhome", MODE_PRIVATE).getLong("ss_delay_ms", 600000L)
 
     private fun maybeShowScreensaver() {
-        if (screensaver != null) return
+        if (screensaver != null || Karaoke.on) return
         val delay = screensaverDelayMs()
         val idle = SystemClock.uptimeMillis() - lastInteraction
         val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
@@ -585,6 +602,11 @@ class InputSwitchService : AccessibilityService() {
         // Any key dismisses the screensaver and is swallowed so it doesn't also act on the app underneath
         if (screensaver != null) {
             if (event.action == KeyEvent.ACTION_UP) hideScreensaver()
+            return true
+        }
+        // karaoke lyrics on screen: Back ends karaoke (other keys pass, e.g. the volume)
+        if (Karaoke.on && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP) Karaoke.set(this, false)
             return true
         }
         if (event.keyCode == KeyEvent.KEYCODE_HOME) return handleHome(event)

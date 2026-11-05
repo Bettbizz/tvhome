@@ -88,9 +88,16 @@ internal object PhoneRemote {
     private fun streamLive(c: Socket) {
         c.soTimeout = 0
         val out = c.getOutputStream()
-        val pcm = try { Socket("127.0.0.1", 8766) } catch (_: Exception) {
+        val pcm = MixTap.subscribe()
+        if (!MixTap.waitConnected(3000)) {
+            MixTap.unsubscribe(pcm)
             val msg = "The AI DJ isn't playing".toByteArray()
-            out.write("HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: ${msg.size}\r\nConnection: close\r\n\r\n".toByteArray())
+            out.write("HTTP/1.1 503 Service Unavailable
+Content-Type: text/plain
+Content-Length: ${msg.size}
+Connection: close
+
+".toByteArray())
             out.write(msg); return
         }
         out.write("HTTP/1.1 200 OK\r\nContent-Type: audio/aac\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
@@ -104,12 +111,10 @@ internal object PhoneRemote {
         enc.start()
         Log.i(TAG, "live stream: listener connected")
         val info = android.media.MediaCodec.BufferInfo()
-        val buf = ByteArray(4096)                                    // 1024 stereo frames, ~21 ms
         var pts = 0L
         try {
-            val inp = java.io.DataInputStream(pcm.getInputStream())
             while (true) {
-                inp.readFully(buf)
+                val buf = MixTap.take(pcm, 30_000) ?: break
                 var off = 0
                 while (off < buf.size) {
                     val i = enc.dequeueInputBuffer(20_000)
@@ -138,7 +143,7 @@ internal object PhoneRemote {
         } catch (_: Exception) {
         } finally {
             try { enc.stop(); enc.release() } catch (_: Exception) {}
-            try { pcm.close() } catch (_: Exception) {}
+            MixTap.unsubscribe(pcm)
             Log.i(TAG, "live stream: listener gone")
         }
     }
@@ -168,6 +173,29 @@ internal object PhoneRemote {
             val out = c.getOutputStream()
             out.write("HTTP/1.1 $head\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
             out.write(body); out.flush()
+            return
+        }
+        // a saved mixtape or its tracklist (MixRecorder), streamed from storage (a mix is 100+ MB)
+        if (path.startsWith("/mix/")) {
+            val f = MixRecorder.file(app, java.net.URLDecoder.decode(path.removePrefix("/mix/"), "UTF-8"))
+            val out = c.getOutputStream()
+            if (f == null) { out.write("HTTP/1.1 404 Not Found
+Content-Length: 0
+Connection: close
+
+".toByteArray()); return }
+            c.soTimeout = 0
+            val type = if (f.name.endsWith(".txt")) "text/plain; charset=utf-8" else "audio/mp4"
+            out.write(("HTTP/1.1 200 OK
+Content-Type: $type
+Content-Length: ${f.length()}
+" +
+                "Content-Disposition: attachment; filename=\"${f.name}\"
+Connection: close
+
+").toByteArray())
+            f.inputStream().use { it.copyTo(out, 65536) }
+            out.flush()
             return
         }
         val q = target.substringAfter("?", "").split("&").filter { it.contains("=") }
@@ -353,6 +381,9 @@ internal object PhoneRemote {
             .put("recent", JSONArray(DjRecent.load(app).map { track(it) }))
             .put("voice", DjVoice.enabled(app)).put("voiceKey", DjVoice.hasKey(app)).put("voiceChars", DjVoice.charsThisMonth(app))
             .put("voiceOver", DjSet.voiceOverDb(app)).put("tvSpeakers", DjSet.tvSpeakers(app))
+            .put("karaoke", Karaoke.on).put("party", Party.url() ?: "")
+            .put("rec", MixRecorder.recording).put("recSec", MixRecorder.seconds())
+            .put("mixes", JSONArray(MixRecorder.list(app).map { (n, size) -> JSONObject().put("n", n).put("mb", size / 1_000_000.0) }))
             .put("songLen", DjSet.songLength(app)).put("storage", Housekeeping.freeLabel())
             .put("songLens", JSONArray(DjSet.SONG_LENGTHS.map { (v, label) -> JSONObject().put("id", v).put("name", label) }))
             .put("brainSet", DjBrain.configured(app)).put("brain", DjBrain.useBrain(app))
@@ -394,6 +425,10 @@ internal object PhoneRemote {
             "songlen" -> q["v"]?.takeIf { v -> DjSet.SONG_LENGTHS.any { it.first == v } }?.let { DjSet.setSongLength(app, it) }
             "voiceover" -> q["db"]?.toDoubleOrNull()?.let { DjSet.setVoiceOverDb(app, it.coerceIn(-6.0, 12.0)) }
             "testdrop" -> DjSet.testDrop()
+            "karaoke" -> Karaoke.set(app, q["on"] == "1")
+            "partyclear" -> Party.clear()
+            "rec" -> if (q["on"] == "1") MixRecorder.start(app) else MixRecorder.stop(app)
+            "mixdel" -> q["n"]?.let { MixRecorder.delete(app, it) }
             // a note for the AI DJ ("that changeover clashed"), kept on the Space for every pick from now on
             "note" -> q["t"]?.trim()?.takeIf { it.isNotEmpty() }?.let { DjSet.sendNote(app, it.take(300)) }
             "analysis" -> if (DjBrain.configured(app)) DjBrain.setMode(app, q["to"] == "brain")

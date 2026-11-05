@@ -386,6 +386,7 @@ object DjEngine {
                 d.rate.set(cur)
                 d.rate.ramp(now, (c.getOrNull(3)?.toLongOrNull() ?: 12000) * SR / 1000, cur, maxOf(cur, f))
             }
+            "karaoke" -> karaokeOn = c.getOrNull(1) == "1"
             "duck" -> synchronized(lock) {
                 val g = (c.getOrNull(1)?.toDoubleOrNull() ?: 1.0).coerceIn(0.0, 1.0)
                 val now = outClock
@@ -421,6 +422,11 @@ object DjEngine {
     // ---------------- the DJ's voice ----------------
 
     @Volatile private var voiceBuf: FloatArray? = null     // mono, at SR, already at its level
+    // karaoke: the singer (mixed in the middle) mostly taken out of the music; the bass under 200 Hz stays (it's in
+    // the middle too), the sides (guitars, keys, backing) stay. The DJ's voice comes after, so it's untouched
+    @Volatile private var karaokeOn = false
+    private var karaokeWet = 0f
+    private val karaokeLow = FloatArray(4)
     private var voicePos = 0
     private val voicePre = java.util.concurrent.ConcurrentHashMap<String, FloatArray>()
     @Volatile private var musicPow = 0.0                   // the mix's loudness (mean square, ~3 s average), before the voice
@@ -1735,6 +1741,15 @@ object DjEngine {
                         mix[2 * i + ch] += wetE + reverb(ch, rev[2 * i + ch] * 0.5f)
                     }
                     echoIdx = (echoIdx + 1) % echo[0].size
+                    if (karaokeOn) { if (karaokeWet < 1f) karaokeWet = min(1f, karaokeWet + 1f / 9600) }
+                    else if (karaokeWet > 0f) { karaokeWet = max(0f, karaokeWet - 1f / 9600); if (karaokeWet == 0f) karaokeLow.fill(0f) }
+                    if (karaokeWet > 0f) {
+                        val l = mix[2 * i]; val r = mix[2 * i + 1]
+                        val m = (l + r) * 0.5f; val sd = (l - r) * 0.5f
+                        val low = bq(lo1, karaokeLow, 2, bq(lo1, karaokeLow, 0, m))
+                        val kl = low + (m - low) * 0.15f + sd * 1.3f; val kr = low + (m - low) * 0.15f - sd * 1.3f
+                        mix[2 * i] = l + (kl - l) * karaokeWet; mix[2 * i + 1] = r + (kr - r) * karaokeWet
+                    }
                     val mg = master.at(outClock + i).toFloat()
                     mix[2 * i] *= mg; mix[2 * i + 1] *= mg
                     // the music's level (for setting the voice's), then the voice on top

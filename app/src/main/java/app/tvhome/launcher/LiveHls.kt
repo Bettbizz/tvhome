@@ -59,7 +59,8 @@ internal object LiveHls {
     }
 
     private fun encode() {
-        val pcm = try { Socket("127.0.0.1", 8766) } catch (e: Exception) { Log.i(TAG, "hls: the AI DJ isn't playing"); return }
+        val pcm = MixTap.subscribe()
+        if (!MixTap.waitConnected(3000)) { MixTap.unsubscribe(pcm); Log.i(TAG, "hls: the AI DJ isn't playing"); return }
         val fmt = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 48000, 2).apply {
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
             setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
@@ -70,15 +71,13 @@ internal object LiveHls {
         enc.start()
         Log.i(TAG, "hls: started")
         val info = MediaCodec.BufferInfo()
-        val buf = ByteArray(4096)
         var pts = 0L
         var seq = 0L
         var frameNo = 0L                                 // AAC frames so far (for the segments' timestamps)
         var cur = ByteArrayOutputStream(); var curFrames = 0; var curStart = 0L
         try {
-            val inp = DataInputStream(pcm.getInputStream())
             while (System.currentTimeMillis() - lastRequest < 30_000) {
-                inp.readFully(buf)
+                val buf = MixTap.take(pcm, 5_000) ?: continue
                 var off = 0
                 while (off < buf.size) {
                     val i = enc.dequeueInputBuffer(20_000)
@@ -116,7 +115,7 @@ internal object LiveHls {
             }
         } finally {
             try { enc.stop(); enc.release() } catch (_: Exception) {}
-            try { pcm.close() } catch (_: Exception) {}
+            MixTap.unsubscribe(pcm)
         }
     }
 
