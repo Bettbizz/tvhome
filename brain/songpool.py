@@ -200,6 +200,9 @@ def measure(t, style, analyze_audio):
     gid = album_genre(full)
     if "chart" in STYLES.get(style, {}) and gid != STYLES[style]["chart"]:
         return None
+    year = year_of(full)
+    if too_new(style, year, full.get("title", ""), (full.get("artist") or {}).get("name", "")):
+        return None
     a = analyze_audio(full["preview"])
     if not a or not a.get("bpm"):
         return None
@@ -207,7 +210,45 @@ def measure(t, style, analyze_audio):
     return {"title": full["title"], "artist": full["artist"]["name"], "isrc": full["isrc"], "style": style,
             "album": album, "riddim": riddim_of(album), "duration": full.get("duration", 0), "rank": full.get("rank", 0),
             "bpm": real_tempo(a["bpm"], style), "measured": a["bpm"], "deezer_bpm": full.get("bpm", 0), "key": a["key"],
-            "energy": a["energy"], "drums": a.get("drums"), "genre": gid}
+            "energy": a["energy"], "drums": a.get("drums"), "genre": gid, "year": year}
+
+
+# Old-school styles: an artist's top songs reach their later work (Amani's "Bando Diaries" played as Genge). Songs released
+# after this year are left out, except the ones named in the style's own song list (a classic re-released on a new compilation)
+OLD_UNTIL = {"genge": 2015}
+
+
+def year_of(full):
+    d = full.get("release_date") or (full.get("album") or {}).get("release_date") or ""
+    return int(d[:4]) if d[:4].isdigit() else 0
+
+
+def named(style, title, artist):
+    return any(norm(a) in norm(artist) and norm(t) in norm(title) for a, t in STYLES.get(style, {}).get("songs", []))
+
+
+def too_new(style, year, title, artist):
+    return style in OLD_UNTIL and year > OLD_UNTIL[style] and not named(style, title, artist)
+
+
+def check_years():
+    """Songs of an old-school style kept before years were checked: each one's year looked up once; later ones go."""
+    with lock:
+        todo = [(k, s["isrc"], s["style"], s["title"], s["artist"]) for k, s in songs.items() if s["style"] in OLD_UNTIL and "year" not in s]
+    gone = 0
+    for k, isrc, style, title, artist in todo:
+        full = dz(f"/track/isrc:{isrc}")
+        if not full:
+            continue
+        y = year_of(full)
+        with lock:
+            if k not in songs:
+                continue
+            if too_new(style, y, title, artist):
+                del songs[k]; gone += 1
+            else:
+                songs[k]["year"] = y
+    state["too_new"] = state.get("too_new", 0) + gone
 
 
 def album_genre(full):
@@ -304,7 +345,7 @@ def refill(queues, artists):
 def walk(analyze_audio, hf_token):
     load(hf_token)
     clean()
-    threading.Thread(target=check_genres, daemon=True).start()
+    threading.Thread(target=lambda: (check_genres(), check_years()), daemon=True).start()
     queues = {}                                          # style -> tracks waiting
     artists = {}                                         # style -> artist ids not widened yet
     for style in STYLES:
@@ -382,6 +423,7 @@ def stats():
 def query(style, lo, hi, limit=200):
     """Songs of a style between two tempos (0: any), a random spread so sets differ."""
     with lock:
-        hits = [s for s in songs.values() if s["style"] == style and (not lo or s["bpm"] >= lo) and (not hi or s["bpm"] <= hi)]
+        hits = [s for s in songs.values() if s["style"] == style and (not lo or s["bpm"] >= lo) and (not hi or s["bpm"] <= hi)
+                and not too_new(style, s.get("year", 0), s["title"], s["artist"])]
     random.shuffle(hits)
     return hits[:limit]
