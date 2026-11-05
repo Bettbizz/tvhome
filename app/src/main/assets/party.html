@@ -1,0 +1,109 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#090B0F"><title>Request a song</title>
+<!-- Bizzfy party requests, served by the launcher (PhoneRemote.kt /party, Party.kt) -->
+<style>
+:root{--bg:#090B0F;--card:#12161D;--line:#20262F;--text:#D7DCE3;--dim:#7B8494;--acc:#3FA08C;--acc2:#2C7466}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{overflow-x:hidden;max-width:100%}
+body{margin:0;background:radial-gradient(120% 60% at 50% 0%,#18202A 0%,var(--bg) 60%);color:var(--text);
+ font:16px system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px 16px 40px;min-height:100vh}
+h1{font-size:13px;letter-spacing:.3em;color:var(--dim);font-weight:600;margin:4px 2px 14px;text-transform:uppercase}
+.card{background:linear-gradient(180deg,#151A22,#10141A);border:1px solid var(--line);border-radius:20px;padding:14px;margin-bottom:14px;overflow:hidden}
+.lbl{font-size:11px;letter-spacing:.18em;color:var(--dim);margin-bottom:10px;text-transform:uppercase}
+.now b{display:block;font-size:19px;color:#fff;overflow-wrap:anywhere}.now div{color:var(--dim);overflow-wrap:anywhere;margin-top:2px}
+.now em{display:block;color:var(--acc);font-style:normal;font-size:14px;margin-top:6px}
+input{width:100%;background:#0D1116;color:var(--text);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:16px;outline:none}
+input:focus{border-color:var(--acc2)}
+.item{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.item:first-child{border-top:0}
+.item .txt{flex:1;min-width:0}.item b{display:block;font-weight:600;overflow-wrap:anywhere}
+.item small{display:block;color:var(--dim);font-size:13px;overflow-wrap:anywhere}
+button{flex:0 0 auto;border:0;border-radius:12px;padding:10px 14px;font-size:14px;font-weight:600;color:#fff;cursor:pointer;
+ background:linear-gradient(180deg,#49B19C,var(--acc2));box-shadow:0 3px 0 #123D35}
+button:active{transform:translateY(2px);box-shadow:0 1px 0 #123D35}
+button.vote{background:linear-gradient(180deg,#2A313C,#1C222B);box-shadow:0 3px 0 #07090C;min-width:64px}
+button.vote.mine{background:linear-gradient(180deg,#49B19C,var(--acc2));box-shadow:0 3px 0 #123D35}
+.empty{color:var(--dim);font-size:14px}
+#toast{position:fixed;left:16px;right:16px;bottom:20px;background:#10302A;border:1px solid var(--acc);color:#CFEFE7;border-radius:14px;
+ padding:12px 14px;text-align:center;opacity:0;transition:opacity .25s;pointer-events:none}
+#toast.show{opacity:1}
+.row{display:flex;gap:10px;margin-top:10px}
+</style></head><body>
+<h1>Request a song</h1>
+
+<div class="card now" id="nowCard"><div class="lbl">Playing now</div><b id="nowT">…</b><div id="nowA"></div><em id="nowBy"></em></div>
+
+<div class="card">
+  <div class="lbl">Your name (the DJ says it)</div>
+  <input id="name" maxlength="24" placeholder="Your name" autocomplete="given-name">
+  <div class="lbl" style="margin-top:16px">Find a song</div>
+  <input id="q" placeholder="Song or artist" enterkeyhint="search" autocomplete="off">
+  <div id="results"></div>
+</div>
+
+<div class="card"><div class="lbl">Coming up · most votes first</div><div id="queue"></div></div>
+<div class="card" id="playedCard" style="display:none"><div class="lbl">Requests played</div><div id="played"></div></div>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+let guest = store("party_guest");
+if (!guest) { guest = Math.random().toString(36).slice(2, 12); store("party_guest", guest); }
+$("name").value = store("party_name") || "";
+$("name").oninput = () => store("party_name", $("name").value.trim());
+
+function esc(s) { return String(s || "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+let toastT;
+function toast(m) { const t = $("toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2600); }
+const qs = o => Object.entries(o).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
+
+async function refresh() {
+  try {
+    const s = await (await fetch("/api/party?" + qs({g: guest}))).json();
+    $("nowT").textContent = s.now ? s.now.t : (s.dj ? "…" : "The DJ isn't playing yet");
+    $("nowA").textContent = s.now ? s.now.a : "";
+    $("nowBy").textContent = s.now && s.now.by ? "Requested by " + s.now.by : "";
+    $("queue").innerHTML = s.queue.length ? s.queue.map(r =>
+      `<div class="item"><div class="txt"><b>${esc(r.t)}</b><small>${esc(r.a)} · asked by ${esc(r.by)}</small></div>
+       <button class="vote${r.mine ? " mine" : ""}" data-u="${esc(r.u)}">▲ ${r.votes}</button></div>`).join("")
+      : `<div class="empty">No requests yet. Be the first.</div>`;
+    $("playedCard").style.display = s.played.length ? "" : "none";
+    $("played").innerHTML = s.played.map(r => `<div class="item"><div class="txt"><b>${esc(r.t)}</b><small>${esc(r.a)} · for ${esc(r.by)}</small></div></div>`).join("");
+  } catch (e) {}
+}
+$("queue").onclick = async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const r = await (await fetch("/api/party/vote?" + qs({u: b.dataset.u, g: guest}))).json();
+  toast(r.msg); refresh();
+};
+
+let searchT, lastQ = "";
+$("q").oninput = () => { clearTimeout(searchT); searchT = setTimeout(search, 450); };
+$("q").onkeydown = e => { if (e.key === "Enter") { clearTimeout(searchT); search(); $("q").blur(); } };
+let found = [];
+async function search() {
+  const q = $("q").value.trim();
+  if (q === lastQ) return; lastQ = q;
+  if (q.length < 2) { $("results").innerHTML = ""; return; }
+  $("results").innerHTML = `<div class="empty" style="margin-top:10px">Searching…</div>`;
+  try {
+    const r = await (await fetch("/api/search?" + qs({q}))).json();
+    found = r.spotify || [];
+    $("results").innerHTML = found.length ? `<div style="margin-top:6px">` + found.map((t, i) =>
+      `<div class="item"><div class="txt"><b>${esc(t.t)}</b><small>${esc(t.a)}</small></div><button data-i="${i}">Request</button></div>`).join("") + `</div>`
+      : `<div class="empty" style="margin-top:10px">${r.spotifyOk === false ? "Search isn't available right now" : "Nothing found"}</div>`;
+  } catch (e) { $("results").innerHTML = `<div class="empty" style="margin-top:10px">Couldn't reach the TV</div>`; }
+}
+$("results").onclick = async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const t = found[+b.dataset.i];
+  const name = $("name").value.trim();
+  if (!name) { toast("Add your name first, so the DJ can say it"); $("name").focus(); return; }
+  const r = await (await fetch("/api/party/req?" + qs({u: t.u, t: t.t, ar: t.a, by: name, g: guest}))).json();
+  toast(r.msg === "Requested" ? "Requested: " + t.t : r.msg);
+  refresh();
+};
+refresh(); setInterval(refresh, 5000);
+</script></body></html>

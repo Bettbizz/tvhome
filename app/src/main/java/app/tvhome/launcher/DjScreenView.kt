@@ -102,6 +102,39 @@ class DjScreenView(ctx: Context) : View(ctx) {
             else -> "AI DJ IS OFF  ·  MENU › AI DJ"
         }
         if (foot.isNotEmpty()) cv.drawText(TextUtils.ellipsize(foot, nextP, w * 0.6f, TextUtils.TruncateAt.END).toString(), w / 2, h * 0.95f, nextP)
+
+        // party requests: the guests' page as a QR code in the corner while a set plays (Party)
+        if (dj) qr()?.let { q ->
+            val side = h * 0.17f
+            val x = w - side - w * 0.04f; val y = h - side - h * 0.09f
+            qrBox.set(x, y, x + side, y + side)
+            cv.drawBitmap(q, null, qrBox, qrPaint)
+            cv.drawText("REQUEST A SONG", x + side / 2, y + side + infoP.textSize * 1.6f, infoP)
+        }
+    }
+
+    private val qrBox = android.graphics.RectF()
+    private val qrPaint = Paint().apply { isFilterBitmap = false; alpha = 230 }
+    private var qrFor: String? = null
+    private var qrBmp: android.graphics.Bitmap? = null
+    private var qrCheckedAt = 0L
+
+    /** The party page's QR code (dim grey on black, like the rest of the face), made again if the address changes. */
+    private fun qr(): android.graphics.Bitmap? {
+        val now = SystemClock.uptimeMillis()
+        if (now - qrCheckedAt < 30_000 && qrFor != null) return qrBmp
+        qrCheckedAt = now
+        val url = Party.url() ?: return qrBmp
+        if (url == qrFor) return qrBmp
+        qrBmp = try {
+            val m = com.google.zxing.qrcode.QRCodeWriter().encode(url, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0,
+                mapOf(com.google.zxing.EncodeHintType.MARGIN to 1))
+            val b = android.graphics.Bitmap.createBitmap(m.width, m.height, android.graphics.Bitmap.Config.ARGB_8888)
+            for (yy in 0 until m.height) for (xx in 0 until m.width) b.setPixel(xx, yy, if (m.get(xx, yy)) Color.BLACK else Color.parseColor("#8B95A5"))
+            b
+        } catch (_: Exception) { null }
+        qrFor = url
+        return qrBmp
     }
 
     private fun drawDeck(cv: Canvas, s: Show, i: Int, cx: Float, cy: Float, r: Float, textW: Float) {

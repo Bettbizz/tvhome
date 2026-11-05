@@ -37,6 +37,8 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     // adb client: lets the launcher run system-user commands on this TV (see TvSystem)
     implementation("dev.mobile:dadb:1.2.10")
+    // QR codes (the party page's address on the DJ screen)
+    implementation("com.google.zxing:core:3.5.3")
     // Hidden Android classes DjEngine subclasses (audio focus referee); compile-only, the TV's own are used at run time
     compileOnly(files("libs/hidden-stubs.jar"))
 }

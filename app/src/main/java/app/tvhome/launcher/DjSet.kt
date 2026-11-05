@@ -743,6 +743,7 @@ internal object DjSet {
 
     /** Marks a song played: it won't come back for an hour of this set. A new set starts with a clean slate. */
     private fun markPlayed(t: Track) {
+        Party.started(t.uri)
         played.add(t.uri); playedNames.add(nameKey(t))
         playedLog.addLast(Triple(SystemClock.uptimeMillis(), t.uri, nameKey(t)))
         app?.let { a ->
@@ -783,6 +784,12 @@ internal object DjSet {
         if (SystemClock.uptimeMillis() < holdUntil && !mixNow && msLeft() >= LAST_RESORT_MS) return
         forgetPlayed()
         grow()
+        // a guest's request (Party, the QR code on the DJ screen) plays next, whatever its tempo: it comes in on a cut
+        // when it's out of reach. It stays in the list until it starts, so a pick undone later finds it again
+        Party.top()?.takeIf { it.uri != current?.uri }?.let { t ->
+            if (next !== t) Log.i(TAG, "next: ${t.title}, requested by ${Party.requestedBy(t.uri)}")
+            next = t; return
+        }
         if (growing && pool.count { !wasPlayed(it) } < 5 && decks[live].progressMs < 60_000) return
         // riddim mix: when this riddim's songs are used up, the next riddim (found in the background) takes over
         if (riddimQueue.isEmpty() && riddimMix) {
@@ -1184,11 +1191,12 @@ internal object DjSet {
         // always on the first changeover of a set (the DJ introduces itself) and on every new riddim; else 1 in 3
         val first = songNo == 0
         val runStarts = next.riddim != null && next.riddim != prev?.riddim
-        if (!first && Math.random() > (if (runStarts) 0.7 else 0.25)) { Log.i(TAG, "voice drop: not this mix"); return }
+        val shout = Party.requestedBy(next.uri)                   // a guest's request: always said, with their name
+        if (!first && shout == null && Math.random() > (if (runStarts) 0.7 else 0.25)) { Log.i(TAG, "voice drop: not this mix"); return }
         val riddimToSay = if (runStarts) next.riddim else if (first && riddimMix) prev?.riddim else null
         DjVoice.init(a)
         val reggae = next.riddim != null || listOf(prev, next).any { t -> t != null && DjMusic.info(a, t, fetch = false)?.genreId == DjMusic.REGGAE }
-        val (voice, parts) = DjVoice.script(prev?.takeIf { it.title.isNotBlank() }, next, riddimToSay, reggae, intro = first)
+        val (voice, parts) = DjVoice.script(prev?.takeIf { it.title.isNotBlank() }, next, riddimToSay, reggae, intro = first, shout = shout)
         Thread {
             val files = DjVoice.prepare(a, voice, parts)
             Log.i(TAG, "voice drop: ${parts.joinToString(" | ")} (${files.size}/${parts.size} pieces, ${DjVoice.charsThisMonth(a)} chars this month)")

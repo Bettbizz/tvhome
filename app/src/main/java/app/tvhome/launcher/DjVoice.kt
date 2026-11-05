@@ -79,7 +79,7 @@ internal object DjVoice {
      * The pieces of one drop, in order. prev: the song going out (null at the start), next: the one coming in,
      * riddim: set when a riddim run starts, reggae: the music is reggae / dancehall (the Jamaican voice may take it).
      */
-    fun script(prev: DjSet.Track?, next: DjSet.Track, riddim: String?, reggae: Boolean, intro: Boolean = false): Pair<String, List<String>> {
+    fun script(prev: DjSet.Track?, next: DjSet.Track, riddim: String?, reggae: Boolean, intro: Boolean = false, shout: String? = null): Pair<String, List<String>> {
         val ja0 = JAMAICAN
         val voice = if (reggae && ja0 != null && Math.random() < 0.6) ja0 else RADIO.random()
         val ja = voice == JAMAICAN && Math.random() < 0.5            // even then, plain English half the time
@@ -90,6 +90,9 @@ internal object DjVoice {
         prev?.takeIf { Math.random() < 0.5 }?.let { p -> val (pt, pa) = say(p); parts.add(listOf("That was $pt by $pa.", "That's $pa, $pt.").random()) }
         if (riddim != null) parts.add(listOf("We're on the $riddim now.", "$riddim, all the way.", "The $riddim, one more time.").random())
         parts.add(listOf("Coming up, $na with $nt.", "Here's $na, $nt.", "This one is $nt, from $na.", "$na, $nt.").random())
+        // a party request: who asked for it (Party)
+        if (shout != null) parts.add(if (shout == "a guest") listOf("A request from the floor.", "This one was requested.").random()
+            else listOf("This one's for $shout.", "Requested by $shout.", "Big up $shout, this is your request.", "$shout asked for this one.").random())
         if (Math.random() < 0.3) parts.add(timeLine())
         (if (ja) closersJa else closers).random().takeIf { it.isNotEmpty() }?.let { parts.add(it) }
         return voice to parts

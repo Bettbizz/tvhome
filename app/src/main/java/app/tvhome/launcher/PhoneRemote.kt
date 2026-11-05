@@ -183,6 +183,13 @@ internal object PhoneRemote {
             "/api/decks" -> json(decks())
             "/api/now" -> json(now(app))
             "/api/apps" -> json(apps(app))
+            // party requests (Party): the guests' page and its calls
+            "/party" -> "text/html; charset=utf-8" to app.assets.open("party.html").use { it.readBytes() }
+            "/api/party" -> json(Party.state(q["g"] ?: ""))
+            "/api/party/req" -> json(JSONObject().put("msg", q["u"]?.takeIf { it.startsWith("spotify:track:") }?.let {
+                Party.request(DjSet.Track(it, q["t"] ?: "", q["ar"] ?: ""), q["by"] ?: "", q["g"] ?: "")
+            } ?: "Not a song"))
+            "/api/party/vote" -> json(JSONObject().put("msg", Party.vote(q["u"] ?: "", q["g"] ?: "")))
             "/api/screen.jpg" -> "image/jpeg" to screen(app)
             "/api/icon" -> "image/png" to icon(app, q["p"] ?: "")
             "/manifest.json" -> json(JSONObject().put("name", "Bizzfy TV remote").put("short_name", "TV remote").put("start_url", "/")
