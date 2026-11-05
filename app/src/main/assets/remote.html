@@ -224,7 +224,7 @@ async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
   v.append(b('− 1 dB',0,()=>dj('voiceover',{db:D.voiceOver-1})),b('+ 1 dB',0,()=>dj('voiceover',{db:D.voiceOver+1})),b('▶ Test drop',0,()=>dj('testdrop')))}
  box.appendChild(v);
  box.appendChild(sub('Party & karaoke'));const px=document.createElement('div');px.className='row';
- px.append(b('🎤 Karaoke',D.karaoke,()=>dj('karaoke',{on:D.karaoke?0:1})),b('🎉 Request page',0,()=>{location.href='/party'}),b('Clear requests',0,()=>{if(confirm('Clear the guests' requests?'))dj('partyclear')}));
+ px.append(b('🎤 Karaoke',D.karaoke,()=>dj('karaoke',{on:D.karaoke?0:1})),b('🎉 Request page',0,()=>{location.href='/party'}),b('Clear requests',0,()=>{if(confirm('Clear the guests’ requests?'))dj('partyclear')}));
  if(D.party){const pu=document.createElement('div');pu.style.cssText='width:100%;color:var(--dim);font-size:13px';pu.textContent='Guests: scan the code on the DJ screen, or open '+D.party;px.appendChild(pu)}
  box.appendChild(px);
  box.appendChild(sub('Morning wake-up'));const mo=document.createElement('div');mo.className='row';const M=D.morning||{};
