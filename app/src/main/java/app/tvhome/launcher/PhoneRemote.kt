@@ -92,12 +92,7 @@ internal object PhoneRemote {
         if (!MixTap.waitConnected(3000)) {
             MixTap.unsubscribe(pcm)
             val msg = "The AI DJ isn't playing".toByteArray()
-            out.write("HTTP/1.1 503 Service Unavailable
-Content-Type: text/plain
-Content-Length: ${msg.size}
-Connection: close
-
-".toByteArray())
+            out.write("HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: ${msg.size}\r\nConnection: close\r\n\r\n".toByteArray())
             out.write(msg); return
         }
         out.write("HTTP/1.1 200 OK\r\nContent-Type: audio/aac\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
@@ -179,21 +174,11 @@ Connection: close
         if (path.startsWith("/mix/")) {
             val f = MixRecorder.file(app, java.net.URLDecoder.decode(path.removePrefix("/mix/"), "UTF-8"))
             val out = c.getOutputStream()
-            if (f == null) { out.write("HTTP/1.1 404 Not Found
-Content-Length: 0
-Connection: close
-
-".toByteArray()); return }
+            if (f == null) { out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); return }
             c.soTimeout = 0
             val type = if (f.name.endsWith(".txt")) "text/plain; charset=utf-8" else "audio/mp4"
-            out.write(("HTTP/1.1 200 OK
-Content-Type: $type
-Content-Length: ${f.length()}
-" +
-                "Content-Disposition: attachment; filename=\"${f.name}\"
-Connection: close
-
-").toByteArray())
+            out.write(("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nContent-Length: ${f.length()}\r\n" +
+                "Content-Disposition: attachment; filename=\"${f.name}\"\r\nConnection: close\r\n\r\n").toByteArray())
             f.inputStream().use { it.copyTo(out, 65536) }
             out.flush()
             return
