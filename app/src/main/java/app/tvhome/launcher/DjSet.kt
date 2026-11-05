@@ -886,8 +886,9 @@ internal object DjSet {
      * old one is gone when it ends. Otherwise at a time in it. Always at least 35 s before the end.
      */
     private fun chooseMixPoint(d: Deck) {
-        val dur = d.durationMs
-        if (dur <= 0) return
+        // Spotify's player status failing (502s, or its allowance used up) leaves a song's length unknown, and no handover
+        // was ever set: Sinzia played out and stopped. A song's length is then taken as 3:20 (handovers come well before)
+        val dur = d.durationMs.takeIf { it > 0 } ?: 200_000L.also { Log.w(TAG, "${d.track?.title}: length not known (Spotify's status failing), taken as 200 s") }
         val progress = d.progressMs + (SystemClock.uptimeMillis() - d.progressAt)
         // Amapiano (as DJs play it: ~2.5-3.5 min a track): the track sings out, then hands over in its outro, the long
         // blend finishing before it ends; the next one comes in from its start, its intro under this outro
