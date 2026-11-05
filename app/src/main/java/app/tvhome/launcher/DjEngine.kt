@@ -878,6 +878,7 @@ object DjEngine {
                 out("lock ${v[v.size / 2].toInt()} ms typical, ${v[v.size * 9 / 10].toInt()} ms at 90 %, ${v.last().toInt()} ms worst, ${first.toInt()} ms at the start, $lockMisreads unreadable, ${v.size} readings, $lockFlips side swaps")
             }
             lockSeen.clear(); lockMisreads = 0; lockFlips = 0; lockLastSign = 0
+            from?.let { synchronized(lock) { it.corrT = 0.0 } }
             return
         }
         val beatOut = from.beatFrames / from.rate.at(now)
@@ -899,9 +900,16 @@ object DjEngine {
             to.integ = (to.integ + 0.006 * en).coerceIn(-0.012, 0.012)
             // far apart they're brought together in seconds, not over the whole blend
             val far = abs(em) > SR * 0.03
-            // (at most 1 % even then: 1.5 % on a steady live groove was heard as the song lurching, Porokondo)
-            val quick = (if (tight) 0.0 else (if (far) 0.20 else 0.10) * en).coerceIn(if (far) -0.01 else -0.006, if (far) 0.01 else 0.006)
-            to.corrT = quick + to.integ
+            // the catching-up is done by the quieter song: the new one while it rises, the old one once it fades. While
+            // that one is low (under half) it can move fast unheard; with both loud only gently (0.3 %): up to 1 % on the
+            // song carrying the mix was felt as it being nudged (Talk to You)
+            val gIn = sin(to.x.at(now) * PI / 2); val gOut = sin(from.x.at(now) * PI / 2)
+            val hidden = minOf(gIn, gOut) < 0.5
+            val k = if (hidden) (if (far) 0.25 else 0.12) else 0.06
+            val cap = if (hidden) (if (far) 0.015 else 0.008) else 0.003
+            val quick = (if (tight) 0.0 else k * en).coerceIn(-cap, cap)
+            if (gIn <= gOut) { to.corrT = quick + to.integ; from.corrT = 0.0 }
+            else { to.corrT = to.integ; from.corrT = -quick }
         }
     }
 
