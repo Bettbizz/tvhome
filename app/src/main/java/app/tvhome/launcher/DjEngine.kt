@@ -911,8 +911,10 @@ object DjEngine {
             // song carrying the mix was felt as it being nudged (Talk to You)
             val gIn = sin(to.x.at(now) * PI / 2); val gOut = sin(from.x.at(now) * PI / 2)
             val hidden = minOf(gIn, gOut) < 0.5
-            val k = if (hidden) (if (far) 0.25 else 0.12) else 0.06
-            val cap = if (hidden) (if (far) 0.015 else 0.008) else 0.003
+            // (while one is low, as before build 382: 0.25 and 1.5 % there chased the quiet song's rough first readings
+            // and pulled starts aligned within 5 ms out to 50-75 ms)
+            val k = if (hidden) (if (far) 0.20 else 0.10) else 0.06
+            val cap = if (hidden) (if (far) 0.01 else 0.006) else 0.003
             val quick = (if (tight) 0.0 else k * en).coerceIn(-cap, cap)
             if (gIn <= gOut) { to.corrT = quick + to.integ; from.corrT = 0.0 }
             else { to.corrT = to.integ; from.corrT = -quick }
