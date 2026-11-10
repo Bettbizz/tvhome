@@ -60,6 +60,7 @@ internal object PhoneRemote {
 
     fun start(ctx: Context) {
         listenForVolume(ctx.applicationContext)
+        Party.init(ctx)
         if (server != null) return
         val app = ctx.applicationContext
         Thread {
