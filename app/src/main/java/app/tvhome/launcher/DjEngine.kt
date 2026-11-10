@@ -869,6 +869,7 @@ object DjEngine {
     private val lockSeen = ArrayList<Double>()
     private var lockFlips = 0; private var lockLastSign = 0      // how often the reading swapped side (two drums near-equal)
     private var oldFlips = 0; private var oldLastSign = 0        // the same for the raw-onset reading (for comparison)
+    private var lockRaw = 0                                       // readings where the folded beat was unclear and the raw one was used
     private var lockMisreads = 0
     private const val LOCK_SETTLE = 6                 // readings (3 s) for the two beats to come together
 
@@ -882,9 +883,9 @@ object DjEngine {
             if (lockSeen.size > LOCK_SETTLE) {
                 val first = lockSeen.take(LOCK_SETTLE).maxOrNull() ?: 0.0
                 val v = lockSeen.drop(LOCK_SETTLE).sorted()
-                out("lock ${v[v.size / 2].toInt()} ms typical, ${v[v.size * 9 / 10].toInt()} ms at 90 %, ${v.last().toInt()} ms worst, ${first.toInt()} ms at the start, $lockMisreads unreadable, ${v.size} readings, $lockFlips side swaps (raw onsets: $oldFlips)")
+                out("lock ${v[v.size / 2].toInt()} ms typical, ${v[v.size * 9 / 10].toInt()} ms at 90 %, ${v.last().toInt()} ms worst, ${first.toInt()} ms at the start, $lockMisreads unreadable, ${v.size} readings, $lockFlips side swaps (raw onsets: $oldFlips), $lockRaw raw readings used")
             }
-            lockSeen.clear(); lockMisreads = 0; lockFlips = 0; lockLastSign = 0; oldFlips = 0; oldLastSign = 0
+            lockSeen.clear(); lockMisreads = 0; lockFlips = 0; lockLastSign = 0; oldFlips = 0; oldLastSign = 0; lockRaw = 0
             from?.let { synchronized(lock) { it.corrT = 0.0 } }
             return
         }
@@ -893,11 +894,15 @@ object DjEngine {
         // a half beat while they come together, unless the alignment already put them together: then only near there
         // from the start (the half-beat search caught a rhumba's offbeat guitar and pushed a good start ~200 ms off)
         val span = beatOut * (if (lockSeen.size < LOCK_SETTLE && !lockNarrow) 0.5 else 0.15)
-        drumOffset(from, to, span)?.let { o ->
+        val raw = drumOffset(from, to, span)?.also { o ->
             val so = if (o > SR * 0.006) 1 else if (o < -SR * 0.006) -1 else 0
             if (so != 0) { if (oldLastSign != 0 && so != oldLastSign) oldFlips++; oldLastSign = so }
         }
-        val e = beatOffset(from, to, span, beatOut)
+        // the folded beat when it's clear; otherwise the raw reading (alone, the folded one was unclear 134 times in
+        // 167 on Jabula and the lock hardly moved: 26 ms typical)
+        val folded = beatOffset(from, to, span, beatOut)
+        if (folded == null && raw != null) lockRaw++
+        val e = folded ?: raw
         if (e == null) { lockMisreads++; return }
         lockErrs.addLast(e); while (lockErrs.size > 3) lockErrs.removeFirst()
         val em = lockErrs.sorted()[lockErrs.size / 2]
@@ -1049,7 +1054,7 @@ object DjEngine {
         fun at(lag: Int) = r[((lag % bins) + bins) % bins]
         val w = ((span / beatOut) * bins).toInt().coerceIn(1, bins / 2)
         val best = (-w..w).maxByOrNull { at(it) } ?: return null
-        if (at(best) < 0.25) return null                                         // the two beats don't look alike
+        if (at(best) < 0.15) return null                                         // the two beats don't look alike
         val l = at(best - 1); val c = at(best); val rr = at(best + 1)
         val bend = l - 2 * c + rr
         val fine = if (bend < 0) ((l - rr) / (2 * bend)).coerceIn(-0.5, 0.5) else 0.0
