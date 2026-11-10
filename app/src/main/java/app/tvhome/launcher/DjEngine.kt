@@ -868,6 +868,7 @@ object DjEngine {
 
     private val lockSeen = ArrayList<Double>()
     private var lockFlips = 0; private var lockLastSign = 0      // how often the reading swapped side (two drums near-equal)
+    private var oldFlips = 0; private var oldLastSign = 0        // the same for the raw-onset reading (for comparison)
     private var lockMisreads = 0
     private const val LOCK_SETTLE = 6                 // readings (3 s) for the two beats to come together
 
@@ -881,9 +882,9 @@ object DjEngine {
             if (lockSeen.size > LOCK_SETTLE) {
                 val first = lockSeen.take(LOCK_SETTLE).maxOrNull() ?: 0.0
                 val v = lockSeen.drop(LOCK_SETTLE).sorted()
-                out("lock ${v[v.size / 2].toInt()} ms typical, ${v[v.size * 9 / 10].toInt()} ms at 90 %, ${v.last().toInt()} ms worst, ${first.toInt()} ms at the start, $lockMisreads unreadable, ${v.size} readings, $lockFlips side swaps")
+                out("lock ${v[v.size / 2].toInt()} ms typical, ${v[v.size * 9 / 10].toInt()} ms at 90 %, ${v.last().toInt()} ms worst, ${first.toInt()} ms at the start, $lockMisreads unreadable, ${v.size} readings, $lockFlips side swaps (raw onsets: $oldFlips)")
             }
-            lockSeen.clear(); lockMisreads = 0; lockFlips = 0; lockLastSign = 0
+            lockSeen.clear(); lockMisreads = 0; lockFlips = 0; lockLastSign = 0; oldFlips = 0; oldLastSign = 0
             from?.let { synchronized(lock) { it.corrT = 0.0 } }
             return
         }
@@ -891,7 +892,12 @@ object DjEngine {
         // up to half a beat while they come together, then only around where they are: they can't jump to another drum
         // a half beat while they come together, unless the alignment already put them together: then only near there
         // from the start (the half-beat search caught a rhumba's offbeat guitar and pushed a good start ~200 ms off)
-        val e = drumOffset(from, to, beatOut * (if (lockSeen.size < LOCK_SETTLE && !lockNarrow) 0.5 else 0.15))
+        val span = beatOut * (if (lockSeen.size < LOCK_SETTLE && !lockNarrow) 0.5 else 0.15)
+        drumOffset(from, to, span)?.let { o ->
+            val so = if (o > SR * 0.006) 1 else if (o < -SR * 0.006) -1 else 0
+            if (so != 0) { if (oldLastSign != 0 && so != oldLastSign) oldFlips++; oldLastSign = so }
+        }
+        val e = beatOffset(from, to, span, beatOut)
         if (e == null) { lockMisreads++; return }
         lockErrs.addLast(e); while (lockErrs.size > 3) lockErrs.removeFirst()
         val em = lockErrs.sorted()[lockErrs.size / 2]
@@ -1002,6 +1008,54 @@ object DjEngine {
      * drums) can't be taken for another beat. ahead: whole bars further on in the incoming song (frames), to judge its
      * drums before they're heard.
      */
+    /** A deck's low-band onset strength at a song frame (between the 10 ms steps), 0 outside what's kept. */
+    private fun onsetAt(d: Deck, frame: Double): Float {
+        val k = frame / BLOCK; val i = k.toLong()
+        if (i < 0 || i <= d.envBlocks - ENV || i + 1 >= d.envBlocks) return 0f
+        val f = (k - i).toFloat()
+        val at = (i % ENV).toInt(); val nx = ((i + 1) % ENV).toInt()
+        return d.envLow[at] * (1 - f) + d.envLow[nx] * f
+    }
+
+    /**
+     * How far the new song's beat sits behind the playing one's (output frames, > 0 late), from the last 8 s of both
+     * folded onto one beat: what hits on every beat (the kick) piles up in one place, what moves from bar to bar (an
+     * Amapiano log drum, a busy shaker) spreads out. Matching the raw onsets instead hopped between two near-equal
+     * matches when the two songs' log drums disagreed (40-56 "side swaps" a blend). Within +-span; null when unclear.
+     */
+    private fun beatOffset(from: Deck, to: Deck, span: Double, beatOut: Double): Double? {
+        if (beatOut < SR * 0.2) return null
+        val rF = from.rate.at(outClock) * (1 + from.corr); val rT = to.rate.at(outClock) * (1 + to.corr)
+        val posF = from.pos; val posT = to.pos
+        val end = min((from.cap - posF) / rF, (to.cap - posT) / rT)
+        if (end < SR) return null
+        if ((from.cap - posF) / rF - end + SR * 8 > ENV * BLOCK.toDouble() - SR) return null
+        val bins = 64
+        val pa = DoubleArray(bins); val pb = DoubleArray(bins)
+        val step = BLOCK / 2.0
+        val n = (SR * 8 / step).toInt()
+        for (i in 0 until n) {
+            val t = end - (n - i) * step
+            val b = (((t % beatOut) + beatOut) % beatOut / beatOut * bins).toInt().coerceIn(0, bins - 1)
+            pa[b] += onsetAt(from, posF + rF * t); pb[b] += onsetAt(to, posT + rT * t)
+        }
+        val ma = pa.average(); val mb = pb.average()
+        if (ma <= 0 || mb <= 0) return null
+        for (b in 0 until bins) { pa[b] -= ma; pb[b] -= mb }
+        val na = sqrt(pa.sumOf { it * it }); val nb = sqrt(pb.sumOf { it * it })
+        if (na <= 0 || nb <= 0) return null
+        // the correlation round the whole beat (circular), best taken within the span
+        val r = DoubleArray(bins) { lag -> var s = 0.0; for (b in 0 until bins) s += pa[b] * pb[(b + lag) % bins]; s / (na * nb) }
+        fun at(lag: Int) = r[((lag % bins) + bins) % bins]
+        val w = ((span / beatOut) * bins).toInt().coerceIn(1, bins / 2)
+        val best = (-w..w).maxByOrNull { at(it) } ?: return null
+        if (at(best) < 0.25) return null                                         // the two beats don't look alike
+        val l = at(best - 1); val c = at(best); val rr = at(best + 1)
+        val bend = l - 2 * c + rr
+        val fine = if (bend < 0) ((l - rr) / (2 * bend)).coerceIn(-0.5, 0.5) else 0.0
+        return (best + fine) * beatOut / bins
+    }
+
     private fun drumOffset(from: Deck, to: Deck, span: Double, ahead: Double = 0.0): Double? {
         val rF = from.rate.at(outClock) * (1 + from.corr); val rT = to.rate.at(outClock) * (1 + to.corr)
         val posF = from.pos; val posT = to.pos
@@ -1010,13 +1064,7 @@ object DjEngine {
         // (the playing song's part must lie in its last 30 s of onsets: the window ends at `end` and is 8 s long)
         if ((from.cap - posF) / rF - end + SR * 8 > ENV * BLOCK.toDouble() - SR) return null
         val n = (SR * 8 / BLOCK).toInt()
-        fun onset(d: Deck, frame: Double): Float {
-            val k = frame / BLOCK; val i = k.toLong()
-            if (i < 0 || i <= d.envBlocks - ENV || i + 1 >= d.envBlocks) return 0f
-            val f = (k - i).toFloat()
-            val at = (i % ENV).toInt(); val nx = ((i + 1) % ENV).toInt()
-            return d.envLow[at] * (1 - f) + d.envLow[nx] * f
-        }
+        fun onset(d: Deck, frame: Double) = onsetAt(d, frame)
         val times = DoubleArray(n) { end - (n - it) * BLOCK.toDouble() }
         val a = FloatArray(n) { onset(from, posF + rF * times[it]) }
         val meanA = a.average()
