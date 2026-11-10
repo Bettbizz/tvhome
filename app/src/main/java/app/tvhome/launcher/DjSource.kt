@@ -39,8 +39,17 @@ internal object DjSource {
     /** Congolese rumba, by era: the classic bands and voices, then today's stars (Koffi Olomide counts as today's). */
     val RUMBA_OLD_ARTISTS = listOf("Franco Luambo", "Franco Et Le TP OK Jazz", "Tabu Ley Rochereau", "Papa Wemba", "Madilu System", "Sam Mangwana", "Pepe Kalle", "M'bilia Bel", "Simaro Lutumba", "Les Wanyika", "Orchestra Super Mazembe", "Samba Mapangala", "Dr. Nico", "Le Grand Kalle", "Josky Kiambukuta", "Zaiko Langa-Langa", "Awilo Longomba")
     val RUMBA_NEW_ARTISTS = listOf("Koffi Olomide", "Fally Ipupa", "Ferre Gola", "Heritier Wata", "Werrason", "JB Mpiana", "Fabregas le Metis Noir", "Gaz Mawete", "Robinio Mundibu")
-    /** Styles that are exactly their artists' songs (no Deezer playlist names them reliably). */
-    val ARTIST_STYLES = mapOf(GENGE to GENGE_ARTISTS, -8L to RUMBA_OLD_ARTISTS, -9L to RUMBA_NEW_ARTISTS)
+    /**
+     * Amapiano's own artists, beside the "amapiano" playlists: Deezer files many of their songs as Dance, and a set
+     * started from one (Ngishutheni, Goon Flavour x Master KG) turned into a Dance set of pop remixes.
+     */
+    val AMAPIANO_ARTISTS = listOf("Kabza De Small", "DJ Maphorisa", "Master KG", "Focalistic", "Young Stunna", "Uncle Waffles",
+        "Tyler ICU", "DBN Gogo", "Major League DJz", "Kelvin Momo", "Mellow & Sleazy", "Vigro Deep", "Busta 929", "Mr JazziQ",
+        "Lady Du", "Daliwonga", "Sir Trill", "Mawhoo", "Nkosazana Daughter", "De Mthuda", "Musa Keys", "Felo Le Tee", "TitoM",
+        "Yuppe", "Goon Flavour", "Eemoh", "Naledi Aphiwe", "Sha Sha", "Babalwa M", "Mpura", "Aymos", "Murumba Pitch",
+        "Scorpion Kings", "Djy Vino", "LeeMcKrazy", "Kamo Mphela", "Ch'cco", "Xduppy", "Njelic", "Pcee", "Tyla", "Shasha")
+    /** Styles that are exactly their artists' songs (no Deezer playlist names them reliably), or named by them first. */
+    val ARTIST_STYLES = mapOf(GENGE to GENGE_ARTISTS, -8L to RUMBA_OLD_ARTISTS, -9L to RUMBA_NEW_ARTISTS, AMAPIANO to AMAPIANO_ARTISTS)
     private val artistsMemo = HashMap<Long, Set<String>>()
 
     /** A style's songs (title to artist), from the top Deezer playlists named after it (cached a week). */
@@ -81,7 +90,7 @@ internal object DjSource {
 
     /** The artists of a style (from what's cached). */
     fun styleArtists(ctx: Context, id: Long): Set<String> = synchronized(artistsMemo) {
-        artistsMemo.getOrPut(id) { styleSongs(ctx, id, fetch = false).map { norm(lead(it.second)) }.toSet() }
+        artistsMemo.getOrPut(id) { styleSongs(ctx, id, fetch = false).map { norm(lead(it.second)) }.toSet() + (ARTIST_STYLES[id] ?: emptyList()).map { norm(it) } }
     }
 
     /** Whether a song's main artist is one of a style's. */
@@ -90,10 +99,11 @@ internal object DjSource {
     /** The style a song is in (by its main artist), or null; fetch (worker thread) fills the style lists first. */
     fun styleOf(ctx: Context, t: DjSet.Track, fetch: Boolean = false): Long? {
         if (fetch) STYLES.forEach { styleSongs(ctx, it.first, fetch = true) }
-        val a = norm(lead(t.artist))
+        // every artist on the song, lead first ("Goon Flavour, Master KG, Eemoh": Master KG makes it Amapiano)
+        val all = t.artist.split(", ", " & ", " feat", " ft.", " x ").map { norm(it.trim()) }.filter { it.isNotEmpty() }
         // the styles named by their artists first: Les Wanyika is on Bongo Flava playlists too, but it's old rhumba
-        ARTIST_STYLES.entries.firstOrNull { (_, names) -> names.any { norm(it) == a } }?.let { return it.key }
-        return STYLES.firstOrNull { a in styleArtists(ctx, it.first) }?.first
+        for (a in all) ARTIST_STYLES.entries.firstOrNull { (_, names) -> names.any { norm(it) == a } }?.let { return it.key }
+        return all.firstNotNullOfOrNull { a -> STYLES.firstOrNull { a in styleArtists(ctx, it.first) }?.first }
     }
 
     @Volatile private var warmedAt = 0L
