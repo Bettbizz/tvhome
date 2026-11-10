@@ -172,6 +172,9 @@ internal object DjSet {
         return when {
             // rhumba is live, without a click: over 12 bars two songs drift apart audibly; 8 bars (~16 s) stay together
             -8L in ids || -9L in ids -> 15.0
+            // Kalenjin: short handovers, as in the two Kalenjin mixes you gave (Latest Bangers 2026, Latest Vibes): the
+            // changes that could be measured were drops of 0-4 s and blends of 8-25 s; 4 bars at ~74 BPM (13 s)
+            -10L in ids -> 12.0
             t?.riddim != null || DjMusic.reggaeChosen(a) || DjMusic.REGGAE in ids || 165L in ids || 169L in ids -> 30.0
             -2L in ids || -3L in ids -> 27.0
             else -> 25.0
@@ -979,7 +982,9 @@ internal object DjSet {
         d.chorusEndMs = 0
         // rhumba songs run 5-9 minutes and take time to settle into their groove: they play longer (your rule)
         val rumba = a != null && DjMusic.chosenGenres(a).any { it == -8L || it == -9L }
-        var at = (if (rumba) 90_000..180_000 else if (onRiddim) 60_000..140_000 else if (long) 100_000..170_000 else 45_000..110_000).random().toLong()
+        // Kalenjin: the DJs gave each song 1:15-2:00 (median 1:34-1:48 in the two mixes)
+        val kalenjin = a != null && -10L in DjMusic.chosenGenres(a)
+        var at = (if (rumba) 90_000..180_000 else if (kalenjin) 75_000..120_000 else if (onRiddim) 60_000..140_000 else if (long) 100_000..170_000 else 45_000..110_000).random().toLong()
         at = at.coerceAtMost(dur - 35_000).coerceAtLeast(PREROLL_MS + 20_000)
         d.mixAtMs = at
         Log.i(TAG, "${d.track?.title}: hands over at ${at / 1000} s of ${dur / 1000} s")
@@ -1180,7 +1185,7 @@ internal object DjSet {
         var bars = 8
         var inMs = 0L
         if (matchedOk) bars = if (other.track?.let { amapiano(cur.track, it) } == true) amapianoBars(cur)
-            else maxOf(8, (blendSeconds(cur.track) / barSec / 4).roundToInt() * 4)
+            else maxOf(if (-10L in (app?.let { DjMusic.chosenGenres(it) } ?: emptySet())) 4 else 8, (blendSeconds(cur.track) / barSec / 4).roundToInt() * 4)
         // keys that don't sit together as heard (3 or more steps on the Camelot wheel, after the engine's pitch choice):
         // at most 8 bars, and the engine overlaps the melodies less
         val keySteps = w?.getOrNull(7)?.toIntOrNull() ?: -1
