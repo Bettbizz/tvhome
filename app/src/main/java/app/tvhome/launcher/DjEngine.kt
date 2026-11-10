@@ -1037,7 +1037,7 @@ object DjEngine {
         for (i in 0 until n) {
             val t = end - (n - i) * step
             val b = (((t % beatOut) + beatOut) % beatOut / beatOut * bins).toInt().coerceIn(0, bins - 1)
-            pa[b] += onsetAt(from, posF + rF * t); pb[b] += onsetAt(to, posT + rT * t)
+            pa[b] += onsetAt(from, posF + rF * t).toDouble(); pb[b] += onsetAt(to, posT + rT * t).toDouble()
         }
         val ma = pa.average(); val mb = pb.average()
         if (ma <= 0 || mb <= 0) return null
