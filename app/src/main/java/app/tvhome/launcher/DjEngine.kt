@@ -1414,12 +1414,21 @@ object DjEngine {
         var bars = barsWanted
         fun at(b: Double) = start + (b * bar).toLong()
         when (style) {
-            "blend", "quick", "cut" -> {
+            "cut" -> {
+                // Two songs whose beats can't line up (tempos too far apart): never heard together. The old song plays
+                // to the downbeat and steps out over a quarter beat; the new one drops in on it. (A two-bar overlap
+                // had their grooves drift ~200 ms apart, and the beat lock running over it pushed their speeds about:
+                // heard as the song being nudged, Amano Tjopama after Four Corners of The World)
+                from.x.ramp(start - (beat / 4).toLong(), (beat / 4).toLong(), 1.0, 0.0)
+                to.bass.set(1.0); to.mid.set(1.0)
+                to.x.ramp(start, SR / 50L, 0.0, 1.0)
+                mixEnd = start + SR * 2
+            }
+            "blend", "quick" -> {
                 // No sudden starts or stops, and both songs are heard together for a while, as in a real mix: the
                 // new song rises over the first 60 % while the old one stays at full volume until halfway, then
-                // eases out over the second half (equal-power curves). A "cut" is a short two-bar version.
+                // eases out over the second half (equal-power curves).
                 if (style == "quick") bars = 8
-                if (style == "cut") bars = 2
                 val n = bars.toDouble()
                 to.x.ramp(start, (n * 0.6 * bar).toLong(), 0.0, 1.0)
                 from.x.ramp(at(n * 0.5), (n * 0.5 * bar).toLong(), 1.0, 0.0)
