@@ -230,9 +230,17 @@ internal object DjSet {
      * A set that starts with one song you chose and grows from it (its riddim, its artist, related artists).
      * keepGenres: the genres you chose stay (the song only starts the set: no switch to its genre, no riddim run from it).
      */
+    /**
+     * What a song you ask for does to the set's genre (your choice, on the phone: AI DJ): "follow" moves the set to
+     * that song's genre (a set started from it, or a request once it plays), "keep" stays in the genre you're listening
+     * to (the request still plays).
+     */
+    fun followRequests(ctx: Context) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).getBoolean("follow_requests", false)
+    fun setFollowRequests(ctx: Context, on: Boolean) = ctx.getSharedPreferences("dj_set", Context.MODE_PRIVATE).edit().putBoolean("follow_requests", on).apply()
+
     fun startFrom(ctx: Context, seed: Track, keepGenres: Boolean = false) {
         val a = ctx.applicationContext
-        keptGenres = keepGenres && DjMusic.chosenGenres(a).isNotEmpty()
+        keptGenres = (keepGenres || !followRequests(a)) && DjMusic.chosenGenres(a).isNotEmpty()
         if (keptGenres) genreLocked = true
         begin(a, seed.title, listOf(seed), seed)
     }
@@ -768,7 +776,14 @@ internal object DjSet {
 
     /** Marks a song played: it won't come back for an hour of this set. A new set starts with a clean slate. */
     private fun markPlayed(t: Track) {
-        Party.started(t.uri)
+        // a guest's request starting: with "follow", the set moves to its genre from here on
+        if (Party.started(t.uri) != null) app?.let { a ->
+            if (followRequests(a)) Thread {
+                DjMusic.startGenre(a, t)?.let { g ->
+                    if (DjMusic.chosenGenres(a) != setOf(g)) { DjMusic.setGenres(a, setOf(g)); Log.i(TAG, "genre: ${DjMusic.genresLabel(a)}, following the request ${t.title}") }
+                }
+            }.start()
+        }
         played.add(t.uri); playedNames.add(nameKey(t))
         playedLog.addLast(Triple(SystemClock.uptimeMillis(), t.uri, nameKey(t)))
         app?.let { a ->

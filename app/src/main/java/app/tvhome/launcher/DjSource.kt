@@ -29,7 +29,8 @@ internal object DjSource {
         Triple(-6L, "Soft riddim", listOf("one drop riddim", "lovers rock reggae")),
         Triple(-7L, "Soca", listOf("soca")),
         Triple(-8L, "Old rhumba", emptyList()),
-        Triple(-9L, "Contemporary rhumba", emptyList())
+        Triple(-9L, "Contemporary rhumba", emptyList()),
+        Triple(-10L, "Kalenjin", emptyList())
     )
     const val AMAPIANO = -1L
     const val GENGE = -2L
@@ -48,8 +49,14 @@ internal object DjSource {
         "Lady Du", "Daliwonga", "Sir Trill", "Mawhoo", "Nkosazana Daughter", "De Mthuda", "Musa Keys", "Felo Le Tee", "TitoM",
         "Yuppe", "Goon Flavour", "Eemoh", "Naledi Aphiwe", "Sha Sha", "Babalwa M", "Mpura", "Aymos", "Murumba Pitch",
         "Scorpion Kings", "Djy Vino", "LeeMcKrazy", "Kamo Mphela", "Ch'cco", "Xduppy", "Njelic", "Pcee", "Tyla", "Shasha")
+    /**
+     * Kalenjin secular music (your ask, from Kechwo Alex's Tur Nafas): its artists, as Spotify names them. Deezer barely
+     * has them ("kalenjin" playlists there are mostly Kalenji running gear), so their songs come from Spotify.
+     */
+    val KALENJIN_ARTISTS = listOf("Kechwo Alex", "Hasira44", "Man Tariba", "Kilel Jazz", "Kakuu De Stranger", "Mogondo Sharks",
+        "Junior Kotestes", "Faith Therui", "Fleva Alkee", "Pkorio Bazuu", "Kipchamba Arap Tapotuk")
     /** Styles that are exactly their artists' songs (no Deezer playlist names them reliably), or named by them first. */
-    val ARTIST_STYLES = mapOf(GENGE to GENGE_ARTISTS, -8L to RUMBA_OLD_ARTISTS, -9L to RUMBA_NEW_ARTISTS, AMAPIANO to AMAPIANO_ARTISTS)
+    val ARTIST_STYLES = mapOf(GENGE to GENGE_ARTISTS, -8L to RUMBA_OLD_ARTISTS, -9L to RUMBA_NEW_ARTISTS, AMAPIANO to AMAPIANO_ARTISTS, -10L to KALENJIN_ARTISTS)
     private val artistsMemo = HashMap<Long, Set<String>>()
 
     /** A style's songs (title to artist), from the top Deezer playlists named after it (cached a week). */
@@ -65,11 +72,16 @@ internal object DjSource {
         val words = STYLES.firstOrNull { it.first == id }?.third ?: return emptyList()
         val songs = LinkedHashMap<String, Pair<String, String>>()
         for (artist in ARTIST_STYLES[id] ?: emptyList()) {
-            val aid = artistId(artist) ?: continue
-            for (t in DjRiddim.items(DjRiddim.deezer("/artist/$aid/top?limit=25"))) {
-                val title = t.optString("title")
-                if (title.isNotBlank()) songs.putIfAbsent(norm(title) + "|" + norm(artist), title to artist)
+            val before = songs.size
+            artistId(artist)?.let { aid ->
+                for (t in DjRiddim.items(DjRiddim.deezer("/artist/$aid/top?limit=25"))) {
+                    val title = t.optString("title")
+                    if (title.isNotBlank()) songs.putIfAbsent(norm(title) + "|" + norm(artist), title to artist)
+                }
             }
+            // not on Deezer (Kalenjin artists mostly aren't): their songs from Spotify's search
+            if (songs.size == before) for (t in SpotifyApi.searchTracks(ctx, artist, 20).filter { norm(lead(it.artist)) == norm(artist) })
+                songs.putIfAbsent(norm(t.title) + "|" + norm(artist), t.title to artist)
         }
         for (w in words) {
             // Deezer's search also returns near spellings ("genge": Grunge, Mi gente): only playlists that carry the name

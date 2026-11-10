@@ -210,6 +210,10 @@ async function loadDj(){try{D=await get('/api/dj')}catch(e){return}
   if(D.last){box.appendChild(sub('Restart'));const rr=document.createElement('div');rr.className='row';
    rr.appendChild(b('↺ Restart from "'+D.last.t+'"',0,()=>dj('restart')));box.appendChild(rr)}
   box.appendChild(killRow())}
+ box.appendChild(sub('A song you ask for'));const fr=document.createElement('div');fr.className='row';
+ fr.append(b('↪ Switch to its genre',D.follow,()=>dj('follow',{on:1})),b('⏸ Keep my genre',!D.follow,()=>dj('follow',{on:0})));
+ const fn=document.createElement('div');fn.style.cssText='width:100%;color:var(--dim);font-size:13px';fn.textContent=D.follow?'Starting from a song, or a request playing, moves the set to that song\u2019s genre.':'Requests and songs you start from play, and the set stays in the genre you\u2019re listening to.';fr.appendChild(fn);
+ box.appendChild(fr);
  box.appendChild(sub('Genres'));const g=document.createElement('div');g.className='row';
  g.appendChild(b('Auto',D.auto,()=>dj('genreauto')));D.genres.forEach(x=>g.appendChild(b(x.name,x.on,()=>dj('genre',{id:x.id,on:x.on?0:1}))));
  box.appendChild(g);
