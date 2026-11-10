@@ -178,8 +178,16 @@ internal object DjSet {
         }
     }
 
-    /** An Amapiano blend: whole 8-bar phrases, as close to 100 s as the tempo allows (48 bars at 113 BPM). */
-    private fun amapianoBars(d: Deck): Int = maxOf(16, (100.0 / (240.0 / tempoOf(d)) / 8).roundToInt() * 8)
+    /**
+     * An Amapiano blend: whole 8-bar phrases, as close to 100 s as the tempo allows (48 bars at 113 BPM), but at most a
+     * third of a short song: My Darling (2:26) handed over after 40 s to make room for a 100 s blend.
+     */
+    private fun amapianoBars(d: Deck): Int {
+        val barS = 240.0 / tempoOf(d)
+        val full = (100.0 / barS / 8).roundToInt() * 8
+        val fit = d.durationMs.takeIf { it > 0 }?.let { (it / 1000.0 / 3 / barS / 8).toInt() * 8 } ?: full
+        return maxOf(16, minOf(full, fit))
+    }
 
     /** A set in one genre (or style) without picking a song: it starts from one of the genre's top songs. */
     /** A set on the riddim you picked (the catalogue's name): from its first playable song, that riddim then the next. */
