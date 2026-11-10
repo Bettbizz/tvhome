@@ -893,7 +893,8 @@ object DjEngine {
         // up to half a beat while they come together, then only around where they are: they can't jump to another drum
         // a half beat while they come together, unless the alignment already put them together: then only near there
         // from the start (the half-beat search caught a rhumba's offbeat guitar and pushed a good start ~200 ms off)
-        val span = beatOut * (if (lockSeen.size < LOCK_SETTLE && !lockNarrow) 0.5 else 0.15)
+        // (never past 120 ms: half a beat at 72 BPM is 400 ms, room to catch another drum)
+        val span = min(beatOut * (if (lockSeen.size < LOCK_SETTLE && !lockNarrow) 0.5 else 0.15), SR * 0.12)
         val raw = drumOffset(from, to, span)?.also { o ->
             val so = if (o > SR * 0.006) 1 else if (o < -SR * 0.006) -1 else 0
             if (so != 0) { if (oldLastSign != 0 && so != oldLastSign) oldFlips++; oldLastSign = so }
@@ -1518,7 +1519,9 @@ object DjEngine {
                     from.echoPre = true
                     from.echoSend.ramp(end - (beat * 2).toLong(), (beat * 2).toLong(), 0.0, if (tail == "dub") 0.4 else 0.35)
                 }
-                lockFrom = start - SR; lockUntil = at(n)
+                // the beat lock only on blends of 20 s or more: over a short one two matched songs barely drift, and on
+                // Kalenjin's sparse drums (4 bars, 13 s) it caught the wrong hit and pulled a 15 ms start out to 80-115 ms
+                if (n * bar >= SR * 20) { lockFrom = start - SR; lockUntil = at(n) }
                 mixEnd = at(n) + SR * 3
             }
             "echo" -> {
