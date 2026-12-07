@@ -16,6 +16,7 @@ import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -46,6 +47,7 @@ import javax.net.ssl.HttpsURLConnection
 
 internal const val STYLE_CARD = 0
 internal const val STYLE_CIRCLE = 1
+internal const val STYLE_CIRCLE_LARGE = 2
 
 internal data class AppItem(
     val label: String,
@@ -170,9 +172,9 @@ internal class TileAdapter(private val ctx: Context, private val style: Int) : R
     override fun getItemCount(): Int = tiles.size
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-        val circle = style == STYLE_CIRCLE
-        val tileW = if (circle) 100 else 252
-        val tileH = if (circle) 100 else 142
+        val circle = style == STYLE_CIRCLE || style == STYLE_CIRCLE_LARGE
+        val tileW = when (style) { STYLE_CIRCLE_LARGE -> 118; STYLE_CIRCLE -> 100; else -> 252 }
+        val tileH = when (style) { STYLE_CIRCLE_LARGE -> 118; STYLE_CIRCLE -> 100; else -> 142 }
         val inset = 3
 
         val icon = ImageView(ctx).apply {
@@ -303,8 +305,15 @@ class MainActivity : Activity() {
         val box: LinearLayout, val main: LinearLayout, val icon: ImageView, val kicker: TextView, val title: TextView,
         val controls: LinearLayout?, val playPause: TextView?, val accent: String, val defaultKicker: String
     )
+    private class ResumeSpotlight(
+        val box: LinearLayout, val art: ImageView, val kicker: TextView, val title: TextView, val meta: TextView, val button: TextView
+    )
     private lateinit var watchCard: ResumeCard
     private lateinit var listenCard: ResumeCard
+    private lateinit var resumeSpotlight: ResumeSpotlight
+    private var spotlightAction: (() -> Unit)? = null
+    private lateinit var channelsRow: RecyclerView
+    private val channelsAdapter by lazy { TileAdapter(this, STYLE_CIRCLE_LARGE) }
     private lateinit var appsRow: RecyclerView
     private lateinit var topPicksRow: RecyclerView
     private lateinit var inputsRow: RecyclerView
@@ -342,6 +351,10 @@ class MainActivity : Activity() {
     private val heroIntervalMs = 12000L
     private val HERO_ROTATE_MAX = 10   // how many trending items the hero auto-cycles (keeps banner decoding bounded)
 
+    private val heroAuraA = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#663A7BFF"), Color.parseColor("#00222A44"))).apply { shape = GradientDrawable.OVAL }
+    private val heroAuraB = GradientDrawable(GradientDrawable.Orientation.BL_TR, intArrayOf(Color.parseColor("#66FF7A59"), Color.parseColor("#00110E1C"))).apply { shape = GradientDrawable.OVAL }
+    private val heroAuraC = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#3342E8C6"), Color.parseColor("#00000000"))).apply { shape = GradientDrawable.OVAL }
+
     // Apps the "Movies" and "Live" shortcuts open by default. Hold OK on Live or on the Watch button to change them.
     private val defaultTargets = mapOf(
         "movies" to "com.community.mbox.tv",
@@ -368,6 +381,13 @@ class MainActivity : Activity() {
 
     private fun prefs() = getSharedPreferences("tvhome", MODE_PRIVATE)
     private fun pinnedSet(): Set<String> = prefs().getStringSet("pins", emptySet()) ?: emptySet()
+
+    private fun homeStyle(): String = prefs().getString("home_style", "aurora") ?: "aurora"
+    private fun isAuroraHome(): Boolean = homeStyle() == "aurora"
+    private fun setHomeStyle(style: String) {
+        prefs().edit().putString("home_style", style).apply()
+        recreate()
+    }
 
     // Thin side inset: rows run to the screen edges and scroll under them, only text and the first tile are inset
     private fun sidePad(): Int = dpPx(28)
@@ -413,6 +433,13 @@ class MainActivity : Activity() {
         }
         val full = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         rootLayout.addView(heroBackdropImage, full)
+        // Aurora glow blobs (Option 2) - subtle, behind content
+        val auraA = View(this).apply { background = heroAuraA; alpha = 0.85f }
+        val auraB = View(this).apply { background = heroAuraB; alpha = 0.75f }
+        val auraC = View(this).apply { background = heroAuraC; alpha = 0.65f }
+        rootLayout.addView(auraA, FrameLayout.LayoutParams(dpPx(420), dpPx(420)).apply { gravity = Gravity.TOP or Gravity.START; leftMargin = dpPx(40); topMargin = dpPx(20) })
+        rootLayout.addView(auraB, FrameLayout.LayoutParams(dpPx(360), dpPx(360)).apply { gravity = Gravity.TOP or Gravity.END; rightMargin = dpPx(220); topMargin = dpPx(60) })
+        rootLayout.addView(auraC, FrameLayout.LayoutParams(dpPx(520), dpPx(220)).apply { gravity = Gravity.BOTTOM or Gravity.END; rightMargin = dpPx(60); bottomMargin = dpPx(120) })
         rootLayout.addView(scrimLeft, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         rootLayout.addView(scrimBottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -642,10 +669,19 @@ class MainActivity : Activity() {
         // "Continue watching" and "Continue listening" cards: app icon + app name, on the right of the hero text
         watchCard = makeResumeCard("CONTINUE WATCHING", "#3B82F6")
         listenCard = makeResumeCard("CONTINUE LISTENING", "#22C55E", withControls = true)
-        val resumeColumn = LinearLayout(this).apply {
+        resumeSpotlight = makeResumeSpotlight()
+
+        val rightColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(watchCard.box, LinearLayout.LayoutParams(dpPx(340), dpPx(72)))
-            addView(listenCard.box, LinearLayout.LayoutParams(dpPx(340), dpPx(72)).apply { topMargin = dpPx(12) })
+            gravity = Gravity.END or Gravity.BOTTOM
+            clipChildren = false
+            if (isAuroraHome()) {
+                addView(resumeSpotlight.box)
+                addView(listenCard.box, LinearLayout.LayoutParams(dpPx(360), dpPx(72)).apply { topMargin = dpPx(12) })
+            } else {
+                addView(watchCard.box, LinearLayout.LayoutParams(dpPx(340), dpPx(72)))
+                addView(listenCard.box, LinearLayout.LayoutParams(dpPx(340), dpPx(72)).apply { topMargin = dpPx(12) })
+            }
         }
 
         val heroRow = LinearLayout(this).apply {
@@ -655,7 +691,7 @@ class MainActivity : Activity() {
             setPadding(sidePad(), 0, sidePad(), 0)
             addView(heroTextLayout, LinearLayout.LayoutParams(dpPx(640), ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 0, 1f))
-            addView(resumeColumn)
+            addView(rightColumn)
         }
         contentContainer.addView(heroRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -690,22 +726,54 @@ class MainActivity : Activity() {
         // Pinned channels/matches (hidden until you pin something)
         contentContainer.addView(pinnedLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpPx(28) })
         contentContainer.addView(pinnedRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(146)))
+        val trendingTitle = if (isAuroraHome()) "Trending on Brody's TV" else "Trending Movies & TV"
         contentContainer.addView(
-            sectionLabel("Trending Movies & TV"),
+            sectionLabel(trendingTitle),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dpPx(32)
             }
         )
-        // A static "Resume" tile (last MovieBox movie) fixed at the left; the Trending row scrolls to its right
-        val continueTile = makeContinueTile()
-        val trendingRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            clipChildren = false
-            setPadding(sidePad(), 0, 0, 0)
-            addView(continueTile, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(topPicksRow, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        if (isAuroraHome()) {
+            contentContainer.addView(topPicksRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(184)))
+            val liveHeader = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(sidePad(), dpPx(8), sidePad(), 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = "Live 24/7"
+                    setTextColor(Color.parseColor("#E6FFFFFF"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                    typeface = Typeface.DEFAULT_BOLD
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(TextView(this@MainActivity).apply {
+                    text = "See all >"
+                    setTextColor(Color.parseColor("#B8C7FF"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    isFocusable = true; isClickable = true
+                    setPadding(dpPx(12), dpPx(8), dpPx(12), dpPx(8))
+                    background = GradientDrawable().apply { cornerRadius = dpPx(14).toFloat(); setColor(Color.parseColor("#3320293A")); setStroke(dpPx(1), Color.parseColor("#44FFFFFF")) }
+                    setOnClickListener { startActivity(Intent(this@MainActivity, ChannelsActivity::class.java)) }
+                    setOnFocusChangeListener { v, hasFocus ->
+                        (v.background as? GradientDrawable)?.setColor(Color.parseColor(if (hasFocus) "#3A4158" else "#3320293A"))
+                        (v.background as? GradientDrawable)?.setStroke(dpPx(if (hasFocus) 2 else 1), Color.parseColor(if (hasFocus) "#FFFFFFFF" else "#44FFFFFF"))
+                    }
+                })
+            }
+            contentContainer.addView(liveHeader, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            contentContainer.addView(channelsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(156)))
+        } else {
+            // A static "Resume" tile (last MovieBox movie) fixed at the left; the Trending row scrolls to its right
+            val continueTile = makeContinueTile()
+            val trendingRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                clipChildren = false
+                setPadding(sidePad(), 0, 0, 0)
+                addView(continueTile, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(topPicksRow, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            }
+            contentContainer.addView(trendingRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(184)))
         }
-        contentContainer.addView(trendingRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(184)))
         contentContainer.addView(sectionLabel("Favorite Apps"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         contentContainer.addView(favoritesRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(146)))
         contentContainer.addView(sectionLabel("Your apps"),LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -728,7 +796,7 @@ class MainActivity : Activity() {
 
         initHeroCycler()
         loadApps(true)
-        fetchTmdbTrending()
+        fetchTrending()
         TvSystem.startArcKeeper(this)
     }
 
@@ -743,6 +811,8 @@ class MainActivity : Activity() {
         }
         registerReceiver(packageReceiver, filter)
         receiverRegistered = true
+        // Pick up installs/removals that happened while the launcher was not in the foreground
+        loadApps(false)
         // The slideshow only runs while the launcher is on screen
         userInteracted = false
         heroHandler.removeCallbacks(heroRunnable)
@@ -852,6 +922,9 @@ class MainActivity : Activity() {
         val self = { showProfileMenu() }
         val arcOn = TvSystem.arcAutoEnabled(this)
         val items = listOf(
+            OverlayPanel.Item("✨", "Home style", if (isAuroraHome()) "Aurora (new) - switch to Classic" else "Classic - switch to Aurora (new)") {
+                setHomeStyle(if (isAuroraHome()) "classic" else "aurora")
+            },
             OverlayPanel.Item("▶", "Movies app", "Which app the hero's Watch now opens") { pickTarget("movies", "Choose the app for Movies") },
             OverlayPanel.Item("📺", "Live app", "Which app the Live button opens") { pickTarget("live", "Choose the app for Live") },
             OverlayPanel.Item("🎛", "Remote buttons", "Netflix, YouTube, Yellow, Blue") { showRemoteButtons(self) },
@@ -1210,12 +1283,10 @@ class MainActivity : Activity() {
     )
 
     private fun rebuildAppsRow() {
-        val (hidden, shown) = apps.partition { it.component.packageName in hiddenFromRow }
+        val shown = apps.filterNot { it.component.packageName in hiddenFromRow }
         appsAdapter.tiles = shown.map { app ->
             Tile(app.label, app.icon, null, null, { launch(app) }, { toggleFavorite(app) })
-        } + listOfNotNull(hidden.takeIf { it.isNotEmpty() }?.let {
-            Tile("More apps", null, null, "⋯", { showMoreApps(it) })
-        })
+        } + Tile("More apps", null, null, "⋯", { showMoreApps() })
         appsAdapter.notifyDataSetChanged()
 
         val favApps = favList().mapNotNull { k -> apps.firstOrNull { it.key == k } }
@@ -1482,10 +1553,33 @@ class MainActivity : Activity() {
         panel.show("matches", "Matches", items, compact = true)
     }
 
-    /** The apps kept out of "Your apps" (tools, system helpers), in a card. */
-    private fun showMoreApps(hidden: List<AppItem>) {
-        panel.show("moreapps", "More apps", hidden.map { app ->
-            OverlayPanel.Item(app.label.take(2).uppercase(), app.label) { launch(app) }
+    /**
+     * "More apps": every installed launchable app (including recently installed and hidden system helpers).
+     * OK opens the app. Left/Right adds or removes it from Favorites (remote-friendly alternative to long-press).
+     */
+    private fun showMoreApps() {
+        val sorted = apps.sortedBy { it.label.lowercase() }
+        if (sorted.isEmpty()) {
+            Toast.makeText(this, "No apps found yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        fun detail(fav: Boolean) = if (fav) "★ In Favorites  •  OK open  •  ◀/▶ remove" else "OK open  •  ◀/▶ add to Favorites"
+        panel.show("moreapps", "More apps", sorted.map { app ->
+            val favNow = { app.key in favList().toSet() }
+            OverlayPanel.Item(
+                app.label.take(2).uppercase(),
+                (if (favNow()) "★ " else "") + app.label,
+                detail(favNow()),
+                onAdjust = { _ ->
+                    val list = ArrayList<String>(favList())
+                    val added = if (list.remove(app.key)) false else list.add(app.key)
+                    prefs().edit().putString("favs", list.joinToString("|")).apply()
+                    Toast.makeText(this, if (added) "${app.label} added to Favorites" else "${app.label} removed from Favorites", Toast.LENGTH_SHORT).show()
+                    rebuildAppsRow()
+                    detail(added)
+                },
+                onClick = { launch(app) }
+            )
         }, compact = true)
     }
 
@@ -1543,11 +1637,18 @@ class MainActivity : Activity() {
     private fun currentHeroSubjectId(): String? = heroItems.getOrNull(currentHeroIndex)?.takeIf { !it.resume }?.subjectId
 
     /**
-     * Open a trending movie: if we already know its MovieBox subjectId (items from MovieBox's own feed), deep-link
-     * straight onto it; otherwise resolve it by title. Respects the user's chosen Movies app.
+     * Open a trending movie.
+     * - Aurora (Brody source): best-effort exact open in Brody's TV. Brody has no confirmed public detail deep-link,
+     *   so we try a direct VIEW intent with TMDB metadata, then fall back to launching Brody and running an in-app search.
+     * - Classic/MovieBox source: exact MovieBox deep-link when subjectId is known, else resolve by title.
      */
     private fun openMovie(subjectId: String?, title: String) {
-        if (targetPkg("movies") != AppCatalog.MBOX) { openTarget("movies", "Movies"); return }
+        val moviesPkg = targetPkg("movies")
+        if (isAuroraHome() || moviesPkg == BrodyContent.PKG) {
+            openBrodyTitle(subjectId, title)
+            return
+        }
+        if (moviesPkg != AppCatalog.MBOX) { openTarget("movies", "Movies"); return }
         if (!subjectId.isNullOrEmpty()) {
             recordMedia(AppCatalog.MBOX)
             TvSystem.startActivityView(this, MovieBoxApi.deepLink(subjectId))
@@ -1556,14 +1657,72 @@ class MainActivity : Activity() {
         openMovieByTitle(title)
     }
 
+    private fun openBrodyTitle(tmdbId: String?, title: String, mediaType: String? = null) {
+        val type = when {
+            !mediaType.isNullOrEmpty() -> mediaType
+            trendingMovies.any { it.subjectId == tmdbId && it.mediaType == "tv" } -> "tv"
+            else -> "movie"
+        }
+        Toast.makeText(this, "Opening $title on Brody's TV...", Toast.LENGTH_SHORT).show()
+        recordMedia(BrodyContent.PKG)
+        Thread {
+            // Best-effort 1: try VIEW intents that may be handled by Brody (no public schema confirmed).
+            val id = tmdbId?.toIntOrNull()
+            val tried = if (id != null) tryBrodyDirectOpen(id, type, title) else false
+            if (!tried) {
+                runOnUiThread {
+                    // Best-effort 2: open Brody and search/navigate to the title.
+                    val brodyIntent = packageManager.getLeanbackLaunchIntentForPackage(BrodyContent.PKG)
+                        ?: packageManager.getLaunchIntentForPackage(BrodyContent.PKG)
+                    if (brodyIntent == null) {
+                        // fallback to MovieBox exact if Brody missing
+                        openMovieByTitle(title)
+                    } else {
+                        brodyIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(brodyIntent)
+                        // give Brody a moment then try in-app search (best-effort; depends on Tapper support)
+                        heroHandler.postDelayed({ Tapper.searchIn(this, BrodyContent.PKG, title) }, 1800)
+                    }
+                }
+            }
+        }.start()
+    }
+
+    /** Try undocumented/direct routes for Brody title detail. Returns true if an intent was fired. */
+    private fun tryBrodyDirectOpen(tmdbId: Int, mediaType: String, title: String): Boolean {
+        val tmdbUrl = "https://www.themoviedb.org/$mediaType/$tmdbId"
+        val candidates = listOf(
+            Intent(Intent.ACTION_VIEW, Uri.parse(tmdbUrl)).setPackage(BrodyContent.PKG),
+            Intent(Intent.ACTION_VIEW, Uri.parse("brody://title/$mediaType/$tmdbId")).setPackage(BrodyContent.PKG),
+            Intent(Intent.ACTION_VIEW, Uri.parse("brody://tmdb/$mediaType/$tmdbId")).setPackage(BrodyContent.PKG),
+            Intent(Intent.ACTION_VIEW).setPackage(BrodyContent.PKG).putExtra("tmdb_id", tmdbId).putExtra("tmdbId", tmdbId).putExtra("media_type", mediaType).putExtra("mediaType", mediaType).putExtra("title", title)
+        )
+        for (intent in candidates) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val resolved = packageManager.queryIntentActivities(intent, 0)
+                if (resolved.isNotEmpty()) {
+                    runOnUiThread { startActivity(intent) }
+                    return true
+                }
+            } catch (_: Exception) {}
+        }
+        return false
+    }
+
     /**
      * Open the exact movie for a trending tile / Watch now: when the Movies app is MovieBox, resolve the title to its
      * MovieBox subjectId and deep-link straight onto it (like Resume); otherwise just open the chosen Movies app.
      * The resolve does network + a token read, so it runs off the UI thread; falls back to opening MovieBox if it fails.
      */
     private fun openMovieByTitle(title: String) {
-        if (title.isBlank() || targetPkg("movies") != AppCatalog.MBOX) { openTarget("movies", "Movies"); return }
-        Toast.makeText(this, "Opening “$title”…", Toast.LENGTH_SHORT).show()
+        if (title.isBlank()) { openTarget("movies", "Movies"); return }
+        val moviesPkg = targetPkg("movies")
+        if (moviesPkg != AppCatalog.MBOX) {
+            if (moviesPkg == BrodyContent.PKG) { openBrodyTitle(null, title); return }
+            openTarget("movies", "Movies"); return
+        }
+        Toast.makeText(this, "Opening ...$title...", Toast.LENGTH_SHORT).show()
         recordMedia(AppCatalog.MBOX)
         Thread {
             val hit = MovieBoxApi.resolve(this, title)
@@ -1624,6 +1783,74 @@ class MainActivity : Activity() {
     private fun mediaControl(key: String) {
         TvSystem.mediaKey(this, key)
         MusicWatcher.refreshSoon()
+    }
+
+    private fun makeResumeSpotlight(): ResumeSpotlight {
+        val art = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        roundClipPx(art, dpPx(16).toFloat())
+        val scrim = View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#10000000"), Color.parseColor("#CC090D16")))
+        }
+        val kicker = TextView(this).apply {
+            text = "LAST PLAYED"
+            setTextColor(Color.parseColor("#B8C7FF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val title = TextView(this).apply {
+            text = "Nothing played yet"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 2
+        }
+        val meta = TextView(this).apply {
+            text = "Your last movie or channel will appear here"
+            setTextColor(Color.parseColor("#CCFFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            maxLines = 2
+        }
+        val button = TextView(this).apply {
+            text = "\u25B6  Resume"
+            setTextColor(Color.BLACK)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dpPx(16), dpPx(10), dpPx(16), dpPx(10))
+            background = GradientDrawable().apply { cornerRadius = dpPx(18).toFloat(); setColor(Color.WHITE) }
+        }
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpPx(16), dpPx(14), dpPx(16), dpPx(14))
+            addView(kicker)
+            addView(title)
+            addView(meta)
+            addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpPx(10) })
+        }
+        val inner = FrameLayout(this).apply {
+            addView(art, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(textCol, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        }
+        roundClipPx(inner, dpPx(18).toFloat())
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dpPx(20).toFloat()
+                setColor(Color.parseColor("#3320293A"))
+                setStroke(dpPx(1), Color.parseColor("#55FFFFFF"))
+            }
+            setPadding(dpPx(2), dpPx(2), dpPx(2), dpPx(2))
+            isFocusable = true
+            isClickable = true
+            addView(inner, LinearLayout.LayoutParams(dpPx(360), dpPx(210)))
+            setOnClickListener { spotlightAction?.invoke() }
+            setOnFocusChangeListener { v, hasFocus ->
+                v.animate().scaleX(if (hasFocus) 1.03f else 1f).scaleY(if (hasFocus) 1.03f else 1f).setDuration(120).start()
+                (v.background as? GradientDrawable)?.setStroke(dpPx(if (hasFocus) 3 else 1), Color.parseColor(if (hasFocus) "#FFFFFFFF" else "#55FFFFFF"))
+            }
+        }
+        return ResumeSpotlight(box, art, kicker, title, meta, button)
     }
 
     private fun makeResumeCard(kicker: String, accent: String, withControls: Boolean = false): ResumeCard {
@@ -1797,12 +2024,95 @@ class MainActivity : Activity() {
             val savedMedia = prefs().getString("last_media_pkg", null)
             val savedWatch = if (savedMedia != null && !isMusicApp(savedMedia)) savedMedia else null
             val savedListen = prefs().getString("last_music_pkg", null) ?: savedMedia?.takeIf { isMusicApp(it) }
-            showResume(watchCard, newest(Pair(savedWatch, prefs().getLong("last_media_time", 0L)), watchUsage))
+            val watchPkg = newest(Pair(savedWatch, prefs().getLong("last_media_time", 0L)), watchUsage)
+            val listenPkg = newest(Pair(savedListen, prefs().getLong("last_music_time", 0L)), listenUsage)
+            showResume(watchCard, watchPkg)
             // While a music app has a session, the Listen tile shows its song instead (applyNowPlaying)
             if (!showingNowPlaying) {
-                showResume(listenCard, newest(Pair(savedListen, prefs().getLong("last_music_time", 0L)), listenUsage))
+                showResume(listenCard, listenPkg)
             }
+            refreshResumeSpotlightAsync(watchPkg)
+            refreshLiveChannels()
         } catch (_: Exception) {
+        }
+    }
+
+    private fun refreshResumeSpotlightAsync(fallbackWatchPkg: String?) {
+        if (!::resumeSpotlight.isInitialized) return
+        Thread {
+            val brodyLast = runCatching { BrodyContent.lastPlayed(this) }.getOrNull()
+            val movieLast = MovieBoxHistory.list(this).firstOrNull()
+            runOnUiThread {
+                try {
+                    when {
+                        brodyLast != null -> {
+                            resumeSpotlight.kicker.text = "LAST PLAYED • BRODY'S TV"
+                            resumeSpotlight.title.text = brodyLast.title
+                            resumeSpotlight.meta.text = brodyLast.subtitle
+                            val art = brodyLast.backdrop ?: brodyLast.poster
+                            if (!art.isNullOrEmpty()) resumeSpotlight.art.loadUrl(art, 720, true) else resumeSpotlight.art.setImageResource(0)
+                            spotlightAction = { openBrodyTitle(brodyLast.tmdbId?.toString(), brodyLast.title, brodyLast.mediaType) }
+                        }
+                        movieLast != null -> {
+                            resumeSpotlight.kicker.text = "LAST PLAYED • MOVIEBOX"
+                            resumeSpotlight.title.text = movieLast.title
+                            resumeSpotlight.meta.text = "Resume where you left off"
+                            val art = movieLast.coverUrl
+                            if (!art.isNullOrEmpty()) resumeSpotlight.art.loadUrl(art, 720, true) else resumeSpotlight.art.setImageResource(0)
+                            spotlightAction = { TvSystem.startActivityView(this, MovieBoxHistory.deepLink(movieLast.subjectId)) }
+                        }
+                        fallbackWatchPkg != null -> {
+                            resumeSpotlight.kicker.text = "LAST PLAYED • APP"
+                            resumeSpotlight.title.text = WatchListen.appLabel(this, fallbackWatchPkg)
+                            resumeSpotlight.meta.text = "Resume your last app"
+                            resumeSpotlight.art.setImageDrawable(null)
+                            spotlightAction = { recordMedia(fallbackWatchPkg); TvSystem.resumeOrLaunch(this, fallbackWatchPkg) }
+                        }
+                        else -> {
+                            resumeSpotlight.kicker.text = "LAST PLAYED"
+                            resumeSpotlight.title.text = "Nothing played yet"
+                            resumeSpotlight.meta.text = "Your last movie or channel will appear here"
+                            spotlightAction = { openTarget("movies", "Movies") }
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+        }.start()
+    }
+
+    private fun refreshLiveChannels() {
+        if (!::channelsRow.isInitialized || !isAuroraHome()) return
+        Thread {
+            val picks = runCatching { BrodyContent.recentAndFavoriteChannels(this, 6) }.getOrDefault(emptyList())
+            runOnUiThread {
+                val tiles = picks.map { ch ->
+                    Tile(ch.name, null, ch.poster ?: ch.backdrop, null,
+                        onClick = {
+                            BrodyContent.markRecentChannel(this, ch.id)
+                            openChannel(ch)
+                        },
+                        onLongClick = {
+                            val nowFav = BrodyContent.toggleFavoriteChannel(this, ch.id)
+                            Toast.makeText(this, if (nowFav) "Favorited ${ch.name}" else "Removed ${ch.name}", Toast.LENGTH_SHORT).show()
+                            refreshLiveChannels()
+                        }
+                    )
+                } + Tile("See all", null, null, "+", onClick = { startActivity(Intent(this, ChannelsActivity::class.java)) })
+                channelsAdapter.tiles = tiles
+                channelsAdapter.notifyDataSetChanged()
+            }
+        }.start()
+    }
+
+    private fun openChannel(ch: BrodyContent.Channel) {
+        BrodyContent.markRecentChannel(this, ch.id)
+        val intent = packageManager.getLeanbackLaunchIntentForPackage(BrodyContent.PKG)
+            ?: packageManager.getLaunchIntentForPackage(BrodyContent.PKG)
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } else {
+            Toast.makeText(this, "Brody's TV not installed", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1849,23 +2159,33 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Trending row from MovieBox's own home feed (catalog-backed, each tile carries its subjectId for an exact
-     * deep-link). Falls back to TMDB only if MovieBox returns nothing (e.g. not installed / signed out). Refreshes hourly.
+     * Trending row. Aurora (Option 2): Brody's TV trending (local shelves), then TMDB fallback.
+     * Classic: MovieBox trending (exact deep-link), then TMDB fallback.
      */
     private fun fetchTrending() {
         Thread {
-            val mb = runCatching { MovieBoxApi.trending(this) }.getOrDefault(emptyList())
+            val brody = if (isAuroraHome()) runCatching { BrodyContent.trending(this) }.getOrDefault(emptyList()) else emptyList()
+            val mb = if (brody.isEmpty()) runCatching { MovieBoxApi.trending(this) }.getOrDefault(emptyList()) else emptyList()
             runOnUiThread {
-                if (mb.isNotEmpty()) {
-                    trendingIsMovieBox = true
-                    trendingMovies = mb.map {
-                        val img = it.banner ?: it.poster ?: ""
-                        TmdbItem(it.title, it.desc, img, img, if (it.subjectType == 1) "movie" else "tv", it.subjectId)
+                when {
+                    brody.isNotEmpty() -> {
+                        trendingIsMovieBox = false
+                        trendingMovies = brody.map {
+                            TmdbItem(it.title, it.overview, it.backdropUrl ?: it.posterUrl ?: "", it.posterUrl ?: it.backdropUrl ?: "", it.mediaType, it.tmdbId.toString())
+                        }
+                        trendingRetries = 0
+                        updateHeroAndShelves()
                     }
-                    trendingRetries = 0
-                    updateHeroAndShelves()
-                } else if (trendingMovies.isEmpty()) {
-                    fetchTmdbTrending()                 // fallback source
+                    mb.isNotEmpty() -> {
+                        trendingIsMovieBox = true
+                        trendingMovies = mb.map {
+                            val img = it.banner ?: it.poster ?: ""
+                            TmdbItem(it.title, it.desc, img, img, if (it.subjectType == 1) "movie" else "tv", it.subjectId)
+                        }
+                        trendingRetries = 0
+                        updateHeroAndShelves()
+                    }
+                    trendingMovies.isEmpty() -> fetchTmdbTrending()
                 }
                 if (!trendingRefreshScheduled) {
                     trendingRefreshScheduled = true
