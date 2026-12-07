@@ -46,18 +46,19 @@ object BrodyContent {
                 for (i in 0 until items.length()) {
                     val o = items.getJSONObject(i)
                     val id = o.optInt("tmdbId", 0)
-                    if (id == 0) continue
-                    out.add(
-                        Movie(
-                            title = o.optString("title"),
-                            overview = o.optString("description"),
-                            backdropUrl = o.optString("backdropUrl").ifEmpty { o.optString("wideUrl").ifEmpty { null } },
-                            posterUrl = o.optString("posterUrl").ifEmpty { null },
-                            mediaType = o.optString("mediaType", "movie"),
-                            tmdbId = id,
-                            year = o.optString("year")
+                    if (id != 0) {
+                        out.add(
+                            Movie(
+                                title = o.optString("title"),
+                                overview = o.optString("description"),
+                                backdropUrl = o.optString("backdropUrl").ifEmpty { o.optString("wideUrl").ifEmpty { null } },
+                                posterUrl = o.optString("posterUrl").ifEmpty { null },
+                                mediaType = o.optString("mediaType", "movie"),
+                                tmdbId = id,
+                                year = o.optString("year")
+                            )
                         )
-                    )
+                    }
                 }
             }
             out
