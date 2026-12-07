@@ -135,21 +135,23 @@ object BrodyContent {
             val lineupName = lineupFile.removePrefix("ch-").removeSuffix(".json").replace("-", " ").split(" ").joinToString(" ") { w -> w.replaceFirstChar { c -> if (c.isLowerCase()) c.titlecase() else c.toString() } }
             val out = ArrayList<Channel>()
             for (i in 0 until arr.length()) {
-                val item = arr.getJSONObject(i).optJSONObject("item") ?: continue
-                val id = item.optString("id").ifEmpty { continue }
-                out.add(
-                    Channel(
-                        id = id,
-                        name = item.optString("title"),
-                        poster = item.optString("posterUrl").ifEmpty { null },
-                        backdrop = item.optString("wideUrl").ifEmpty { item.optString("backdropUrl").ifEmpty { null } },
-                        meta = item.optString("meta").ifEmpty { null },
-                        tmdbId = item.optInt("tmdbId", 0).takeIf { it != 0 },
-                        mediaType = item.optString("mediaType").ifEmpty { null },
-                        lineup = lineupFile,
-                        lineupName = lineupName
+                val item = arr.getJSONObject(i).optJSONObject("item")
+                val id = item?.optString("id").orEmpty()
+                if (item != null && id.isNotEmpty()) {
+                    out.add(
+                        Channel(
+                            id = id,
+                            name = item.optString("title"),
+                            poster = item.optString("posterUrl").ifEmpty { null },
+                            backdrop = item.optString("wideUrl").ifEmpty { item.optString("backdropUrl").ifEmpty { null } },
+                            meta = item.optString("meta").ifEmpty { null },
+                            tmdbId = item.optInt("tmdbId", 0).takeIf { it != 0 },
+                            mediaType = item.optString("mediaType").ifEmpty { null },
+                            lineup = lineupFile,
+                            lineupName = lineupName
+                        )
                     )
-                )
+                }
             }
             out
         } catch (_: Exception) { emptyList() }
@@ -165,8 +167,8 @@ object BrodyContent {
         var bestType: String? = null
         var bestTs = -1L
         for (m in re.findAll(raw)) {
-            val ts = m.groupValues[5].toLongOrNull() ?: continue
-            if (ts > bestTs) { bestTs = ts; bestId = m.groupValues[1].toIntOrNull(); bestType = m.groupValues[2] }
+            val ts = m.groupValues[5].toLongOrNull()
+            if (ts != null && ts > bestTs) { bestTs = ts; bestId = m.groupValues[1].toIntOrNull(); bestType = m.groupValues[2] }
         }
         val id = bestId ?: return null
         val type = bestType ?: "movie"
