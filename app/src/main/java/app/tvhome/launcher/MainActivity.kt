@@ -47,6 +47,7 @@ import javax.net.ssl.HttpsURLConnection
 
 internal const val STYLE_CARD = 0
 internal const val STYLE_CIRCLE = 1
+internal const val STYLE_CIRCLE_LARGE = 2
 
 internal data class AppItem(
     val label: String,
@@ -350,7 +351,6 @@ class MainActivity : Activity() {
     private val heroIntervalMs = 12000L
     private val HERO_ROTATE_MAX = 10   // how many trending items the hero auto-cycles (keeps banner decoding bounded)
 
-    private var liveChannels: List<LiveChannel> = emptyList()
     private val heroAuraA = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#663A7BFF"), Color.parseColor("#00222A44"))).apply { shape = GradientDrawable.OVAL }
     private val heroAuraB = GradientDrawable(GradientDrawable.Orientation.BL_TR, intArrayOf(Color.parseColor("#66FF7A59"), Color.parseColor("#00110E1C"))).apply { shape = GradientDrawable.OVAL }
     private val heroAuraC = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#3342E8C6"), Color.parseColor("#00000000"))).apply { shape = GradientDrawable.OVAL }
@@ -1657,8 +1657,9 @@ class MainActivity : Activity() {
         openMovieByTitle(title)
     }
 
-    private fun openBrodyTitle(tmdbId: String?, title: String) {
+    private fun openBrodyTitle(tmdbId: String?, title: String, mediaType: String? = null) {
         val type = when {
+            !mediaType.isNullOrEmpty() -> mediaType
             trendingMovies.any { it.subjectId == tmdbId && it.mediaType == "tv" } -> "tv"
             else -> "movie"
         }
@@ -2030,45 +2031,53 @@ class MainActivity : Activity() {
             if (!showingNowPlaying) {
                 showResume(listenCard, listenPkg)
             }
-            refreshResumeSpotlight(watchPkg)
+            refreshResumeSpotlightAsync(watchPkg)
             refreshLiveChannels()
         } catch (_: Exception) {
         }
     }
 
-    private fun refreshResumeSpotlight(fallbackWatchPkg: String?) {
+    private fun refreshResumeSpotlightAsync(fallbackWatchPkg: String?) {
         if (!::resumeSpotlight.isInitialized) return
-        val brodyLast = runCatching { BrodyContent.lastPlayed(this) }.getOrNull()
-        val movieLast = MovieBoxHistory.list(this).firstOrNull()
-        when {
-            brodyLast != null -> {
-                resumeSpotlight.kicker.text = "LAST PLAYED \u2022 BRODY'S TV"
-                resumeSpotlight.title.text = brodyLast.title
-                resumeSpotlight.meta.text = brodyLast.subtitle
-                val art = brodyLast.backdrop ?: brodyLast.poster
-                if (!art.isNullOrEmpty()) resumeSpotlight.art.loadUrl(art, 720, true) else resumeSpotlight.art.setImageResource(0)
-                spotlightAction = { openBrodyTitle(brodyLast.tmdbId?.toString(), brodyLast.title) }
+        Thread {
+            val brodyLast = runCatching { BrodyContent.lastPlayed(this) }.getOrNull()
+            val movieLast = MovieBoxHistory.list(this).firstOrNull()
+            runOnUiThread {
+                try {
+                    when {
+                        brodyLast != null -> {
+                            resumeSpotlight.kicker.text = "LAST PLAYED • BRODY'S TV"
+                            resumeSpotlight.title.text = brodyLast.title
+                            resumeSpotlight.meta.text = brodyLast.subtitle
+                            val art = brodyLast.backdrop ?: brodyLast.poster
+                            if (!art.isNullOrEmpty()) resumeSpotlight.art.loadUrl(art, 720, true) else resumeSpotlight.art.setImageResource(0)
+                            spotlightAction = { openBrodyTitle(brodyLast.tmdbId?.toString(), brodyLast.title, brodyLast.mediaType) }
+                        }
+                        movieLast != null -> {
+                            resumeSpotlight.kicker.text = "LAST PLAYED • MOVIEBOX"
+                            resumeSpotlight.title.text = movieLast.title
+                            resumeSpotlight.meta.text = "Resume where you left off"
+                            val art = movieLast.coverUrl
+                            if (!art.isNullOrEmpty()) resumeSpotlight.art.loadUrl(art, 720, true) else resumeSpotlight.art.setImageResource(0)
+                            spotlightAction = { TvSystem.startActivityView(this, MovieBoxHistory.deepLink(movieLast.subjectId)) }
+                        }
+                        fallbackWatchPkg != null -> {
+                            resumeSpotlight.kicker.text = "LAST PLAYED • APP"
+                            resumeSpotlight.title.text = WatchListen.appLabel(this, fallbackWatchPkg)
+                            resumeSpotlight.meta.text = "Resume your last app"
+                            resumeSpotlight.art.setImageDrawable(null)
+                            spotlightAction = { recordMedia(fallbackWatchPkg); TvSystem.resumeOrLaunch(this, fallbackWatchPkg) }
+                        }
+                        else -> {
+                            resumeSpotlight.kicker.text = "LAST PLAYED"
+                            resumeSpotlight.title.text = "Nothing played yet"
+                            resumeSpotlight.meta.text = "Your last movie or channel will appear here"
+                            spotlightAction = { openTarget("movies", "Movies") }
+                        }
+                    }
+                } catch (_: Exception) {}
             }
-            movieLast != null -> {
-                resumeSpotlight.kicker.text = "LAST PLAYED \u2022 MOVIEBOX"
-                resumeSpotlight.title.text = movieLast.title
-                resumeSpotlight.meta.text = "Resume where you left off"
-                val art = movieLast.coverUrl
-                if (!art.isNullOrEmpty()) resumeSpotlight.art.loadUrl(art, 720, true) else resumeSpotlight.art.setImageResource(0)
-                spotlightAction = { TvSystem.startActivityView(this, MovieBoxHistory.deepLink(movieLast.subjectId)) }
-            }
-            fallbackWatchPkg != null -> {
-                resumeSpotlight.kicker.text = "LAST PLAYED \u2022 APP"
-                resumeSpotlight.title.text = WatchListen.appLabel(this, fallbackWatchPkg)
-                resumeSpotlight.meta.text = "Resume your last app"
-                resumeSpotlight.art.setImageDrawable(null)
-                resumeSpotlight.art.setBackgroundColor(Color.parseColor("#202433"))
-                spotlightAction = { recordMedia(fallbackWatchPkg); TvSystem.resumeOrLaunch(this, fallbackWatchPkg) }
-            }
-            else -> {
-                spotlightAction = { openTarget("movies", "Movies") }
-            }
-        }
+        }.start()
     }
 
     private fun refreshLiveChannels() {

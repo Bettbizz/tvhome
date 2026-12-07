@@ -98,7 +98,9 @@ object BrodyContent {
         // fill with a few defaults from first lineups
         if (byId.size < limit) {
             for (ch in all) {
-                if (byId.size >= limit) break
+                if (byId.size >= limit) {
+                    return byId.values.take(limit).toList()
+                }
                 if (!byId.containsKey(ch.id)) byId[ch.id] = ch.copyFavRecent(favs.contains(ch.id), recent.contains(ch.id))
             }
         }
