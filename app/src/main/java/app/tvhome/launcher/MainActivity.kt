@@ -715,6 +715,7 @@ class MainActivity : Activity() {
         appsRow = makeRow(appsAdapter)
         inputsLabel = sectionLabel("Inputs & Sources")
         inputsRow = makeRow(inputsAdapter)
+        channelsRow = makeRow(channelsAdapter)
 
         val hint = TextView(this).apply {
             text = "Hold OK on an app to add or remove it from Favorites  •  Hold OK on Live or Watch now to choose which app they open"
