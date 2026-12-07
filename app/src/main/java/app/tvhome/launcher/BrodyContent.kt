@@ -173,11 +173,14 @@ object BrodyContent {
         val id = bestId ?: return null
         val type = bestType ?: "movie"
         val details = tmdbDetails(ctx, id, type)
+        val title = details?.optString("title").orEmpty().ifEmpty { details?.optString("name").orEmpty() }.ifEmpty { if (type=="movie") "Movie" else "Series" }
+        val posterPath = details?.optString("poster_path").orEmpty()
+        val backdropPath = details?.optString("backdrop_path").orEmpty()
         return LastPlayed(
-            title = details?.optString("title")?.ifEmpty { details.optString("name") } ?: (if (type=="movie") "Movie" else "Series"),
+            title = title,
             subtitle = "Resume on Brody's TV",
-            poster = details?.optString("poster_path")?.let { TMDB_IMG + "w342" + it },
-            backdrop = details?.optString("backdrop_path")?.let { TMDB_IMG + "w780" + it },
+            poster = posterPath.takeIf { it.isNotBlank() }?.let { TMDB_IMG + "w342" + it },
+            backdrop = backdropPath.takeIf { it.isNotBlank() }?.let { TMDB_IMG + "w780" + it },
             tmdbId = id,
             mediaType = type,
             isSeries = type == "tv"
