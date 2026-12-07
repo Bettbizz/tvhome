@@ -1658,6 +1658,7 @@ class MainActivity : Activity() {
     }
 
     private fun openBrodyTitle(tmdbId: String?, title: String, mediaType: String? = null) {
+        prefs().edit().putLong("last_movie_time", System.currentTimeMillis()).apply()
         val type = when {
             !mediaType.isNullOrEmpty() -> mediaType
             trendingMovies.any { it.subjectId == tmdbId && it.mediaType == "tv" } -> "tv"
@@ -2045,6 +2046,15 @@ class MainActivity : Activity() {
             runOnUiThread {
                 try {
                     when {
+                        liveWins() -> {
+                            val p = prefs()
+                            resumeSpotlight.kicker.text = "LIVE 24/7 • LAST WATCHED"
+                            resumeSpotlight.title.text = p.getString("last_live_name", null) ?: "Live channel"
+                            resumeSpotlight.meta.text = "Tune back in"
+                            val art = p.getString("last_live_poster", null)
+                            if (!art.isNullOrEmpty()) resumeSpotlight.art.loadUrl(art, 720, true) else resumeSpotlight.art.setImageResource(0)
+                            spotlightAction = { openLastLiveChannel() }
+                        }
                         brodyLast != null -> {
                             resumeSpotlight.kicker.text = "LAST PLAYED • BRODY'S TV"
                             resumeSpotlight.title.text = brodyLast.title
@@ -2059,7 +2069,7 @@ class MainActivity : Activity() {
                             resumeSpotlight.meta.text = "Resume where you left off"
                             val art = movieLast.coverUrl
                             if (!art.isNullOrEmpty()) resumeSpotlight.art.loadUrl(art, 720, true) else resumeSpotlight.art.setImageResource(0)
-                            spotlightAction = { TvSystem.startActivityView(this, MovieBoxHistory.deepLink(movieLast.subjectId)) }
+                            spotlightAction = { prefs().edit().putLong("last_movie_time", System.currentTimeMillis()).apply(); TvSystem.startActivityView(this, MovieBoxHistory.deepLink(movieLast.subjectId)) }
                         }
                         fallbackWatchPkg != null -> {
                             resumeSpotlight.kicker.text = "LAST PLAYED • APP"
@@ -2076,6 +2086,25 @@ class MainActivity : Activity() {
                         }
                     }
                 } catch (_: Exception) {}
+            }
+        }.start()
+    }
+
+    // A live channel counts as the last played item only if it was opened after the last movie or show (ties go to the movie)
+    private fun liveWins(): Boolean {
+        val p = prefs()
+        val live = p.getLong("last_live_time", 0L)
+        return live > 0L && live > p.getLong("last_movie_time", 0L)
+    }
+
+    private fun openLastLiveChannel() {
+        val id = prefs().getString("last_live_id", null) ?: return
+        Thread {
+            val ch = runCatching { BrodyContent.recentAndFavoriteChannels(this, 6) }
+                .getOrDefault(emptyList()).firstOrNull { it.id == id }
+            runOnUiThread {
+                if (ch != null) openChannel(ch)
+                else Toast.makeText(this, "Open Brody's TV from the Live row", Toast.LENGTH_SHORT).show()
             }
         }.start()
     }
@@ -2106,6 +2135,12 @@ class MainActivity : Activity() {
 
     private fun openChannel(ch: BrodyContent.Channel) {
         BrodyContent.markRecentChannel(this, ch.id)
+        prefs().edit()
+            .putString("last_live_id", ch.id)
+            .putString("last_live_name", ch.name)
+            .putString("last_live_poster", ch.poster ?: ch.backdrop)
+            .putLong("last_live_time", System.currentTimeMillis())
+            .apply()
         val intent = packageManager.getLeanbackLaunchIntentForPackage(BrodyContent.PKG)
             ?: packageManager.getLaunchIntentForPackage(BrodyContent.PKG)
         if (intent != null) {
