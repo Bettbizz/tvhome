@@ -827,6 +827,7 @@ class MainActivity : Activity() {
     private var glowClock: TextView? = null
     private var glowTitle: TextView? = null
     private var glowSub: TextView? = null
+    private var glowContinue: TextView? = null
     private val glowItems = ArrayList<TextView>()
 
     private fun nextHomeStyle(): String = when (homeStyle()) { "aurora" -> "glow"; "glow" -> "classic"; else -> "aurora" }
@@ -843,6 +844,8 @@ class MainActivity : Activity() {
 
         glowBackdrop = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         root.addView(glowBackdrop, FrameLayout.LayoutParams(-1, -1))
+        // Dim the poster to about a third so the home controls sit on a calm background
+        root.addView(View(this).apply { setBackgroundColor(Color.parseColor("#B809090B")) }, FrameLayout.LayoutParams(-1, -1))
         root.addView(View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
                 intArrayOf(Color.parseColor("#FF09090B"), Color.parseColor("#9909090B"), Color.parseColor("#0009090B")))
@@ -888,6 +891,29 @@ class MainActivity : Activity() {
         root.addView(info, FrameLayout.LayoutParams(dpPx(820), -2, Gravity.BOTTOM or Gravity.START).apply {
             leftMargin = dpPx(72); bottomMargin = dpPx(170)
         })
+
+        glowContinue = TextView(this).apply {
+            setTextColor(Color.parseColor("#E6FFFFFF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setPadding(dpPx(16), dpPx(8), dpPx(16), dpPx(8))
+            isFocusable = true
+            isClickable = true
+            visibility = View.GONE
+            background = GradientDrawable().apply { cornerRadius = dpPx(16).toFloat(); setColor(Color.parseColor("#33000000")) }
+            setOnClickListener {
+                val id = continueMovieId ?: return@setOnClickListener
+                recordMedia(AppCatalog.MBOX)
+                runCatching { TvSystem.startActivityView(this@MainActivity, MovieBoxHistory.deepLink(id)) }
+            }
+            setOnFocusChangeListener { v, hasFocus ->
+                (v.background as? GradientDrawable)?.setColor(Color.parseColor(if (hasFocus) "#FFFFFF" else "#33000000"))
+                (v as TextView).setTextColor(Color.parseColor(if (hasFocus) "#000000" else "#E6FFFFFF"))
+            }
+        }
+        root.addView(glowContinue, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+            rightMargin = dpPx(72); topMargin = dpPx(60)
+        })
+        updateGlowContinue()
 
         val labels = listOf("Movies", "Series", "Live 24/7", "Apps")
         val actions: List<() -> Unit> = listOf(
@@ -935,6 +961,15 @@ class MainActivity : Activity() {
         if (item.backdropUrl.isNotBlank()) glowBackdrop?.loadUrl(item.backdropUrl, 960, true)
     }
 
+    /** Top-right line: the movie you last watched in MovieBox, with how far through it you are. */
+    private fun updateGlowContinue() {
+        val view = glowContinue ?: return
+        val top = runCatching { MovieBoxHistory.list(this).firstOrNull() }.getOrNull()
+        if (top == null) { view.visibility = View.GONE; return }
+        view.text = "Continue · ${top.title} · ${top.percent}%"
+        view.visibility = View.VISIBLE
+    }
+
     private fun openGlowTarget(pkg: String) {
         val intent = launchIntentFor(pkg)
         if (intent == null) android.widget.Toast.makeText(this, "That app is not installed", android.widget.Toast.LENGTH_SHORT).show()
@@ -944,6 +979,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         glowClock?.text = glowTimeText()
+        updateGlowContinue()
         TvSystem.clearBootToTv(this)
         Housekeeping.daily(this)
         refreshResumeBox()
@@ -1590,6 +1626,7 @@ class MainActivity : Activity() {
                 val top = MovieBoxHistory.list(this).firstOrNull()
                 if (top == null) { card.visibility = View.GONE; return@runOnUiThread }
                 continueMovieId = top.subjectId
+                updateGlowContinue()
                 card.visibility = View.VISIBLE
                 continueTileTitle?.text = top.title
                 continueTilePoster?.let { iv -> top.coverUrl?.let { iv.loadUrl(it, 300) } }
