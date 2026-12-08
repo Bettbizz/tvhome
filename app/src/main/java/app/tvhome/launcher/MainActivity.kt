@@ -793,7 +793,7 @@ class MainActivity : Activity() {
         rootLayout.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val glowRoot = if (homeStyle() == "glow") runCatching { buildGlowRoot() }.getOrNull() else null
         setContentView(glowRoot ?: rootLayout)
-        panel = OverlayPanel(this, rootLayout)
+        panel = OverlayPanel(this, glowRoot ?: rootLayout)
 
         initHeroCycler()
         loadApps(true)
