@@ -150,8 +150,9 @@ object Tmdb {
         ref.backdropPath = obj.optString("backdrop_path").takeIf { it.isNotBlank() }
         ref.posterPath = obj.optString("poster_path").takeIf { it.isNotBlank() }
         ref.genres = JSONArray(obj.optString("genres", "[]")).toList().mapNotNull { (it as JSONObject).optString("name").takeIf { it.isNotBlank() } }
-        ref.cast = JSONArray(obj.optString("credits", JSONObject()).optString("cast", "[]"))
-            .toList()
+        val creditsObj = obj.optJSONObject("credits")
+        val castArray = creditsObj?.optJSONArray("cast") ?: JSONArray()
+        ref.cast = castArray.toList()
             .mapNotNull { c ->
                 val o = c as JSONObject
                 val name = o.optString("name")
@@ -169,8 +170,8 @@ object Tmdb {
         ref.status = obj.optString("status", "")
         ref.tagline = obj.optString("tagline", "")
         ref.homepage = obj.optString("homepage", "")
-        ref.imdbId = obj.optJSONObject("external_ids")?.optString("imdb_id").takeIf { it.isNotBlank() }
-        ref.tvdbId = obj.optJSONObject("external_ids")?.optInt("tvdb_id").takeIf { it > 0 }
+        ref.imdbId = obj.optJSONObject("external_ids")?.optString("imdb_id")?.takeIf { it.isNotBlank() }
+        ref.tvdbId = obj.optJSONObject("external_ids")?.optInt("tvdb_id")?.takeIf { it > 0 }
         return ref
     }
 
