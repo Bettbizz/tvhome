@@ -1,0 +1,13 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="bipbop" tvg-logo="https://picsum.photos/seed/bipbop/400/225" group-title="Demo · Movies",Apple BipBop
+https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
+#EXTINF:-1 tvg-id="sintel" tvg-logo="https://picsum.photos/seed/sintel/400/225" group-title="Demo · Movies",Sintel
+https://bitdash-a.akamaihd.net/content/sintel/hls/playlist.m3u8
+#EXTINF:-1 tvg-id="bbb" tvg-logo="https://picsum.photos/seed/bbb/400/225" group-title="Demo · Kids",Big Buck Bunny
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+#EXTINF:-1 tvg-id="tears" tvg-logo="https://picsum.photos/seed/tears/400/225" group-title="Demo · Movies",Tears of Steel
+https://test-streams.mux.dev/pts_shift/master.m3u8
+#EXTINF:-1 tvg-id="angel" tvg-logo="https://picsum.photos/seed/angel/400/225" group-title="Demo · Kids",Angel One
+https://bitdash-a.akamaihd.net/content/MI201109210084_1/m3u8s/f08e80da-bf1d-4e3d-8899-f0f6155f6efa.m3u8
+#EXTINF:-1 tvg-id="artof" tvg-logo="https://picsum.photos/seed/artof/400/225" group-title="Demo · Movies",Art of Motion
+https://bitdash-a.akamaihd.net/content/MI201109210084_1/m3u8s/f08e80da-bf1d-4e3d-8899-f0f6155f6efa.m3u8
