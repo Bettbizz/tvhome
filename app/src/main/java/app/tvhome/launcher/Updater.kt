@@ -39,6 +39,24 @@ internal object Updater {
             if (android.os.Build.VERSION.SDK_INT >= 28) it.longVersionCode else @Suppress("DEPRECATION") it.versionCode.toLong()
         }
 
+    /** Looks for a newer build on main without installing it; calls back on the main thread with its number. */
+    fun checkLatest(ctx: Context, found: (Long) -> Unit) {
+        val app = ctx.applicationContext
+        val token = prefs(app).getString(PREF_TOKEN, null)
+        if (token.isNullOrBlank()) return
+        Thread {
+            try {
+                val runs = JSONObject(get("https://api.github.com/repos/$REPO/actions/runs?branch=main&status=success&per_page=1", token))
+                    .getJSONArray("workflow_runs")
+                if (runs.length() == 0) return@Thread
+                val number = runs.getJSONObject(0).getLong("run_number")
+                if (number > installedBuild(app)) main.post { found(number) }
+            } catch (e: Exception) {
+                Log.w("TvHome", "update check: $e")
+            }
+        }.start()
+    }
+
     /** Checks for a newer build and installs it; status gets short messages for a toast (main thread). */
     fun update(ctx: Context, status: (String) -> Unit) {
         val app = ctx.applicationContext

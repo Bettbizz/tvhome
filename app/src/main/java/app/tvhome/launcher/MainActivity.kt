@@ -836,6 +836,24 @@ class MainActivity : Activity() {
         else -> "Aurora - tap for Glow (new)"
     }
 
+    /** Once a day, look for a newer build and ask before installing it. Each build is only offered once. */
+    private fun maybeCheckForUpdate() {
+        if (!Updater.hasToken(this)) return
+        val now = System.currentTimeMillis()
+        if (now - prefs().getLong("last_update_check", 0L) < 24L * 3600_000L) return
+        prefs().edit().putLong("last_update_check", now).apply()
+        Updater.checkLatest(this) { number ->
+            if (prefs().getLong("update_offered_build", 0L) == number) return@checkLatest
+            prefs().edit().putLong("update_offered_build", number).apply()
+            AlertDialog.Builder(this)
+                .setTitle("Update available")
+                .setMessage("A new launcher build ($number) is ready. Install it now?")
+                .setPositiveButton("Install") { _, _ -> Updater.update(this) { Toast.makeText(this, it, Toast.LENGTH_LONG).show() } }
+                .setNegativeButton("Later", null)
+                .show()
+        }
+    }
+
     private fun glowTimeText(): String = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
 
     private fun buildGlowRoot(): View {
@@ -943,6 +961,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        maybeCheckForUpdate()
         glowClock?.text = glowTimeText()
         TvSystem.clearBootToTv(this)
         Housekeeping.daily(this)
