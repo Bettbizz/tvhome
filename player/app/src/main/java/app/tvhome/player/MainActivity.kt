@@ -25,6 +25,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -45,12 +61,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -86,6 +106,11 @@ class AppState(val ctx: Context) {
     var editing by mutableStateOf<EditTarget?>(null)
     var editValue by mutableStateOf("")
 
+    // TMDB enrichment
+    var tmdbCache by mutableStateOf<Map<String, Tmdb.Ref>>(mutableMapOf())
+    var tmdbLoading by mutableStateOf<Set<String>>(emptySet())
+    var tmdbDetails by mutableStateOf<Pair<Channel, Tmdb.Ref>?>(null)
+
     fun go(target: Screen) {
         screen = target
     }
@@ -97,6 +122,7 @@ class AppState(val ctx: Context) {
             refreshPlaylist()
         } else if (channels.isNotEmpty()) {
             status = "${channels.size} channels · ready"
+            prefetchTmdb(channels)
             if (programmes.isEmpty()) refreshEpg()
         }
     }
@@ -116,6 +142,7 @@ class AppState(val ctx: Context) {
             busy = false
             if (failure == null) {
                 status = "${channels.size} channels · ready"
+                prefetchTmdb(channels)
                 refreshEpg()
             } else {
                 errorNote = "Playlist failed: $failure"
@@ -138,6 +165,26 @@ class AppState(val ctx: Context) {
             }
             errorNote = failure?.let { "Guide failed: $it" } ?: errorNote
         }
+    }
+
+    /** Kick off TMDB fetch for a channel if we have a tvg-id and API key. */
+    fun ensureTmdb(channel: Channel) {
+        val ref = Tmdb.parseRef(channel.tvgId) ?: return
+        val key = prefs.tmdbKey
+        if (key.isBlank()) return
+        val cacheKey = ref.cacheKey
+        if (tmdbCache.containsKey(cacheKey) || tmdbLoading.contains(cacheKey)) return
+        tmdbLoading += cacheKey
+        scope.launch {
+            val fetched = Tmdb.fetch(ctx, ref, key)
+            tmdbLoading -= cacheKey
+            fetched?.let { tmdbCache += cacheKey to it }
+        }
+    }
+
+    /** Prefetch TMDB for visible channels (hero + first row). */
+    fun prefetchTmdb(list: List<Channel>) {
+        list.take(12).forEach { ensureTmdb(it) }
     }
 
     fun onReturn() {
@@ -204,6 +251,7 @@ class AppState(val ctx: Context) {
             EditTarget.PLAYLIST -> playlistUrl
             EditTarget.EPG -> epgUrl
             EditTarget.BROWSER -> prefs.browserUrl
+            EditTarget.TMDB_KEY -> prefs.tmdbKey
         }
         editing = target
     }
@@ -221,6 +269,7 @@ class AppState(val ctx: Context) {
                 prefs.epgUrl = value
             }
             EditTarget.BROWSER -> prefs.browserUrl = value
+            EditTarget.TMDB_KEY -> prefs.tmdbKey = value
         }
         editing = null
         editValue = ""
@@ -264,6 +313,7 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         val playlist = intent.getStringExtra("playlist")
         val epg = intent.getStringExtra("epg")
+        val tmdbKey = intent.getStringExtra("tmdb_key")
         var touched = false
         if (!playlist.isNullOrBlank()) {
             app.playlistUrl = playlist.trim()
@@ -274,6 +324,9 @@ class MainActivity : ComponentActivity() {
             app.epgUrl = epg.trim()
             app.prefs.epgUrl = epg.trim()
             touched = true
+        }
+        if (!tmdbKey.isNullOrBlank()) {
+            app.prefs.tmdbKey = tmdbKey.trim()
         }
         if (touched) app.refreshPlaylist()
 
@@ -317,10 +370,17 @@ fun PlayerApp(app: AppState) {
         }
         val splashAlpha by animateFloatAsState(if (splash) 1f else 0f, tween(700))
         val editing = app.editing
+        val tmdbDetails = app.tmdbDetails
 
         Box(Modifier.fillMaxSize()) {
             if (editing != null) {
                 EditOverlay(app, editing)
+            } else if (tmdbDetails != null) {
+                TmdbDetailsPanel(
+                    channel = tmdbDetails.first,
+                    tmdb = tmdbDetails.second,
+                    onDismiss = { app.tmdbDetails = null },
+                )
             } else {
                 Box(Modifier.fillMaxSize()) {
                     when (app.screen) {
@@ -404,6 +464,211 @@ private fun EditOverlay(app: AppState, target: EditTarget) {
 }
 
 @Composable
+private fun TmdbDetailsPanel(
+    channel: Channel,
+    tmdb: Tmdb.Ref,
+    onDismiss: () -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xF205070A)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .width(960.dp)
+                .height(620.dp)
+                .focusRequester(focus)
+                .focusable()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Palette.Surface),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+        ) {
+            // Backdrop header
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(280.dp)
+                    .clip(RoundedCornerShape(20.dp, 20.dp, 0.dp, 0.dp))
+            ) {
+                if (!tmdb.backdropPath.isNullOrBlank()) {
+                    coil.compose.AsyncImage(
+                        model = tmdb.backdropUrl("w1280"),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                // Gradient overlay
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color(0x66000000), Palette.Surface)
+                            )
+                        )
+                        .clip(RoundedCornerShape(20.dp, 20.dp, 0.dp, 0.dp))
+                )
+                // Title block
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 32.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (!tmdb.posterPath.isNullOrBlank()) {
+                            coil.compose.AsyncImage(
+                                model = tmdb.posterUrl("w342"),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .size(120.dp, 180.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, Palette.Faint, RoundedCornerShape(10.dp))
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                tmdb.title,
+                                color = Palette.Text,
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                if (tmdb.voteAverage > 0) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("★", color = Palette.Gold, fontSize = 18.sp)
+                                        Text(
+                                            String.format("%.1f", tmdb.voteAverage),
+                                            color = Palette.Text,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            " · ${tmdb.voteCount} votes",
+                                            color = Palette.Muted,
+                                            fontSize = 14.sp,
+                                        )
+                                    }
+                                }
+                                tmdb.genres.take(3).joinToString(" · ").ifNotBlank {
+                                    Text(it, color = Palette.Muted, fontSize = 14.sp)
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            tmdb.tagline.ifNotBlank {
+                                Text(it, color = Palette.Muted, fontSize = 14.sp, fontStyle = FontStyle.Italic, maxLines = 1)
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                                tmdb.releaseDate?.let { Text("Release: $it", color = Palette.Muted, fontSize = 13.sp) }
+                                tmdb.firstAirDate?.let { Text("First air: $it", color = Palette.Muted, fontSize = 13.sp) }
+                                tmdb.runtime?.let { Text("${it} min", color = Palette.Muted, fontSize = 13.sp) }
+                                tmdb.numberOfSeasons?.let { Text("$it seasons", color = Palette.Muted, fontSize = 13.sp) }
+                                tmdb.numberOfEpisodes?.let { Text("$it episodes", color = Palette.Muted, fontSize = 13.sp) }
+                                tmdb.status.ifNotBlank { Text(it, color = Palette.Muted, fontSize = 13.sp) }
+                            }
+                        }
+                    }
+                }
+            }
+            // Content: overview + cast
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(32.dp)
+                    .fillMaxHeight()
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(32.dp),
+                ) {
+                    // Overview
+                    Column(Modifier.weight(1f)) {
+                        Text("Synopsis", color = Palette.Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            tmdb.overview.ifBlank { "No synopsis available." },
+                            color = Palette.Text,
+                            fontSize = 15.sp,
+                            lineHeight = 24.sp,
+                            maxLines = 12,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    // Cast
+                    if (tmdb.cast.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.width(280.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text("Cast", color = Palette.Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            androidx.compose.foundation.lazy.LazyColumn(
+                                contentPadding = PaddingValues(top = 8.dp),
+                            ) {
+                                items(tmdb.cast.take(8)) { member ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Palette.Background)
+                                            .border(1.dp, Palette.Faint, RoundedCornerShape(8.dp))
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (!member.profilePath.isNullOrBlank()) {
+                                            coil.compose.AsyncImage(
+                                                model = member.profileUrl("w185"),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(48.dp, 72.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                            )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(48.dp, 72.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(Palette.SurfaceHigh)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(member.name, color = Palette.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                            member.character?.let {
+                                                Text(it, color = Palette.Muted, fontSize = 11.sp, maxLines = 1)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Footer hint
+                Row(
+                    modifier = Modifier.padding(top = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text("OK / BACK closes  ·  Long OK on a channel opens this panel", color = Palette.Muted, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PageScroll(
     topInset: Int = 96,
     focusAtStart: Boolean = true,
@@ -440,9 +705,14 @@ private fun HomeScreen(app: AppState) {
 
     // Launches with something focused: the primary action, not an empty page.
     val heroFocus = remember { FocusRequester() }
+    val heroTmdb = hero?.let { app.tmdbCache[Tmdb.parseRef(it.tvgId)?.cacheKey ?: ""] }
     LaunchedEffect(hero?.url) {
         delay(120)
         runCatching { heroFocus.requestFocus() }
+        hero?.let { app.ensureTmdb(it) }
+    }
+    LaunchedEffect(heroTmdb?.backdropPath) {
+        // Trigger recompose when TMDB backdrop arrives
     }
 
     val content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
@@ -461,7 +731,7 @@ private fun HomeScreen(app: AppState) {
                                 (heroNext?.let { "   ·   next ${it.title}" } ?: "")
                         else -> "Press play to tune in · long OK adds it to Favourites"
                     },
-                    artwork = hero.logo,
+                    artwork = heroTmdb?.backdropUrl("w1280") ?: hero.logo,
                     onPrimary = { app.play(hero) },
                     primaryLabel = "Play",
                     secondaryLabel = "Full guide",
@@ -529,12 +799,16 @@ private fun HomeScreen(app: AppState) {
                     contentPadding = PaddingValues(horizontal = 48.dp),
                 ) {
                     items(favourites, key = { it.url }) { channel ->
+                        val tmdb = app.tmdbCache[Tmdb.parseRef(channel.tvgId)?.cacheKey ?: ""]
+                        LaunchedEffect(channel.url) { app.ensureTmdb(channel) }
                         MediaCard(
                             title = channel.name,
                             subtitle = app.now(channel)?.title ?: channel.group,
-                            artwork = channel.logo,
+                            artwork = tmdb?.posterUrl("w342") ?: channel.logo,
                             onClick = { app.play(channel) },
-                            onLongClick = { app.toggleFavourite(channel) },
+                            onLongClick = {
+                                tmdb?.let { app.tmdbDetails = channel to it } ?: app.toggleFavourite(channel)
+                            },
                         )
                     }
                 }
@@ -576,12 +850,16 @@ private fun HomeScreen(app: AppState) {
                     contentPadding = PaddingValues(horizontal = 48.dp),
                 ) {
                     items(recent, key = { it.url }) { channel ->
+                        val tmdb = app.tmdbCache[Tmdb.parseRef(channel.tvgId)?.cacheKey ?: ""]
+                        LaunchedEffect(channel.url) { app.ensureTmdb(channel) }
                         MediaCard(
                             title = channel.name,
                             subtitle = app.now(channel)?.title ?: channel.group,
-                            artwork = channel.logo,
+                            artwork = tmdb?.posterUrl("w342") ?: channel.logo,
                             onClick = { app.play(channel) },
-                            onLongClick = { app.toggleFavourite(channel) },
+                            onLongClick = {
+                                tmdb?.let { app.tmdbDetails = channel to it } ?: app.toggleFavourite(channel)
+                            },
                         )
                     }
                 }
@@ -655,12 +933,16 @@ private fun LiveScreen(app: AppState) {
             contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 40.dp),
         ) {
             gridItems(visible, key = { it.url }) { channel ->
+                val tmdb = app.tmdbCache[Tmdb.parseRef(channel.tvgId)?.cacheKey ?: ""]
+                LaunchedEffect(channel.url) { app.ensureTmdb(channel) }
                 MediaCard(
                     title = channel.name,
                     subtitle = app.now(channel)?.title ?: channel.group,
-                    artwork = channel.logo,
+                    artwork = tmdb?.posterUrl("w342") ?: channel.logo,
                     onClick = { app.play(channel) },
-                    onLongClick = { app.toggleFavourite(channel) },
+                    onLongClick = {
+                        tmdb?.let { app.tmdbDetails = channel to it } ?: app.toggleFavourite(channel)
+                    },
                     width = 210.dp,
                 )
             }
@@ -731,6 +1013,8 @@ private fun GuideScreen(app: AppState) {
 @Composable
 private fun GuideRow(app: AppState, channel: Channel) {
     var focused by remember { mutableStateOf(false) }
+    val tmdb = app.tmdbCache[Tmdb.parseRef(channel.tvgId)?.cacheKey ?: ""]
+    LaunchedEffect(channel.url) { app.ensureTmdb(channel) }
     val now = app.now(channel)
     val next = app.next(channel)
     val clock = System.currentTimeMillis()
@@ -748,11 +1032,25 @@ private fun GuideRow(app: AppState, channel: Channel) {
             )
             .onFocusChanged { focused = it.isFocused }
             .focusable()
-            .combinedClickable(onClick = { app.play(channel) }, onLongClick = { app.play(channel) })
+            .combinedClickable(
+                onClick = { app.play(channel) },
+                onLongClick = { tmdb?.let { app.tmdbDetails = channel to it } ?: app.play(channel) }
+            )
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.width(210.dp)) {
+        if (!tmdb?.posterPath.isNullOrBlank() == true) {
+            coil.compose.AsyncImage(
+                model = tmdb.posterUrl("w185"),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(56.dp, 84.dp)
+                    .clip(RoundedCornerShape(8.dp))
+            )
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(Modifier.width(if (tmdb?.posterPath.isNullOrBlank() == false) 150.dp else 210.dp)) {
             Text(
                 channel.name,
                 color = Palette.Text,
@@ -913,6 +1211,12 @@ private fun SettingsScreen(app: AppState) {
                     empty = "http://your-provider/guide.xml.gz",
                     onClick = { app.beginEdit(EditTarget.EPG) },
                 )
+                SettingField(
+                    label = "TMDB API Key (v3)",
+                    value = app.prefs.tmdbKey,
+                    empty = "Get one at themoviedb.org/settings/api",
+                    onClick = { app.beginEdit(EditTarget.TMDB_KEY) },
+                )
                 Row(
                     modifier = Modifier.padding(top = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -920,6 +1224,7 @@ private fun SettingsScreen(app: AppState) {
                     PillButton(if (app.busy) "Working…" else "Reload playlist") { app.refreshPlaylist() }
                     PillButton("Reload guide", filled = false) { app.refreshEpg() }
                     PillButton("Browser", filled = false) { app.go(Screen.BROWSER) }
+                    PillButton("Clear TMDB cache", filled = false) { Tmdb.clearCache(app.ctx); app.tmdbCache.clear() }
                 }
                 Spacer(Modifier.height(12.dp))
                 app.status?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }

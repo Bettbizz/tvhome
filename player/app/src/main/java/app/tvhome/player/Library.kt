@@ -17,6 +17,8 @@ data class Channel(
     val url: String,
     val logo: String?,
     val group: String,
+    /** Original tvg-id from the playlist — may be a TMDB ID (numeric or tmdb:123456). */
+    val tvgId: String? = null,
 )
 
 /** One EPG entry. */
@@ -54,6 +56,11 @@ class Prefs(context: Context) {
     var browserUrl: String
         get() = sp.getString("browser_url", "https://") ?: "https://"
         set(value) = sp.edit().putString("browser_url", value.trim()).apply()
+
+    /** TMDB API key (v3), stored on this TV only. Set via Settings or: adb shell am start -n app.tvhome.player/.MainActivity --es tmdb_key "YOUR_KEY" */
+    var tmdbKey: String
+        get() = sp.getString("tmdb_key", "") ?: ""
+        set(value) = sp.edit().putString("tmdb_key", value.trim()).apply()
 
     var showLogos: Boolean
         get() = sp.getBoolean("logos", true)
@@ -206,6 +213,7 @@ object Library {
                     url = o.optString("url"),
                     logo = o.optString("logo").ifBlank { null },
                     group = o.optString("group").ifBlank { "Live TV" },
+                    tvgId = o.optString("tvgId").ifBlank { null },
                 )
             }
             channels = list
@@ -223,6 +231,7 @@ object Library {
                     .put("url", c.url)
                     .put("logo", c.logo ?: "")
                     .put("group", c.group)
+                    .put("tvgId", c.tvgId ?: "")
             )
         }
         runCatching { cacheFile(context).writeText(arr.toString()) }
@@ -330,6 +339,7 @@ object M3u {
                                 url = line,
                                 logo = pendingLogo,
                                 group = pendingGroup ?: "Live TV",
+                                tvgId = pendingTvgId,
                             )
                         )
                     }

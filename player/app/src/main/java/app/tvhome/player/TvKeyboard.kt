@@ -38,6 +38,7 @@ enum class EditTarget(val title: String) {
     PLAYLIST("Playlist URL (M3U)"),
     EPG("Guide URL (XMLTV)"),
     BROWSER("Web address"),
+    TMDB_KEY("TMDB API Key (v3)"),
 }
 
 private val letterRows = listOf(
