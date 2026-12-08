@@ -1,0 +1,51 @@
+# Builds the separate WebView test app only. The launcher has its own build.yml.
+# Trigger it from the Actions tab ("Run workflow") or by pushing a change under webview-test/.
+name: WebView test APK
+
+on:
+  push:
+    branches: [main, aurora-split-resume, webtest/build]
+    paths: ['webview-test/**', '.github/workflows/webview-test.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  webtest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build debug APK
+        run: gradle -p webview-test --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee webtest-build.log
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webtest-build-log
+          path: webtest-build.log
+
+      - name: Name the APK
+        run: cp webview-test/app/build/outputs/apk/debug/app-debug.apk webtest.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webtest-apk
+          path: webtest.apk
+
+      - name: Publish a release when you push a webtest tag
+        if: startsWith(github.ref, 'refs/tags/webtest-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: webtest.apk
