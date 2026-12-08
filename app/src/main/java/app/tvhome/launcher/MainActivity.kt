@@ -793,7 +793,7 @@ class MainActivity : Activity() {
         rootLayout.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val glowRoot = if (homeStyle() == "glow") runCatching { buildGlowRoot() }.getOrNull() else null
         setContentView(glowRoot ?: rootLayout)
-        panel = OverlayPanel(this, rootLayout)
+        panel = OverlayPanel(this, glowRoot ?: rootLayout)
 
         initHeroCycler()
         loadApps(true)
@@ -857,7 +857,7 @@ class MainActivity : Activity() {
 
     private fun glowTimeText(): String = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
 
-    private fun buildGlowRoot(): View {
+    private fun buildGlowRoot(): FrameLayout {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#09090B")) }
 
         glowBackdrop = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
