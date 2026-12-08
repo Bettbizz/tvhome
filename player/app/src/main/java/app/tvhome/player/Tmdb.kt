@@ -109,10 +109,12 @@ object Tmdb {
     suspend fun fetch(context: Context, ref: Ref, apiKey: String): Ref? {
         if (apiKey.isBlank()) return null
         val cacheFile = File(context.filesDir, "tmdb_cache.json")
-        val cached = runCatching {
+        val cached: JSONObject? = runCatching {
             if (cacheFile.exists()) {
                 val obj = JSONObject(cacheFile.readText())
                 obj.optJSONObject(ref.cacheKey)
+            } else {
+                null
             }
         }.getOrElse { null }
 
