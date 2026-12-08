@@ -456,61 +456,68 @@ private fun PlayerScreen(
 
 @Composable
 private fun TopScrim(title: String, logo: String?, live: Boolean) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xCC000000), Color(0x66000000), Color.Transparent)
+    Box(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xE6000000), Color(0xA6000000), Color.Transparent)
+                    )
                 )
-            )
-            .padding(horizontal = 44.dp, vertical = 26.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (!logo.isNullOrBlank()) {
-            Box(
-                Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0x22FFFFFF))
-                    .padding(6.dp)
-            ) {
-                coil.compose.AsyncImage(
-                    model = logo,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Fit
-                )
-            }
-            Spacer(Modifier.width(14.dp))
-        }
-        Column {
-            Text(
-                title.ifBlank { "Playing" },
-                color = Color.White,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(700.dp),
-            )
-            if (live) {
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFFF4D5E)))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "LIVE",
-                        color = Color(0xFFFF8A94),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.4.sp,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 44.dp, top = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!logo.isNullOrBlank()) {
+                Box(
+                    Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0x22FFFFFF))
+                        .padding(6.dp)
+                ) {
+                    coil.compose.AsyncImage(
+                        model = logo,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit
                     )
                 }
+                Spacer(Modifier.width(14.dp))
             }
+            Column {
+                Text(
+                    title.ifBlank { "Playing" },
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.width(720.dp),
+                )
+                if (live) {
+                    Spacer(Modifier.height(5.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFFF4D5E)))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "LIVE",
+                            color = Color(0xFFFF8A94),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            ClockText(color = Color(0xCCFFFFFF))
         }
-        Spacer(Modifier.weight(1f))
-        ClockText(color = Color(0xCCFFFFFF))
     }
 }
 
@@ -562,7 +569,15 @@ private fun BottomBar(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!live) {
+                SeekPill("−10s")
+                Spacer(Modifier.width(10.dp))
+            }
             TransportMark(playing = playing)
+            if (!live) {
+                Spacer(Modifier.width(10.dp))
+                SeekPill("+10s")
+            }
             Spacer(Modifier.width(18.dp))
             if (live) {
                 Text(
@@ -600,6 +615,25 @@ private fun remainingLabel(position: Long, duration: Long): String {
     val left = (duration - position).coerceAtLeast(0L)
     return if (left > 3_600_000L) "${left / 3_600_000L}h ${(left % 3_600_000L) / 60_000L}m left"
     else "${left / 60_000L}m left"
+}
+
+@Composable
+private fun SeekPill(label: String) {
+    Box(
+        Modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(17.dp))
+            .background(Color(0x26FFFFFF))
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = Color(0xE6FFFFFF),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
 }
 
 @Composable

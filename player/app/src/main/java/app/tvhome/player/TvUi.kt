@@ -38,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -235,6 +237,7 @@ fun HeroPanel(
     primaryLabel: String,
     secondaryLabel: String? = null,
     onSecondary: (() -> Unit)? = null,
+    primaryFocus: FocusRequester? = null,
 ) {
     Box(
         modifier = Modifier
@@ -249,21 +252,29 @@ fun HeroPanel(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(34.dp)
-                    .graphicsLayer { alpha = 0.42f }
-            )
-        } else {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(Palette.Violet.copy(alpha = 0.30f), Color.Transparent),
-                            radius = 1100f
-                        )
-                    )
+                    .blur(22.dp)
+                    .graphicsLayer {
+                        alpha = 0.62f
+                        scaleX = 1.18f
+                        scaleY = 1.18f
+                    }
             )
         }
+        // Colour wash guarantees the hero never reads as an empty rectangle.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Palette.Violet.copy(alpha = 0.32f),
+                            Palette.Accent.copy(alpha = 0.10f),
+                            Color.Transparent
+                        ),
+                        radius = 1000f
+                    )
+                )
+        )
 
         // Accent wash, bottom-up scrim, and a left scrim so type always reads.
         Box(
@@ -335,9 +346,18 @@ fun HeroPanel(
             }
             Spacer(Modifier.height(22.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                PillButton(primaryLabel, onClick = onPrimary, filled = true)
+                PillButton(
+                    label = primaryLabel,
+                    filled = true,
+                    modifier = if (primaryFocus != null) {
+                        Modifier.focusRequester(primaryFocus)
+                    } else {
+                        Modifier
+                    },
+                    onClick = onPrimary,
+                )
                 if (secondaryLabel != null && onSecondary != null) {
-                    PillButton(secondaryLabel, onClick = onSecondary, filled = false)
+                    PillButton(secondaryLabel, filled = false, onClick = onSecondary)
                 }
             }
         }
@@ -553,8 +573,70 @@ fun MediaCard(
     }
 }
 
-/** Loading placeholder, so a slow playlist never looks broken. */
+/** Category tile: the "browse by group" row, so a big playlist stays navigable. */
 @Composable
+fun GroupTile(name: String, count: Int, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.045f else 1f, Springy)
+    val surface by animateColorAsState(
+        if (focused) Palette.SurfaceHigh else Palette.Surface,
+        tween(150)
+    )
+    Box(
+        modifier = Modifier
+            .width(252.dp)
+            .height(104.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(14.dp))
+            .background(Brush.linearGradient(listOf(surface, Palette.BackgroundSoft)))
+            .border(
+                width = if (focused) 2.dp else 1.dp,
+                color = if (focused) Palette.Accent else Palette.Faint,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .combinedClickable(onClick = onClick, onLongClick = onClick)
+    ) {
+        Text(
+            text = initials(name),
+            color = Color.White.copy(alpha = 0.05f),
+            fontSize = 54.sp,
+            fontWeight = FontWeight.Black,
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
+        )
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .width(3.dp)
+                .fillMaxHeight()
+                .background(Brush.verticalGradient(listOf(Palette.Accent, Palette.Violet)))
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 18.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = name,
+                color = Palette.Text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.width(190.dp),
+            )
+            Text(
+                text = "$count channels",
+                color = Palette.Muted,
+                fontSize = 11.sp,
+            )
+        }
+    }
+}
+
+/** Loading placeholder, so a slow playlist never looks broken. */@Composable
 fun SkeletonRow(count: Int = 5) {
     Row(
         modifier = Modifier

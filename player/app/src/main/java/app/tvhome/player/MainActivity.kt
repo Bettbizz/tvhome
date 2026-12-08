@@ -432,6 +432,18 @@ private fun HomeScreen(app: AppState) {
     val heroNow = hero?.let { app.now(it) }
     val heroNext = hero?.let { app.next(it) }
     val loading = app.busy && app.channels.isEmpty()
+    val groups = app.channels
+        .groupBy { it.group }
+        .map { entry -> entry.key to entry.value.size }
+        .sortedByDescending { it.second }
+        .take(8)
+
+    // Launches with something focused: the primary action, not an empty page.
+    val heroFocus = remember { FocusRequester() }
+    LaunchedEffect(hero?.url) {
+        delay(120)
+        runCatching { heroFocus.requestFocus() }
+    }
 
     val content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         if (hero != null) {
@@ -447,13 +459,14 @@ private fun HomeScreen(app: AppState) {
                         heroNow != null ->
                             "${Xmltv.clock(heroNow.start)}–${Xmltv.clock(heroNow.stop)}   ·   ${heroNow.title}" +
                                 (heroNext?.let { "   ·   next ${it.title}" } ?: "")
-                        else -> "Tap play to tune in · long OK adds it to Favourites"
+                        else -> "Press play to tune in · long OK adds it to Favourites"
                     },
                     artwork = hero.logo,
                     onPrimary = { app.play(hero) },
                     primaryLabel = "Play",
                     secondaryLabel = "Full guide",
                     onSecondary = { app.go(Screen.GUIDE) },
+                    primaryFocus = heroFocus,
                 )
             }
         } else {
@@ -467,6 +480,7 @@ private fun HomeScreen(app: AppState) {
                     primaryLabel = "Set up playlist",
                     secondaryLabel = "Open browser",
                     onSecondary = { app.go(Screen.BROWSER) },
+                    primaryFocus = heroFocus,
                 )
             }
         }
@@ -527,6 +541,27 @@ private fun HomeScreen(app: AppState) {
             }
         }
 
+        if (groups.size > 1) {
+            item { SectionHeader("Browse by group") }
+            item {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    contentPadding = PaddingValues(horizontal = 48.dp),
+                ) {
+                    items(groups) { entry ->
+                        GroupTile(
+                            name = entry.first,
+                            count = entry.second,
+                            onClick = {
+                                app.group = entry.first
+                                app.go(Screen.LIVE)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
         if (recent.isNotEmpty()) {
             item {
                 SectionHeader(
@@ -534,8 +569,7 @@ private fun HomeScreen(app: AppState) {
                     trailing = "All ${app.channels.size}",
                     onTrailing = { app.go(Screen.LIVE) }
                 )
-            }
-            item {
+            }            item {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     contentPadding = PaddingValues(horizontal = 48.dp),
@@ -566,7 +600,7 @@ private fun HomeScreen(app: AppState) {
         }
     }
 
-    PageScroll(topInset = 0, content = content)
+    PageScroll(topInset = 0, focusAtStart = false, content = content)
 }
 
 @Composable
