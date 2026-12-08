@@ -9,22 +9,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -527,7 +518,8 @@ private fun TmdbDetailsPanel(
                                 contentDescription = null,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
-                                    .size(120.dp, 180.dp)
+                                    .width(120.dp)
+                                    .height(180.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .border(1.dp, Palette.Faint, RoundedCornerShape(10.dp))
                             )
@@ -559,13 +551,13 @@ private fun TmdbDetailsPanel(
                                         )
                                     }
                                 }
-                                tmdb.genres.take(3).joinToString(" · ").ifNotBlank {
-                                    Text(it, color = Palette.Muted, fontSize = 14.sp)
+                                tmdb.genres.take(3).joinToString(" · ").ifNotBlank { genres ->
+                                    Text(genres, color = Palette.Muted, fontSize = 14.sp)
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
-                            tmdb.tagline.ifNotBlank {
-                                Text(it, color = Palette.Muted, fontSize = 14.sp, fontStyle = FontStyle.Italic, maxLines = 1)
+                            tmdb.tagline.ifNotBlank { tagline ->
+                                Text(tagline, color = Palette.Muted, fontSize = 14.sp, fontStyle = FontStyle.Italic, maxLines = 1)
                             }
                             Spacer(Modifier.height(4.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -574,7 +566,7 @@ private fun TmdbDetailsPanel(
                                 tmdb.runtime?.let { Text("${it} min", color = Palette.Muted, fontSize = 13.sp) }
                                 tmdb.numberOfSeasons?.let { Text("$it seasons", color = Palette.Muted, fontSize = 13.sp) }
                                 tmdb.numberOfEpisodes?.let { Text("$it episodes", color = Palette.Muted, fontSize = 13.sp) }
-                                tmdb.status.ifNotBlank { Text(it, color = Palette.Muted, fontSize = 13.sp) }
+                                tmdb.status.ifNotBlank { status -> Text(status, color = Palette.Muted, fontSize = 13.sp) }
                             }
                         }
                     }
@@ -632,13 +624,15 @@ private fun TmdbDetailsPanel(
                                                 contentDescription = null,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
-                                                    .size(48.dp, 72.dp)
+                                                    .width(48.dp)
+                                                    .height(72.dp)
                                                     .clip(RoundedCornerShape(6.dp))
                                             )
                                         } else {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(48.dp, 72.dp)
+                                                    .width(48.dp)
+                                                    .height(72.dp)
                                                     .clip(RoundedCornerShape(6.dp))
                                                     .background(Palette.SurfaceHigh)
                                             )
@@ -1039,18 +1033,20 @@ private fun GuideRow(app: AppState, channel: Channel) {
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (!tmdb?.posterPath.isNullOrBlank() == true) {
+        val hasPoster = tmdb?.posterPath.isNullOrBlank() == false
+        if (hasPoster) {
             coil.compose.AsyncImage(
                 model = tmdb.posterUrl("w185"),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(56.dp, 84.dp)
+                    .width(56.dp)
+                    .height(84.dp)
                     .clip(RoundedCornerShape(8.dp))
             )
             Spacer(Modifier.width(12.dp))
         }
-        Column(Modifier.width(if (tmdb?.posterPath.isNullOrBlank() == false) 150.dp else 210.dp)) {
+        Column(Modifier.width(if (hasPoster) 150.dp else 210.dp)) {
             Text(
                 channel.name,
                 color = Palette.Text,
