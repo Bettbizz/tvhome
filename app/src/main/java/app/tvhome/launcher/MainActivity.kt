@@ -791,7 +791,8 @@ class MainActivity : Activity() {
         }
 
         rootLayout.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        setContentView(rootLayout)
+        val glowRoot = if (homeStyle() == "glow") runCatching { buildGlowRoot() }.getOrNull() else null
+        setContentView(glowRoot ?: rootLayout)
         panel = OverlayPanel(this, rootLayout)
 
         initHeroCycler()
@@ -819,8 +820,130 @@ class MainActivity : Activity() {
         heroHandler.postDelayed(heroRunnable, heroIntervalMs)
     }
 
+    // ---- Glow home: minimal screen with a trending backdrop, a clock and four text sections ----
+    // Opt-in via Settings > Home style. The Aurora/Classic views are still built underneath, so every
+    // existing lateinit view and refresh path stays valid. If the glow screen fails to build, the normal home is shown.
+    private var glowBackdrop: ImageView? = null
+    private var glowClock: TextView? = null
+    private var glowTitle: TextView? = null
+    private var glowSub: TextView? = null
+    private val glowItems = ArrayList<TextView>()
+
+    private fun nextHomeStyle(): String = when (homeStyle()) { "aurora" -> "glow"; "glow" -> "classic"; else -> "aurora" }
+    private fun homeStyleMenuLabel(): String = when (homeStyle()) {
+        "glow" -> "Glow (new) - tap for Classic"
+        "classic" -> "Classic - tap for Aurora"
+        else -> "Aurora - tap for Glow (new)"
+    }
+
+    private fun glowTimeText(): String = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+
+    private fun buildGlowRoot(): View {
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#09090B")) }
+
+        glowBackdrop = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        root.addView(glowBackdrop, FrameLayout.LayoutParams(-1, -1))
+        root.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(Color.parseColor("#FF09090B"), Color.parseColor("#9909090B"), Color.parseColor("#0009090B")))
+        }, FrameLayout.LayoutParams(-1, -1))
+        root.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#B309090B"), Color.parseColor("#0009090B")))
+        }, FrameLayout.LayoutParams(-1, -1))
+
+        glowClock = TextView(this).apply {
+            text = glowTimeText()
+            setTextColor(Color.parseColor("#FAFAFA"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 96f)
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        }
+        root.addView(glowClock, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+            leftMargin = dpPx(72); topMargin = dpPx(48)
+        })
+
+        val kicker = TextView(this).apply {
+            text = "TRENDING ON BRODY'S TV"
+            setTextColor(Color.parseColor("#C9CFE0"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        glowTitle = TextView(this).apply {
+            text = "Loading..."
+            setTextColor(Color.parseColor("#FAFAFA"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 60f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        glowSub = TextView(this).apply {
+            text = ""
+            setTextColor(Color.parseColor("#A1A1AA"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        }
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(kicker)
+            addView(glowTitle, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dpPx(10) })
+            addView(glowSub, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dpPx(10) })
+        }
+        root.addView(info, FrameLayout.LayoutParams(dpPx(820), -2, Gravity.BOTTOM or Gravity.START).apply {
+            leftMargin = dpPx(72); bottomMargin = dpPx(170)
+        })
+
+        val labels = listOf("Movies", "Series", "Live 24/7", "Apps")
+        val actions: List<() -> Unit> = listOf(
+            { openGlowTarget(BrodyContent.PKG) },
+            { openGlowTarget(AppCatalog.MBOX) },
+            { startActivity(Intent(this, ChannelsActivity::class.java)) },
+            { showMoreApps() }
+        )
+        val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        glowItems.clear()
+        labels.forEachIndexed { i, label ->
+            val item = TextView(this).apply {
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f)
+                setTextColor(Color.parseColor("#71717A"))
+                setPadding(dpPx(28), dpPx(14), dpPx(28), dpPx(14))
+                isFocusable = true
+                isClickable = true
+                setOnClickListener { runCatching { actions[i]() } }
+                setOnFocusChangeListener { v, hasFocus ->
+                    (v as TextView).setTextColor(Color.parseColor(if (hasFocus) "#FAFAFA" else "#71717A"))
+                    v.background = if (hasFocus) GradientDrawable().apply {
+                        gradientType = GradientDrawable.RADIAL_GRADIENT
+                        gradientRadius = dpPx(170).toFloat()
+                        colors = intArrayOf(Color.parseColor("#44C6F36B"), Color.parseColor("#00C6F36B"))
+                    } else null
+                }
+            }
+            glowItems.add(item)
+            nav.addView(item, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dpPx(20) })
+        }
+        root.addView(nav, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
+            leftMargin = dpPx(60); bottomMargin = dpPx(48)
+        })
+
+        glowItems.firstOrNull()?.let { root.post { it.requestFocus() } }
+        return root
+    }
+
+    private fun updateGlowHero() {
+        val title = glowTitle ?: return
+        val item = trendingMovies.firstOrNull() ?: return
+        title.text = item.title
+        glowSub?.text = if (item.mediaType == "tv") "Series" else "Movie"
+        if (item.backdropUrl.isNotBlank()) glowBackdrop?.loadUrl(item.backdropUrl, 960, true)
+    }
+
+    private fun openGlowTarget(pkg: String) {
+        val intent = launchIntentFor(pkg)
+        if (intent == null) android.widget.Toast.makeText(this, "That app is not installed", android.widget.Toast.LENGTH_SHORT).show()
+        else startActivity(intent)
+    }
+
     override fun onResume() {
         super.onResume()
+        glowClock?.text = glowTimeText()
         TvSystem.clearBootToTv(this)
         Housekeeping.daily(this)
         refreshResumeBox()
@@ -922,9 +1045,7 @@ class MainActivity : Activity() {
         val self = { showProfileMenu() }
         val arcOn = TvSystem.arcAutoEnabled(this)
         val items = listOf(
-            OverlayPanel.Item("✨", "Home style", if (isAuroraHome()) "Aurora (new) - switch to Classic" else "Classic - switch to Aurora (new)") {
-                setHomeStyle(if (isAuroraHome()) "classic" else "aurora")
-            },
+            OverlayPanel.Item("✨", "Home style", homeStyleMenuLabel()) { setHomeStyle(nextHomeStyle()) },
             OverlayPanel.Item("▶", "Movies app", "Which app the hero's Watch now opens") { pickTarget("movies", "Choose the app for Movies") },
             OverlayPanel.Item("📺", "Live app", "Which app the Live button opens") { pickTarget("live", "Choose the app for Live") },
             OverlayPanel.Item("🎛", "Remote buttons", "Netflix, YouTube, Yellow, Blue") { showRemoteButtons(self) },
@@ -2300,6 +2421,7 @@ class MainActivity : Activity() {
     private val trendingRetryDelays = longArrayOf(3000, 6000, 10000, 20000, 30000)
 
     private fun updateHeroAndShelves() {
+        updateGlowHero()
         if (trendingMovies.isNotEmpty()) {
             currentHeroIndex = 0
             rebuildHeroItems()
