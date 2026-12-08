@@ -569,7 +569,8 @@ private fun HomeScreen(app: AppState) {
                     trailing = "All ${app.channels.size}",
                     onTrailing = { app.go(Screen.LIVE) }
                 )
-            }            item {
+            }
+            item {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     contentPadding = PaddingValues(horizontal = 48.dp),

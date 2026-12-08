@@ -470,7 +470,8 @@ private fun TopScrim(title: String, logo: String?, live: Boolean) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 44.dp, top = 24.dp),
+                .padding(horizontal = 44.dp)
+                .padding(top = 24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!logo.isNullOrBlank()) {
