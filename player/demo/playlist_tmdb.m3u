@@ -1,0 +1,27 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="550" tvg-logo="https://picsum.photos/seed/fightclub/400/225" group-title="Movies",Fight Club
+https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
+#EXTINF:-1 tvg-id="155" tvg-logo="https://picsum.photos/seed/darkknight/400/225" group-title="Movies",The Dark Knight
+https://bitdash-a.akamaihd.net/content/sintel/hls/playlist.m3u8
+#EXTINF:-1 tvg-id="13" tvg-logo="https://picsum.photos/seed/forrestgump/400/225" group-title="Movies",Forrest Gump
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+#EXTINF:-1 tvg-id="680" tvg-logo="https://picsum.photos/seed/pulpfiction/400/225" group-title="Movies",Pulp Fiction
+https://test-streams.mux.dev/pts_shift/master.m3u8
+#EXTINF:-1 tvg-id="278" tvg-logo="https://picsum.photos/seed/shawshank/400/225" group-title="Movies",The Shawshank Redemption
+https://bitdash-a.akamaihd.net/content/MI201109210084_1/m3u8s/f08e80da-bf1d-4e3d-8899-f0f6155f6efa.m3u8
+#EXTINF:-1 tvg-id="238" tvg-logo="https://picsum.photos/seed/godfather/400/225" group-title="Movies",The Godfather
+https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
+#EXTINF:-1 tvg-id="157336" tvg-logo="https://picsum.photos/seed/interstellar/400/225" group-title="Movies",Interstellar
+https://bitdash-a.akamaihd.net/content/sintel/hls/playlist.m3u8
+#EXTINF:-1 tvg-id="496243" tvg-logo="https://picsum.photos/seed/parasite/400/225" group-title="Movies",Parasite
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+#EXTINF:-1 tvg-id="tv:1399" tvg-logo="https://picsum.photos/seed/got/400/225" group-title="Series",Game of Thrones
+https://bitdash-a.akamaihd.net/content/sintel/hls/playlist.m3u8
+#EXTINF:-1 tvg-id="tv:1396" tvg-logo="https://picsum.photos/seed/breakingbad/400/225" group-title="Series",Breaking Bad
+https://test-streams.mux.dev/pts_shift/master.m3u8
+#EXTINF:-1 tvg-id="tv:456" tvg-logo="https://picsum.photos/seed/simpsons/400/225" group-title="Series",The Simpsons
+https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8
+#EXTINF:-1 tvg-id="tv:4607" tvg-logo="https://picsum.photos/seed/strangerthings/400/225" group-title="Series",Stranger Things
+https://bitdash-a.akamaihd.net/content/sintel/hls/playlist.m3u8
+#EXTINF:-1 tvg-id="tv:1402" tvg-logo="https://picsum.photos/seed/walkingdead/400/225" group-title="Series",The Walking Dead
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
