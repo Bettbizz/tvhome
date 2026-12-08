@@ -46,10 +46,11 @@ object Tmdb {
         val id: Int,
     ) {
         override fun toString(): String = "${type.prefix}:$id"
-        val cacheKey = toString()
-        val detailUrl = "$BASE/${type.prefix}/$id?append_to_response=credits,images,videos,external_ids"
-        val backdropUrl(size: String = "w1280"): String? = backdropPath?.let { "$IMG_BASE$size$it" }
-        val posterUrl(size: String = "w342"): String? = posterPath?.let { "$IMG_BASE$size$it" }
+        val cacheKey: String get() = toString()
+        val detailUrl: String get() = "$BASE/${type.prefix}/$id?append_to_response=credits,images,videos,external_ids"
+
+        fun backdropUrl(size: String = "w1280"): String? = backdropPath?.let { "$IMG_BASE$size$it" }
+        fun posterUrl(size: String = "w342"): String? = posterPath?.let { "$IMG_BASE$size$it" }
 
         var backdropPath: String? = null
         var posterPath: String? = null
@@ -144,18 +145,18 @@ object Tmdb {
         ref.overview = obj.optString("overview", "")
         ref.voteAverage = obj.optDouble("vote_average", 0.0)
         ref.voteCount = obj.optInt("vote_count", 0)
-        ref.releaseDate = obj.optString("release_date").ifBlank { null }
-        ref.firstAirDate = obj.optString("first_air_date").ifBlank { null }
-        ref.backdropPath = obj.optString("backdrop_path").ifBlank { null }
-        ref.posterPath = obj.optString("poster_path").ifBlank { null }
-        ref.genres = JSONArray(obj.optString("genres", "[]")).toList().mapNotNull { (it as JSONObject).optString("name").ifBlank { null } }
+        ref.releaseDate = obj.optString("release_date").takeIf { it.isNotBlank() }
+        ref.firstAirDate = obj.optString("first_air_date").takeIf { it.isNotBlank() }
+        ref.backdropPath = obj.optString("backdrop_path").takeIf { it.isNotBlank() }
+        ref.posterPath = obj.optString("poster_path").takeIf { it.isNotBlank() }
+        ref.genres = JSONArray(obj.optString("genres", "[]")).toList().mapNotNull { (it as JSONObject).optString("name").takeIf { it.isNotBlank() } }
         ref.cast = JSONArray(obj.optString("credits", JSONObject()).optString("cast", "[]"))
             .toList()
             .mapNotNull { c ->
                 val o = c as JSONObject
                 val name = o.optString("name")
-                val character = o.optString("character").ifBlank { null }
-                val profile = o.optString("profile_path").ifBlank { null }
+                val character = o.optString("character").takeIf { it.isNotBlank() }
+                val profile = o.optString("profile_path").takeIf { it.isNotBlank() }
                 val order = o.optInt("order", 999)
                 if (name.isBlank()) null else CastMember(name, character, profile, order)
             }
@@ -168,7 +169,7 @@ object Tmdb {
         ref.status = obj.optString("status", "")
         ref.tagline = obj.optString("tagline", "")
         ref.homepage = obj.optString("homepage", "")
-        ref.imdbId = obj.optJSONObject("external_ids")?.optString("imdb_id").ifBlank { null }
+        ref.imdbId = obj.optJSONObject("external_ids")?.optString("imdb_id").takeIf { it.isNotBlank() }
         ref.tvdbId = obj.optJSONObject("external_ids")?.optInt("tvdb_id").takeIf { it > 0 }
         return ref
     }

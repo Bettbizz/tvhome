@@ -545,13 +545,17 @@ private fun TmdbDetailsPanel(
                                         )
                                     }
                                 }
-                                tmdb.genres.take(3).joinToString(" · ").ifNotBlank { genres ->
-                                    Text(genres, color = Palette.Muted, fontSize = 14.sp)
+                                tmdb.genres.take(3).joinToString(" · ").let { genres ->
+                                    if (genres.isNotBlank()) {
+                                        Text(genres, color = Palette.Muted, fontSize = 14.sp)
+                                    }
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
-                            tmdb.tagline?.ifNotBlank { tagline ->
-                                Text(tagline, color = Palette.Muted, fontSize = 14.sp, fontStyle = FontStyle.Italic, maxLines = 1)
+                            tmdb.tagline?.let { tagline ->
+                                if (tagline.isNotBlank()) {
+                                    Text(tagline, color = Palette.Muted, fontSize = 14.sp, fontStyle = FontStyle.Italic, maxLines = 1)
+                                }
                             }
                             Spacer(Modifier.height(4.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -560,7 +564,9 @@ private fun TmdbDetailsPanel(
                                 tmdb.runtime?.let { Text("${it} min", color = Palette.Muted, fontSize = 13.sp) }
                                 tmdb.numberOfSeasons?.let { Text("$it seasons", color = Palette.Muted, fontSize = 13.sp) }
                                 tmdb.numberOfEpisodes?.let { Text("$it episodes", color = Palette.Muted, fontSize = 13.sp) }
-                                tmdb.status?.ifNotBlank { status -> Text(status, color = Palette.Muted, fontSize = 13.sp) }
+                                tmdb.status?.let { status ->
+                                    if (status.isNotBlank()) Text(status, color = Palette.Muted, fontSize = 13.sp)
+                                }
                             }
                         }
                     }
@@ -583,7 +589,7 @@ private fun TmdbDetailsPanel(
                         Text("Synopsis", color = Palette.Accent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            tmdb.overview.ifBlank { "No synopsis available." },
+                            if (tmdb.overview.isBlank()) "No synopsis available." else tmdb.overview,
                             color = Palette.Text,
                             fontSize = 15.sp,
                             lineHeight = 24.sp,
