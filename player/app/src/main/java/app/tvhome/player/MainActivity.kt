@@ -7,6 +7,8 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -43,8 +45,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,7 +96,7 @@ class AppState(val ctx: Context) {
         if (channels.isEmpty() && playlistUrl.isNotBlank()) {
             refreshPlaylist()
         } else if (channels.isNotEmpty()) {
-            status = "${channels.size} channels from cache"
+            status = "${channels.size} channels · ready"
             if (programmes.isEmpty()) refreshEpg()
         }
     }
@@ -113,7 +115,7 @@ class AppState(val ctx: Context) {
             channels = Library.channels
             busy = false
             if (failure == null) {
-                status = "${channels.size} channels loaded"
+                status = "${channels.size} channels · ready"
                 refreshEpg()
             } else {
                 errorNote = "Playlist failed: $failure"
@@ -130,8 +132,8 @@ class AppState(val ctx: Context) {
             val failure = Library.refreshEpg(ctx, epgUrl, wanted)
             programmes = Library.programmes
             status = when {
-                failure != null -> "${channels.size} channels · guide failed"
-                programmes.isEmpty() -> "${channels.size} channels · guide has no matching ids"
+                failure != null -> "${channels.size} channels · guide unavailable"
+                programmes.isEmpty() -> "${channels.size} channels · no guide match"
                 else -> "${channels.size} channels · guide ready"
             }
             errorNote = failure?.let { "Guide failed: $it" } ?: errorNote
@@ -162,25 +164,27 @@ class AppState(val ctx: Context) {
 
     fun play(channel: Channel) {
         val live = !channel.isVod
-        val intent = Intent(ctx, PlayerActivity::class.java).apply {
-            putExtra(PlayerActivity.EXTRA_URL, channel.url)
-            putExtra(PlayerActivity.EXTRA_NAME, channel.name)
-            putExtra(PlayerActivity.EXTRA_LOGO, channel.logo)
-            putExtra(PlayerActivity.EXTRA_LIVE, live)
-            putExtra(PlayerActivity.EXTRA_START_MS, prefs.position(channel.url))
-        }
-        ctx.startActivity(intent)
+        ctx.startActivity(
+            Intent(ctx, PlayerActivity::class.java).apply {
+                putExtra(PlayerActivity.EXTRA_URL, channel.url)
+                putExtra(PlayerActivity.EXTRA_NAME, channel.name)
+                putExtra(PlayerActivity.EXTRA_LOGO, channel.logo)
+                putExtra(PlayerActivity.EXTRA_LIVE, live)
+                putExtra(PlayerActivity.EXTRA_START_MS, prefs.position(channel.url))
+            }
+        )
     }
 
     fun resumePlay(entry: Resume) {
-        val intent = Intent(ctx, PlayerActivity::class.java).apply {
-            putExtra(PlayerActivity.EXTRA_URL, entry.url)
-            putExtra(PlayerActivity.EXTRA_NAME, entry.name)
-            putExtra(PlayerActivity.EXTRA_LOGO, entry.logo)
-            putExtra(PlayerActivity.EXTRA_LIVE, entry.live)
-            putExtra(PlayerActivity.EXTRA_START_MS, entry.positionMs)
-        }
-        ctx.startActivity(intent)
+        ctx.startActivity(
+            Intent(ctx, PlayerActivity::class.java).apply {
+                putExtra(PlayerActivity.EXTRA_URL, entry.url)
+                putExtra(PlayerActivity.EXTRA_NAME, entry.name)
+                putExtra(PlayerActivity.EXTRA_LOGO, entry.logo)
+                putExtra(PlayerActivity.EXTRA_LIVE, entry.live)
+                putExtra(PlayerActivity.EXTRA_START_MS, entry.positionMs)
+            }
+        )
     }
 
     fun openBrowser(rawUrl: String) {
@@ -224,7 +228,7 @@ class AppState(val ctx: Context) {
         if (target == EditTarget.EPG) refreshEpg()
     }
 
-    /** True when the back key was consumed by the app (an overlay or a non-home screen). */
+    /** True when the back key was consumed by the app. */
     fun handleBack(): Boolean {
         if (editing != null) {
             editing = null
@@ -251,8 +255,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Lets the app be configured and driven over adb, which is the fastest way to test
-     * on the TV without typing a playlist URL with the remote:
+     * Configure and drive the app over adb:
      *
      *   adb shell am start -n app.tvhome.player/.MainActivity \
      *     --es playlist "http://host/playlist.m3u" --es epg "http://host/guide.xml.gz"
@@ -307,19 +310,52 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun PlayerApp(app: AppState) {
     AppBackground {
+        var splash by remember { mutableStateOf(true) }
+        LaunchedEffect(Unit) {
+            delay(1200)
+            splash = false
+        }
+        val splashAlpha by animateFloatAsState(if (splash) 1f else 0f, tween(700))
         val editing = app.editing
-        if (editing != null) {
-            EditOverlay(app, editing)
-        } else {
-            Row(Modifier.fillMaxSize()) {
-                SideRail(current = app.screen, onSelect = { app.go(it) })
-                Box(Modifier.weight(1f).fillMaxHeight()) {
+
+        Box(Modifier.fillMaxSize()) {
+            if (editing != null) {
+                EditOverlay(app, editing)
+            } else {
+                Box(Modifier.fillMaxSize()) {
                     when (app.screen) {
                         Screen.HOME -> HomeScreen(app)
                         Screen.LIVE -> LiveScreen(app)
                         Screen.GUIDE -> GuideScreen(app)
                         Screen.BROWSER -> BrowserScreen(app)
                         Screen.SETTINGS -> SettingsScreen(app)
+                    }
+                    TopBar(
+                        current = app.screen,
+                        onSelect = { app.go(it) },
+                        subtitle = app.status,
+                    )
+                }
+            }
+
+            if (splashAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = splashAlpha }
+                        .background(Palette.Background),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        BrandMark()
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            "P L A Y E R",
+                            color = Palette.Muted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 3.sp,
+                        )
                     }
                 }
             }
@@ -330,28 +366,27 @@ fun PlayerApp(app: AppState) {
 @Composable
 private fun EditOverlay(app: AppState, target: EditTarget) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(target) {
-        runCatching { focus.requestFocus() }
-    }
+    LaunchedEffect(target) { runCatching { focus.requestFocus() } }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xF207090D)),
+            .background(Color(0xF205070A)),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .width(880.dp)
+                .width(820.dp)
                 .focusRequester(focus)
                 .focusable(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = target.title,
+                text = target.title.uppercase(),
                 color = Palette.Accent,
-                fontSize = 20.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 4.dp),
+                letterSpacing = 2.sp,
+                modifier = Modifier.padding(start = 2.dp),
             )
             TvKeyboard(
                 value = app.editValue,
@@ -363,24 +398,27 @@ private fun EditOverlay(app: AppState, target: EditTarget) {
                 "Back closes the keyboard without saving.",
                 color = Palette.Muted,
                 fontSize = 12.sp,
-                modifier = Modifier.padding(start = 4.dp),
             )
         }
     }
 }
 
-/** Shared page frame: focus lands on the page so the remote can move into the rows. */
 @Composable
-private fun ScreenScaffold(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+private fun PageScroll(
+    topInset: Int = 96,
+    focusAtStart: Boolean = true,
+    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    if (focusAtStart) {
+        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = 24.dp, end = 28.dp, bottom = 22.dp)
             .focusRequester(focus)
             .focusable(),
-        contentPadding = PaddingValues(bottom = 20.dp),
+        contentPadding = PaddingValues(top = topInset.dp, bottom = 30.dp),
         content = content,
     )
 }
@@ -389,96 +427,75 @@ private fun ScreenScaffold(content: androidx.compose.foundation.lazy.LazyListSco
 private fun HomeScreen(app: AppState) {
     val resumes = app.resumes
     val favourites = app.channels.filter { app.isFavourite(it) }
-    val recent = app.channels.take(14)
-    val hero = resumes.firstOrNull()
+    val recent = app.channels.take(16)
+    val hero = favourites.firstOrNull() ?: app.channels.firstOrNull()
+    val heroNow = hero?.let { app.now(it) }
+    val heroNext = hero?.let { app.next(it) }
+    val loading = app.busy && app.channels.isEmpty()
 
-    val body: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-        item {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Header(
-                    title = "Bizzfy Player",
-                    subtitle = if (app.channels.isEmpty()) "No playlist yet" else "${app.channels.size} channels · ${Xmltv.clock(System.currentTimeMillis())}"
+    val content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+        if (hero != null) {
+            item {
+                HeroPanel(
+                    kicker = if (favourites.isNotEmpty()) {
+                        "Favourite · ${hero.group}"
+                    } else {
+                        "Live now · ${hero.group}"
+                    },
+                    title = hero.name,
+                    meta = when {
+                        heroNow != null ->
+                            "${Xmltv.clock(heroNow.start)}–${Xmltv.clock(heroNow.stop)}   ·   ${heroNow.title}" +
+                                (heroNext?.let { "   ·   next ${it.title}" } ?: "")
+                        else -> "Tap play to tune in · long OK adds it to Favourites"
+                    },
+                    artwork = hero.logo,
+                    onPrimary = { app.play(hero) },
+                    primaryLabel = "Play",
+                    secondaryLabel = "Full guide",
+                    onSecondary = { app.go(Screen.GUIDE) },
+                )
+            }
+        } else {
+            item {
+                HeroPanel(
+                    kicker = if (loading) "Getting ready" else "Welcome",
+                    title = if (loading) "Loading your channels…" else "Your TV, your sources",
+                    meta = "Playlist, guide, resume, favourites and a browser — in one native player.",
+                    artwork = null,
+                    onPrimary = { app.go(Screen.SETTINGS) },
+                    primaryLabel = "Set up playlist",
+                    secondaryLabel = "Open browser",
+                    onSecondary = { app.go(Screen.BROWSER) },
                 )
             }
         }
 
-        if (app.channels.isEmpty()) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .padding(top = 10.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Palette.Surface)
-                        .padding(22.dp)
-                        .width(720.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text(
-                        "Point it at your playlist",
-                        color = Palette.Text,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        "Add your IPTV playlist URL (M3U) and guide URL (XMLTV) in Settings. " +
-                            "You can also push them over adb:\n\n" +
-                            "adb shell am start -n app.tvhome.player/.MainActivity \\\n" +
-                            "  --es playlist \"http://host/playlist.m3u\" \\\n" +
-                            "  --es epg \"http://host/guide.xml.gz\"",
-                        color = Palette.Muted,
-                        fontSize = 14.sp,
-                    )
-                    ActionButton("Open Settings") { app.go(Screen.SETTINGS) }
-                }
-            }
-        }
-
-        if (hero != null) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 14.dp, start = 8.dp)
-                        .fillMaxWidth()
-                        .height(190.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Palette.SurfaceHigh, Palette.Surface, Palette.Background)
-                            )
-                        )
-                        .padding(26.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("KEEP WATCHING", color = Palette.Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            hero.name,
-                            color = Palette.Text,
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            "Stopped at ${formatClock(hero.positionMs)}",
-                            color = Palette.Muted,
-                            fontSize = 14.sp,
-                        )
-                        ActionButton("Resume from ${formatClock(hero.positionMs)}") { app.resumePlay(hero) }
-                    }
-                }
-            }
+        if (loading) {
+            item { SectionHeader("Channels") }
+            item { SkeletonRow() }
+            item { SkeletonRow() }
         }
 
         if (resumes.isNotEmpty()) {
+            item { SectionHeader("Continue watching") }
             item {
-                RowTitle("Continue watching")
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    contentPadding = PaddingValues(horizontal = 48.dp),
                 ) {
                     items(resumes, key = { it.url }) { entry ->
-                        ResumeCard(
-                            resume = entry,
+                        MediaCard(
+                            title = entry.name,
+                            subtitle = "Resume · ${formatClock(entry.positionMs)}" +
+                                if (entry.durationMs > 0) " of ${formatClock(entry.durationMs)}" else "",
+                            artwork = entry.logo,
+                            progress = if (entry.durationMs > 0) {
+                                (entry.positionMs.toFloat() / entry.durationMs).coerceIn(0.02f, 1f)
+                            } else {
+                                null
+                            },
+                            badge = "RESUME",
                             onClick = { app.resumePlay(entry) },
                             onLongClick = {
                                 app.prefs.forgetResume(entry.url)
@@ -491,18 +508,17 @@ private fun HomeScreen(app: AppState) {
         }
 
         if (favourites.isNotEmpty()) {
+            item { SectionHeader("Favourites") }
             item {
-                RowTitle("Favourites")
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    contentPadding = PaddingValues(horizontal = 48.dp),
                 ) {
                     items(favourites, key = { it.url }) { channel ->
-                        ChannelCard(
-                            channel = channel,
-                            programme = app.now(channel),
-                            favourite = true,
-                            onNow = app.now(channel)?.title,
+                        MediaCard(
+                            title = channel.name,
+                            subtitle = app.now(channel)?.title ?: channel.group,
+                            artwork = channel.logo,
                             onClick = { app.play(channel) },
                             onLongClick = { app.toggleFavourite(channel) },
                         )
@@ -513,23 +529,22 @@ private fun HomeScreen(app: AppState) {
 
         if (recent.isNotEmpty()) {
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RowTitle("Live TV")
-                    Spacer(Modifier.weight(1f))
-                    ActionButton("All ${app.channels.size} channels", primary = false) {
-                        app.go(Screen.LIVE)
-                    }
-                }
+                SectionHeader(
+                    title = "Live TV",
+                    trailing = "All ${app.channels.size}",
+                    onTrailing = { app.go(Screen.LIVE) }
+                )
+            }
+            item {
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    contentPadding = PaddingValues(horizontal = 48.dp),
                 ) {
                     items(recent, key = { it.url }) { channel ->
-                        ChannelCard(
-                            channel = channel,
-                            programme = app.now(channel),
-                            favourite = app.isFavourite(channel),
-                            onNow = app.now(channel)?.title,
+                        MediaCard(
+                            title = channel.name,
+                            subtitle = app.now(channel)?.title ?: channel.group,
+                            artwork = channel.logo,
                             onClick = { app.play(channel) },
                             onLongClick = { app.toggleFavourite(channel) },
                         )
@@ -538,25 +553,36 @@ private fun HomeScreen(app: AppState) {
             }
         }
 
-        if (app.channels.isNotEmpty()) {
-            item {
-                RowTitle("How it works")
-                Column(modifier = Modifier.padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Tip("OK plays · long OK adds to Favourites")
-                    Tip("Guide shows now/next when your XMLTV ids match the playlist tvg-id")
-                    Tip("Browser opens any site you type, with D-pad focus")
-                    Tip("Settings shows what this TV can decode in hardware")
-                }
+        item { SectionHeader("Good to know") }
+        item {
+            Row(
+                modifier = Modifier.padding(horizontal = 48.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                TipCard("Remote", "OK plays · hold OK favourites a channel or clears a resume")
+                TipCard("Guide", "Now/next appears when your XMLTV ids match the playlist tvg-id")
+                TipCard("Decoding", "Settings lists what this TV decodes in hardware")
             }
         }
     }
 
-    ScreenScaffold(body)
+    PageScroll(topInset = 0, content = content)
 }
 
 @Composable
-private fun Tip(text: String) {
-    Text("·  $text", color = Palette.Muted, fontSize = 13.sp)
+private fun TipCard(title: String, body: String) {
+    Column(
+        modifier = Modifier
+            .width(300.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Palette.Surface)
+            .border(1.dp, Palette.Faint, RoundedCornerShape(14.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(title, color = Palette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(body, color = Palette.Muted, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable
@@ -566,38 +592,41 @@ private fun LiveScreen(app: AppState) {
     }
     val visible = if (app.group == "All") app.channels else app.channels.filter { it.group == app.group }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(app.group) { runCatching { focus.requestFocus() } }
 
-    Column(Modifier.fillMaxSize().padding(top = 24.dp, end = 26.dp)) {
-        Header("Live TV", "${app.channels.size} channels · long OK favourites")
+    Column(Modifier.fillMaxSize().padding(top = 96.dp)) {
+        PageHeader(
+            "Live TV",
+            if (app.channels.isEmpty()) "No playlist yet — add one in Settings" else "${app.channels.size} channels"
+        )
         LazyRow(
-            modifier = Modifier.padding(top = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp),
+            modifier = Modifier.padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 48.dp),
         ) {
             items(groups) { name ->
-                GroupChip(name, app.group == name) { app.group = name }
+                Chip(name, app.group == name) { app.group = name }
             }
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(210.dp),
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 14.dp)
+                .padding(top = 16.dp)
                 .focusRequester(focus)
                 .focusable(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(start = 48.dp, end = 48.dp, bottom = 40.dp),
         ) {
             gridItems(visible, key = { it.url }) { channel ->
-                ChannelCard(
-                    channel = channel,
-                    programme = app.now(channel),
-                    favourite = app.isFavourite(channel),
-                    onNow = app.now(channel)?.title,
+                MediaCard(
+                    title = channel.name,
+                    subtitle = app.now(channel)?.title ?: channel.group,
+                    artwork = channel.logo,
                     onClick = { app.play(channel) },
                     onLongClick = { app.toggleFavourite(channel) },
+                    width = 210.dp,
                 )
             }
         }
@@ -605,10 +634,12 @@ private fun LiveScreen(app: AppState) {
 }
 
 @Composable
-private fun GroupChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(120))
     Box(
         modifier = Modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .height(36.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(
@@ -626,14 +657,14 @@ private fun GroupChip(label: String, selected: Boolean, onClick: () -> Unit) {
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .combinedClickable(onClick = onClick, onLongClick = onClick)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            color = if (selected) Color(0xFF04150F) else Palette.Text,
+            color = if (selected) Color(0xFF05070A) else Palette.Text,
             fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,
         )
     }
@@ -642,16 +673,16 @@ private fun GroupChip(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun GuideScreen(app: AppState) {
     val withGuide = app.channels.filter { !app.programmes[it.id].isNullOrEmpty() }
-    val list = if (withGuide.isEmpty()) app.channels.take(60) else withGuide.take(80)
+    val list = if (withGuide.isEmpty()) app.channels.take(60) else withGuide.take(90)
 
-    val body: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+    val content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         item {
-            Header(
+            PageHeader(
                 "Guide",
                 if (app.programmes.isEmpty()) {
-                    "No guide loaded. Add an XMLTV URL in Settings."
+                    "No listings yet — add an XMLTV URL in Settings"
                 } else {
-                    "${app.programmes.size} channels with listings · ${Xmltv.clock(System.currentTimeMillis())}"
+                    "${app.programmes.size} channels with listings"
                 }
             )
         }
@@ -659,7 +690,7 @@ private fun GuideScreen(app: AppState) {
             GuideRow(app, channel)
         }
     }
-    ScreenScaffold(body)
+    PageScroll(topInset = 96, content = content)
 }
 
 @Composable
@@ -671,8 +702,8 @@ private fun GuideRow(app: AppState, channel: Channel) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp, horizontal = 8.dp)
-            .height(72.dp)
+            .padding(horizontal = 48.dp, vertical = 4.dp)
+            .height(74.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (focused) Palette.SurfaceHigh else Palette.Surface)
             .border(
@@ -683,10 +714,10 @@ private fun GuideRow(app: AppState, channel: Channel) {
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .combinedClickable(onClick = { app.play(channel) }, onLongClick = { app.play(channel) })
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.width(190.dp)) {
+        Column(Modifier.width(210.dp)) {
             Text(
                 channel.name,
                 color = Palette.Text,
@@ -723,10 +754,10 @@ private fun GuideRow(app: AppState, channel: Channel) {
                             .background(Palette.Accent)
                     )
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(5.dp))
                 Text(
                     "${Xmltv.clock(now.start)}–${Xmltv.clock(now.stop)}" +
-                        (next?.let { "   ·   next ${Xmltv.clock(it.start)} ${it.title}" } ?: ""),
+                        (next?.let { "   ·   next ${Xmltv.clock(it.start)}  ${it.title}" } ?: ""),
                     color = Palette.Muted,
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -740,13 +771,16 @@ private fun GuideRow(app: AppState, channel: Channel) {
 @Composable
 private fun BrowserScreen(app: AppState) {
     val bookmarks = app.prefs.bookmarks()
-    val body: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+    val content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
         item {
-            Header("Browser", "A plain WebView you point at any site. D-pad moves focus, MENU opens the address bar.")
+            PageHeader(
+                "Browser",
+                "A plain WebView you point at any site. MENU opens the address bar; the D-pad moves between links."
+            )
         }
         item {
             Row(
-                modifier = Modifier.padding(start = 8.dp, top = 12.dp, end = 8.dp),
+                modifier = Modifier.padding(start = 48.dp, end = 48.dp, top = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
@@ -758,18 +792,18 @@ private fun BrowserScreen(app: AppState) {
                         onClick = { app.beginEdit(EditTarget.BROWSER) },
                     )
                 }
-                ActionButton("Open") { app.openBrowser(app.prefs.browserUrl) }
+                PillButton("Open") { app.openBrowser(app.prefs.browserUrl) }
             }
         }
         if (bookmarks.isNotEmpty()) {
-            item { RowTitle("Recent sites") }
+            item { SectionHeader("Recent sites") }
             items(bookmarks, key = { it }) { url ->
                 var focused by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                        .height(48.dp)
+                        .padding(horizontal = 48.dp, vertical = 3.dp)
+                        .height(50.dp)
                         .clip(RoundedCornerShape(11.dp))
                         .background(if (focused) Palette.SurfaceHigh else Palette.Surface)
                         .border(
@@ -786,7 +820,7 @@ private fun BrowserScreen(app: AppState) {
                                 app.stamp++
                             }
                         )
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -797,25 +831,24 @@ private fun BrowserScreen(app: AppState) {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    Text("OK opens · hold OK removes", color = Palette.Muted, fontSize = 11.sp)
+                    Text("hold OK removes", color = Palette.Muted, fontSize = 11.sp)
                 }
             }
         }
         item {
-            Column(Modifier.padding(start = 8.dp, top = 18.dp)) {
-                RowTitle("Why a browser tab and not a scraper")
+            Panel(
+                modifier = Modifier.padding(start = 48.dp, top = 26.dp).width(680.dp)
+            ) {
                 Text(
-                    "The app plays sources you give it: playlists, files, media servers. " +
-                        "The browser tab is for sites you want to open yourself — it does not " +
-                        "extract or hand off any stream URLs.",
+                    "The app plays sources you give it: playlists, files, media servers. The browser " +
+                        "is for sites you open yourself — it does not extract or hand off stream URLs.",
                     color = Palette.Muted,
-                    fontSize = 13.sp,
-                    modifier = Modifier.width(760.dp),
+                    fontSize = 12.sp,
                 )
             }
         }
     }
-    ScreenScaffold(body)
+    PageScroll(topInset = 96, content = content)
 }
 
 @Composable
@@ -825,10 +858,14 @@ private fun SettingsScreen(app: AppState) {
         device = withContext(Dispatchers.Default) { DeviceInfo.overview(app.ctx) + DeviceInfo.codecs() }
     }
 
-    val body: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
-        item { Header("Settings", "Everything is stored on this TV only.") }
+    val content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
+        item { PageHeader("Settings", "Stored on this TV only. Nothing is uploaded.") }
         item {
-            Column(Modifier.padding(start = 8.dp, top = 14.dp).width(760.dp)) {
+            Column(
+                modifier = Modifier
+                    .padding(start = 48.dp, top = 16.dp)
+                    .width(760.dp)
+            ) {
                 SettingField(
                     label = "Playlist URL (M3U / M3U8)",
                     value = app.playlistUrl,
@@ -841,33 +878,32 @@ private fun SettingsScreen(app: AppState) {
                     empty = "http://your-provider/guide.xml.gz",
                     onClick = { app.beginEdit(EditTarget.EPG) },
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ActionButton(if (app.busy) "Working…" else "Reload playlist") { app.refreshPlaylist() }
-                    ActionButton("Reload guide", primary = false) { app.refreshEpg() }
-                    ActionButton("Open browser", primary = false) { app.go(Screen.BROWSER) }
+                Row(
+                    modifier = Modifier.padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    PillButton(if (app.busy) "Working…" else "Reload playlist") { app.refreshPlaylist() }
+                    PillButton("Reload guide", filled = false) { app.refreshEpg() }
+                    PillButton("Browser", filled = false) { app.go(Screen.BROWSER) }
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(app.status ?: "", color = Palette.Muted, fontSize = 12.sp)
-                app.errorNote?.let {
-                    Text(it, color = Palette.Danger, fontSize = 12.sp)
-                }
+                Spacer(Modifier.height(12.dp))
+                app.status?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
+                app.errorNote?.let { Text(it, color = Palette.Danger, fontSize = 12.sp) }
             }
         }
-        item { RowTitle("This TV") }
+        item { SectionHeader("This TV") }
         items(device) { line ->
             KeyValue(line.label, line.value, line.warn)
         }
         item {
-            Column(Modifier.padding(start = 8.dp, top = 16.dp, bottom = 8.dp)) {
-                Text(
-                    "Codec lines marked HW decode on this box. A channel that stutters is usually " +
-                        "software-decoded video or a source that needs more than your Wi-Fi gives it.",
-                    color = Palette.Muted,
-                    fontSize = 12.sp,
-                    modifier = Modifier.width(760.dp),
-                )
-            }
+            Text(
+                "Codec lines marked HW decode on this box. A channel that stutters is usually " +
+                    "software-decoded video, or a source that needs more than the Wi-Fi here gives it.",
+                color = Palette.Muted,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 48.dp, top = 16.dp, end = 48.dp).width(680.dp),
+            )
         }
     }
-    ScreenScaffold(body)
+    PageScroll(topInset = 96, content = content)
 }

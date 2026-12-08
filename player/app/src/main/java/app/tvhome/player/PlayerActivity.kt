@@ -180,7 +180,15 @@ class PlayerActivity : Activity() {
         } else {
             prefs.savePosition(url, position)
             prefs.rememberResume(
-                Resume(url = url, name = name, logo = logo, positionMs = position, live = false, at = System.currentTimeMillis())
+                Resume(
+                    url = url,
+                    name = name,
+                    logo = logo,
+                    positionMs = position,
+                    durationMs = if (duration > 0) duration else 0L,
+                    live = false,
+                    at = System.currentTimeMillis(),
+                )
             )
         }
     }

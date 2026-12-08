@@ -29,7 +29,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build debug APK
-        run: gradle -p player --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee player-build.log
+        run: set -o pipefail; gradle -p player --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee player-build.log
 
       - name: Upload build log
         if: always()

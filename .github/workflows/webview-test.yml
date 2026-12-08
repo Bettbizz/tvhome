@@ -27,7 +27,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build debug APK
-        run: gradle -p webview-test --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee webtest-build.log
+        run: set -o pipefail; gradle -p webview-test --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee webtest-build.log
 
       - name: Upload build log
         if: always()

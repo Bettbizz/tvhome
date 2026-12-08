@@ -33,6 +33,7 @@ data class Resume(
     val name: String,
     val logo: String?,
     val positionMs: Long,
+    val durationMs: Long,
     val live: Boolean,
     val at: Long,
 )
@@ -88,6 +89,7 @@ class Prefs(context: Context) {
                     name = o.optString("name"),
                     logo = o.optString("logo").ifBlank { null },
                     positionMs = o.optLong("pos"),
+                    durationMs = o.optLong("dur"),
                     live = o.optBoolean("live"),
                     at = o.optLong("at"),
                 )
@@ -105,6 +107,7 @@ class Prefs(context: Context) {
                     .put("name", r.name)
                     .put("logo", r.logo ?: "")
                     .put("pos", r.positionMs)
+                    .put("dur", r.durationMs)
                     .put("live", r.live)
                     .put("at", r.at)
             )
@@ -122,6 +125,7 @@ class Prefs(context: Context) {
                     .put("name", r.name)
                     .put("logo", r.logo ?: "")
                     .put("pos", r.positionMs)
+                    .put("dur", r.durationMs)
                     .put("live", r.live)
                     .put("at", r.at)
             )
