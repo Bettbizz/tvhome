@@ -480,7 +480,7 @@ private fun TmdbDetailsPanel(
             ) {
                 if (!tmdb.backdropPath.isNullOrBlank()) {
                     coil.compose.AsyncImage(
-                        model = tmdb.backdropUrl("w1280"),
+                        model = tmdb.backdropUrl("w780"),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -508,12 +508,12 @@ private fun TmdbDetailsPanel(
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         if (!tmdb.posterPath.isNullOrBlank()) {
                             coil.compose.AsyncImage(
-                                model = tmdb.posterUrl("w342"),
+                                model = tmdb.posterUrl("w185"),
                                 contentDescription = null,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
-                                    .width(120.dp)
-                                    .height(180.dp)
+                                    .width(80.dp)
+                                    .height(120.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .border(1.dp, Palette.Faint, RoundedCornerShape(10.dp))
                             )
@@ -620,19 +620,19 @@ private fun TmdbDetailsPanel(
                                     ) {
                                         if (!member.profilePath.isNullOrBlank()) {
                                             coil.compose.AsyncImage(
-                                                model = member.profileUrl("w185"),
+                                                model = member.profileUrl("w92"),
                                                 contentDescription = null,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
-                                                    .width(48.dp)
-                                                    .height(72.dp)
+                                                    .width(36.dp)
+                                                    .height(54.dp)
                                                     .clip(RoundedCornerShape(6.dp))
                                             )
                                         } else {
                                             Box(
                                                 modifier = Modifier
-                                                    .width(48.dp)
-                                                    .height(72.dp)
+                                                    .width(36.dp)
+                                                    .height(54.dp)
                                                     .clip(RoundedCornerShape(6.dp))
                                                     .background(Palette.SurfaceHigh)
                                             )
@@ -725,7 +725,7 @@ private fun HomeScreen(app: AppState) {
                                 (heroNext?.let { "   ·   next ${it.title}" } ?: "")
                         else -> "Press play to tune in · long OK adds it to Favourites"
                     },
-                    artwork = heroTmdb?.backdropUrl("w1280") ?: hero.logo,
+                    artwork = heroTmdb?.backdropUrl("w780") ?: hero.logo,
                     onPrimary = { app.play(hero) },
                     primaryLabel = "Play",
                     secondaryLabel = "Full guide",
@@ -798,7 +798,7 @@ private fun HomeScreen(app: AppState) {
                         MediaCard(
                             title = channel.name,
                             subtitle = app.now(channel)?.title ?: channel.group,
-                            artwork = tmdb?.posterUrl("w342") ?: channel.logo,
+                            artwork = tmdb?.posterUrl("w185") ?: channel.logo,
                             onClick = { app.play(channel) },
                             onLongClick = {
                                 tmdb?.let { app.tmdbDetails = channel to it } ?: app.toggleFavourite(channel)
@@ -849,7 +849,7 @@ private fun HomeScreen(app: AppState) {
                         MediaCard(
                             title = channel.name,
                             subtitle = app.now(channel)?.title ?: channel.group,
-                            artwork = tmdb?.posterUrl("w342") ?: channel.logo,
+                            artwork = tmdb?.posterUrl("w185") ?: channel.logo,
                             onClick = { app.play(channel) },
                             onLongClick = {
                                 tmdb?.let { app.tmdbDetails = channel to it } ?: app.toggleFavourite(channel)
@@ -932,7 +932,7 @@ private fun LiveScreen(app: AppState) {
                 MediaCard(
                     title = channel.name,
                     subtitle = app.now(channel)?.title ?: channel.group,
-                    artwork = tmdb?.posterUrl("w342") ?: channel.logo,
+                    artwork = tmdb?.posterUrl("w185") ?: channel.logo,
                     onClick = { app.play(channel) },
                     onLongClick = {
                         tmdb?.let { app.tmdbDetails = channel to it } ?: app.toggleFavourite(channel)
@@ -1036,13 +1036,13 @@ private fun GuideRow(app: AppState, channel: Channel) {
         val hasPoster = tmdb?.posterPath.isNullOrBlank() == false
         if (hasPoster) {
             coil.compose.AsyncImage(
-                model = tmdb?.posterUrl("w185"),
+                model = tmdb?.posterUrl("w92"),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .width(56.dp)
-                    .height(84.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .width(40.dp)
+                    .height(60.dp)
+                    .clip(RoundedCornerShape(6.dp))
             )
             Spacer(Modifier.width(12.dp))
         }
