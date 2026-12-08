@@ -9,13 +9,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import android.content.Context
-import android.content.Intent
-import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -508,7 +501,8 @@ private fun TmdbDetailsPanel(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 32.dp, bottom = 24.dp),
+                        .padding(horizontal = 32.dp)
+                        .padding(bottom = 24.dp),
                     verticalArrangement = Arrangement.Bottom,
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -556,7 +550,7 @@ private fun TmdbDetailsPanel(
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
-                            tmdb.tagline.ifNotBlank { tagline ->
+                            tmdb.tagline?.ifNotBlank { tagline ->
                                 Text(tagline, color = Palette.Muted, fontSize = 14.sp, fontStyle = FontStyle.Italic, maxLines = 1)
                             }
                             Spacer(Modifier.height(4.dp))
@@ -566,7 +560,7 @@ private fun TmdbDetailsPanel(
                                 tmdb.runtime?.let { Text("${it} min", color = Palette.Muted, fontSize = 13.sp) }
                                 tmdb.numberOfSeasons?.let { Text("$it seasons", color = Palette.Muted, fontSize = 13.sp) }
                                 tmdb.numberOfEpisodes?.let { Text("$it episodes", color = Palette.Muted, fontSize = 13.sp) }
-                                tmdb.status.ifNotBlank { status -> Text(status, color = Palette.Muted, fontSize = 13.sp) }
+                                tmdb.status?.ifNotBlank { status -> Text(status, color = Palette.Muted, fontSize = 13.sp) }
                             }
                         }
                     }
@@ -1036,7 +1030,7 @@ private fun GuideRow(app: AppState, channel: Channel) {
         val hasPoster = tmdb?.posterPath.isNullOrBlank() == false
         if (hasPoster) {
             coil.compose.AsyncImage(
-                model = tmdb.posterUrl("w185"),
+                model = tmdb?.posterUrl("w185"),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
