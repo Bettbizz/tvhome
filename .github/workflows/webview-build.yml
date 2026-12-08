@@ -1,0 +1,44 @@
+name: Build WebView test APK
+
+on:
+  push:
+    branches: [aurora-split-resume]
+    paths: ['webview-test/**', '.github/workflows/webview-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build debug APK
+        working-directory: webview-test
+        run: gradle --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee build.log
+
+      - name: Name the APK
+        working-directory: webview-test
+        run: cp app/build/outputs/apk/debug/app-debug.apk webview-test.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webview-test-apk
+          path: webview-test/webview-test.apk
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webview-build-log
+          path: webview-test/build.log
