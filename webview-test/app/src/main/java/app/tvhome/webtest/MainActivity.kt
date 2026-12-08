@@ -91,6 +91,9 @@ class MainActivity : Activity() {
                 var nodes = document.querySelectorAll(sel);
                 for (var i = 0; i < nodes.length; i++) {
                   var n = nodes[i];
+                  // body/html are the fallback target, never the thing to move focus to.
+                  if (n === document.body || n === document.documentElement) continue;
+                  if (n.tabIndex < 0) continue;
                   if (n.offsetWidth > 0 && n.offsetHeight > 0) return n;
                 }
                 return null;
@@ -129,7 +132,6 @@ class MainActivity : Activity() {
               }, true);
 
               setTimeout(function () {
-                if (document.body) document.body.tabIndex = -1;
                 var f = document.querySelector('iframe');
                 if (f) {
                   log('iframe src=' + (f.src || '').slice(0, 160));
@@ -156,6 +158,10 @@ class MainActivity : Activity() {
 
     private var blockedNavs = 0
     private var popupAttempts = 0
+
+    // Hosts allowed for top-level navigation; the host of the start URL is added too,
+    // so the launcher-style "open this URL" test works for any site.
+    private val allowedHosts = ALLOWED_HOSTS.toMutableList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -276,7 +282,15 @@ class MainActivity : Activity() {
                 }
 
                 override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                    Log.i(TAG, "JS ${message.message()}  (${message.sourceId()}:${message.lineNumber()})")
+                    // The site logs heavily; keep only our own lines and real problems.
+                    val text = message.message()
+                    val level = message.messageLevel()
+                    if (text.contains("webtest:") ||
+                        level == ConsoleMessage.MessageLevel.ERROR ||
+                        level == ConsoleMessage.MessageLevel.WARNING
+                    ) {
+                        Log.i(TAG, "JS[$level] ${text.take(400)} (${message.sourceId()}:${message.lineNumber()})")
+                    }
                     return true
                 }
 
@@ -295,12 +309,37 @@ class MainActivity : Activity() {
             )
         )
 
-        webView.loadUrl(START_URL)
+        webView.loadUrl(startUrl(intent))
         webView.requestFocus()
     }
 
+    /** The page to load: `-d <url>` (or the "url" extra) wins, otherwise START_URL. */
+    private fun startUrl(intent: android.content.Intent?): String {
+        val requested = intent?.data?.toString() ?: intent?.getStringExtra("url")
+        val url = requested?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: START_URL
+        requestedUrlHost(url)?.let { host ->
+            if (!allowedHosts.contains(host)) {
+                allowedHosts.add(host)
+                Log.i(TAG, "start url host allowed: $host")
+            }
+        }
+        return url
+    }
+
+    private fun requestedUrlHost(url: String): String? = runCatching {
+        android.net.Uri.parse(url).host
+    }.getOrNull()
+
+    override fun onNewIntent(intent: android.content.Intent?) {
+        super.onNewIntent(intent)
+        intent ?: return
+        val url = startUrl(intent)
+        Log.i(TAG, "new intent -> $url")
+        webView.loadUrl(url)
+    }
+
     private fun isAllowed(host: String): Boolean =
-        ALLOWED_HOSTS.any { allowed -> host == allowed || host.endsWith(".$allowed") }
+        allowedHosts.any { allowed -> host == allowed || host.endsWith(".$allowed") }
 
     /** Mirror the last event in the corner overlay so it can be read off the TV. */
     private fun note(message: String) {
