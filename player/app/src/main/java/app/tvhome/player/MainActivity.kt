@@ -92,7 +92,7 @@ class AppState(val ctx: Context) {
     var editValue by mutableStateOf("")
 
     // TMDB enrichment
-    var tmdbCache by mutableStateOf<Map<String, Tmdb.Ref>>(mutableMapOf())
+    val tmdbCache = mutableStateMapOf<String, Tmdb.Ref>()
     var tmdbLoading by mutableStateOf<Set<String>>(emptySet())
     var tmdbDetails by mutableStateOf<Pair<Channel, Tmdb.Ref>?>(null)
 
@@ -1260,7 +1260,7 @@ private fun SettingsScreen(app: AppState) {
                     PillButton(if (app.busy) "Working…" else "Reload playlist") { app.refreshPlaylist() }
                     PillButton("Reload guide", filled = false) { app.refreshEpg() }
                     PillButton("Browser", filled = false) { app.go(Screen.BROWSER) }
-                    PillButton("Clear TMDB cache", filled = false) { Tmdb.clearCache(app.ctx); app.tmdbCache = mutableMapOf() }
+                    PillButton("Clear TMDB cache", filled = false) { Tmdb.clearCache(app.ctx); app.tmdbCache.clear() }
                 }
                 Spacer(Modifier.height(12.dp))
                 app.status?.let { Text(it, color = Palette.Muted, fontSize = 12.sp) }
