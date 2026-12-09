@@ -244,7 +244,7 @@ fun HeroPanel(
             .fillMaxWidth()
             .height(312.dp)
     ) {
-        // Ambient art: show TMDB backdrop clearly, subtle blur for depth
+        // Ambient art: show TMDB backdrop clearly, minimal blur for depth
         if (!artwork.isNullOrBlank()) {
             AsyncImage(
                 model = artwork,
@@ -252,23 +252,23 @@ fun HeroPanel(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(8.dp)
+                    .blur(4.dp)
                     .graphicsLayer {
-                        alpha = 0.85f
-                        scaleX = 1.1f
-                        scaleY = 1.1f
+                        alpha = 0.95f
+                        scaleX = 1.05f
+                        scaleY = 1.05f
                     }
             )
         }
-        // Subtle color wash - just a hint of brand colors
+        // Very subtle color wash - barely there
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            Palette.Violet.copy(alpha = 0.15f),
-                            Palette.Accent.copy(alpha = 0.05f),
+                            Palette.Violet.copy(alpha = 0.06f),
+                            Palette.Accent.copy(alpha = 0.02f),
                             Color.Transparent
                         ),
                         radius = 1000f
@@ -276,15 +276,15 @@ fun HeroPanel(
                 )
         )
 
-        // Gentler scrims so backdrop stays visible
+        // Minimal scrims - just enough for text readability
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
-                        0.55f to Palette.Background.copy(alpha = 0.35f),
-                        1.0f to Palette.Background.copy(alpha = 0.85f)
+                        0.65f to Palette.Background.copy(alpha = 0.2f),
+                        1.0f to Palette.Background.copy(alpha = 0.6f)
                     )
                 )
         )
@@ -293,8 +293,8 @@ fun HeroPanel(
                 .fillMaxSize()
                 .background(
                     Brush.horizontalGradient(
-                        0.0f to Palette.Background.copy(alpha = 0.7f),
-                        0.6f to Palette.Background.copy(alpha = 0.2f),
+                        0.0f to Palette.Background.copy(alpha = 0.4f),
+                        0.7f to Palette.Background.copy(alpha = 0.1f),
                         1.0f to Color.Transparent
                     )
                 )
