@@ -741,6 +741,8 @@ private fun HomeScreen(app: AppState) {
     // Launches with something focused: the primary action, not an empty page.
     val heroFocus = remember { FocusRequester() }
     val heroTmdb = hero?.let { app.tmdbCache[Tmdb.parseRef(it.tvgId)?.cacheKey ?: ""] }
+    // Debug: log what we're reading from cache
+    Log.i("BizzfyPlayer", "HomeScreen: hero=$hero, heroTmdb=$heroTmdb, cacheKeys=${app.tmdbCache.keys.toList()}")
     LaunchedEffect(hero?.url) {
         delay(120)
         runCatching { heroFocus.requestFocus() }
@@ -835,6 +837,7 @@ private fun HomeScreen(app: AppState) {
                 ) {
                     items(favourites, key = { it.url }) { channel ->
                         val tmdb = app.tmdbCache[Tmdb.parseRef(channel.tvgId)?.cacheKey ?: ""]
+                        Log.i("BizzfyPlayer", "FavCard: channel=${channel.name}, tmdb=$tmdb, posterUrl=${tmdb?.posterUrl("w185")}")
                         LaunchedEffect(channel.url) { app.ensureTmdb(channel) }
                         MediaCard(
                             title = channel.name,
