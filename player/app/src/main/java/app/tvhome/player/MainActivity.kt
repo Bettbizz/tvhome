@@ -742,7 +742,7 @@ private fun HomeScreen(app: AppState) {
     val heroFocus = remember { FocusRequester() }
     val heroTmdb = hero?.let { app.tmdbCache[Tmdb.parseRef(it.tvgId)?.cacheKey ?: ""] }
     // Debug: log what we're reading from cache
-    val heroArtwork = heroTmdb?.backdropUrl("w780") ?: hero.logo
+    val heroArtwork = heroTmdb?.backdropUrl("w780") ?: hero?.logo
     Log.i("BizzfyPlayer", "HomeScreen: hero=$hero, heroTmdb=$heroTmdb, artworkUrl=$heroArtwork, cacheKeys=${app.tmdbCache.keys.toList()}")
     LaunchedEffect(hero?.url) {
         delay(120)
