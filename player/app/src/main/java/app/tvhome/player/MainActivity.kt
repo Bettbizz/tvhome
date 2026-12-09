@@ -287,7 +287,7 @@ class MainActivity : ComponentActivity() {
      *     --es playlist "http://host/playlist.m3u" --es epg "http://host/guide.xml.gz"
      */
     private fun applyIntent(intent: Intent?) {
-        Log.d("BizzfyPlayer", "applyIntent: ${intent?.extras?.keySet()}")
+        Log.i("BizzfyPlayer", "applyIntent: ${intent?.extras?.keySet()}")
         intent ?: return
         val playlist = intent.getStringExtra("playlist")
         val epg = intent.getStringExtra("epg")
@@ -326,7 +326,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        Log.d("BizzfyPlayer", "onCreate")
+        Log.i("BizzfyPlayer", "onCreate")
         super.onCreate(savedInstanceState)
         app = AppState(this)
         setContent { PlayerApp(app) }
@@ -335,35 +335,35 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
-        Log.d("BizzfyPlayer", "onNewIntent: ${intent.extras?.keySet()}")
+        Log.i("BizzfyPlayer", "onNewIntent: ${intent.extras?.keySet()}")
         super.onNewIntent(intent)
         setIntent(intent)
         applyIntent(intent)
     }
 
     override fun onStart() {
-        Log.d("BizzfyPlayer", "onStart")
+        Log.i("BizzfyPlayer", "onStart")
         super.onStart()
     }
 
     override fun onResume() {
-        Log.d("BizzfyPlayer", "onResume")
+        Log.i("BizzfyPlayer", "onResume")
         super.onResume()
         if (::app.isInitialized) app.onReturn()
     }
 
     override fun onPause() {
-        Log.d("BizzfyPlayer", "onPause")
+        Log.i("BizzfyPlayer", "onPause")
         super.onPause()
     }
 
     override fun onStop() {
-        Log.d("BizzfyPlayer", "onStop")
+        Log.i("BizzfyPlayer", "onStop")
         super.onStop()
     }
 
     override fun onDestroy() {
-        Log.d("BizzfyPlayer", "onDestroy")
+        Log.i("BizzfyPlayer", "onDestroy")
         super.onDestroy()
     }
 
