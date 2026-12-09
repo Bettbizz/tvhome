@@ -838,12 +838,11 @@ private fun HomeScreen(app: AppState) {
                 ) {
                     items(favourites, key = { it.url }) { channel ->
                         val tmdb = app.tmdbCache[Tmdb.parseRef(channel.tvgId)?.cacheKey ?: ""]
-                        Log.i("BizzfyPlayer", "FavCard: channel=${channel.name}, tmdb=$tmdb, posterUrl=${tmdb?.posterUrl("w185")}")
                         LaunchedEffect(channel.url) { app.ensureTmdb(channel) }
                         MediaCard(
                             title = channel.name,
                             subtitle = app.now(channel)?.title ?: channel.group,
-                            artwork = tmdb?.posterUrl("w185") ?: channel.logo,
+                            artwork = tmdb?.posterUrl("w342") ?: channel.logo,
                             onClick = { app.play(channel) },
                             onLongClick = {
                                 tmdb?.let { app.tmdbDetails = channel to it } ?: app.toggleFavourite(channel)
@@ -894,7 +893,7 @@ private fun HomeScreen(app: AppState) {
                         MediaCard(
                             title = channel.name,
                             subtitle = app.now(channel)?.title ?: channel.group,
-                            artwork = tmdb?.posterUrl("w185") ?: channel.logo,
+                            artwork = tmdb?.posterUrl("w342") ?: channel.logo,
                             onClick = { app.play(channel) },
                             onLongClick = {
                                 tmdb?.let { app.tmdbDetails = channel to it } ?: app.toggleFavourite(channel)
@@ -977,7 +976,7 @@ private fun LiveScreen(app: AppState) {
                 MediaCard(
                     title = channel.name,
                     subtitle = app.now(channel)?.title ?: channel.group,
-                    artwork = tmdb?.posterUrl("w185") ?: channel.logo,
+                    artwork = tmdb?.posterUrl("w342") ?: channel.logo,
                     onClick = { app.play(channel) },
                     onLongClick = {
                         tmdb?.let { app.tmdbDetails = channel to it } ?: app.toggleFavourite(channel)
@@ -1081,17 +1080,17 @@ private fun GuideRow(app: AppState, channel: Channel) {
         val hasPoster = tmdb?.posterPath.isNullOrBlank() == false
         if (hasPoster) {
             coil.compose.AsyncImage(
-                model = tmdb?.posterUrl("w92"),
+                model = tmdb?.posterUrl("w185"),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .width(40.dp)
-                    .height(60.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .width(56.dp)
+                    .height(84.dp)
+                    .clip(RoundedCornerShape(8.dp))
             )
             Spacer(Modifier.width(12.dp))
         }
-        Column(Modifier.width(if (hasPoster) 150.dp else 210.dp)) {
+        Column(Modifier.width(if (hasPoster) 170.dp else 210.dp)) {
             Text(
                 channel.name,
                 color = Palette.Text,
