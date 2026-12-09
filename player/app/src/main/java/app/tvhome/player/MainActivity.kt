@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -171,7 +172,7 @@ class AppState(val ctx: Context) {
             val fetched = Tmdb.fetch(ctx, ref, key)
             tmdbLoading -= cacheKey
             Log.i("BizzfyPlayer", "ensureTmdb: fetch done for $cacheKey, fetched=${fetched != null}")
-            fetched?.let { tmdbCache += cacheKey to it }
+            fetched?.let { tmdbCache[cacheKey] = it }
         }
     }
 
