@@ -154,21 +154,30 @@ class AppState(val ctx: Context) {
 
     /** Kick off TMDB fetch for a channel if we have a tvg-id and API key. */
     fun ensureTmdb(channel: Channel) {
-        val ref = Tmdb.parseRef(channel.tvgId) ?: return
+        val ref = Tmdb.parseRef(channel.tvgId)
+        Log.i("BizzfyPlayer", "ensureTmdb: channel=${channel.name} tvgId=${channel.tvgId} ref=$ref")
+        ref ?: return
         val key = prefs.tmdbKey
+        Log.i("BizzfyPlayer", "ensureTmdb: tmdbKey=${if (key.isBlank()) "EMPTY" else "SET (${key.length} chars)"}")
         if (key.isBlank()) return
         val cacheKey = ref.cacheKey
-        if (tmdbCache.containsKey(cacheKey) || tmdbLoading.contains(cacheKey)) return
+        if (tmdbCache.containsKey(cacheKey) || tmdbLoading.contains(cacheKey)) {
+            Log.i("BizzfyPlayer", "ensureTmdb: already cached/loading for $cacheKey")
+            return
+        }
         tmdbLoading += cacheKey
         scope.launch {
+            Log.i("BizzfyPlayer", "ensureTmdb: starting fetch for $cacheKey")
             val fetched = Tmdb.fetch(ctx, ref, key)
             tmdbLoading -= cacheKey
+            Log.i("BizzfyPlayer", "ensureTmdb: fetch done for $cacheKey, fetched=${fetched != null}")
             fetched?.let { tmdbCache += cacheKey to it }
         }
     }
 
     /** Prefetch TMDB for visible channels (hero + first row). */
     fun prefetchTmdb(list: List<Channel>) {
+        Log.i("BizzfyPlayer", "prefetchTmdb: ${list.take(12).map { it.name }}")
         list.take(12).forEach { ensureTmdb(it) }
     }
 

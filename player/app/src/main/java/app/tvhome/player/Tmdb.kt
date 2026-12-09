@@ -1,6 +1,7 @@
 package app.tvhome.player
 
 import android.content.Context
+import android.util.Log
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -107,6 +108,7 @@ object Tmdb {
 
     /** Fetch full details for a Ref, using on-disk cache. Returns null if no API key or fetch fails. */
     suspend fun fetch(context: Context, ref: Ref, apiKey: String): Ref? {
+        Log.i("BizzfyPlayer", "Tmdb.fetch: ref=$ref apiKeyLen=${apiKey.length}")
         if (apiKey.isBlank()) return null
         val cacheFile = File(context.filesDir, "tmdb_cache.json")
         val cached: JSONObject? = runCatching {
@@ -119,15 +121,18 @@ object Tmdb {
         }.getOrElse { null }
 
         if (cached != null) {
+            Log.i("BizzfyPlayer", "Tmdb.fetch: cache HIT for ${ref.cacheKey}")
             return hydrate(ref, cached)
         }
 
+        Log.i("BizzfyPlayer", "Tmdb.fetch: cache MISS, fetching from API for ${ref.cacheKey}")
         return withContext(Dispatchers.IO) {
             val request = Request.Builder()
                 .url("${ref.detailUrl}&api_key=$apiKey")
                 .header("Accept", "application/json")
                 .build()
             client.newCall(request).execute().use { response ->
+                Log.i("BizzfyPlayer", "Tmdb.fetch: HTTP ${response.code} for ${ref.cacheKey}")
                 if (!response.isSuccessful) return@withContext null
                 val body = response.body?.string() ?: return@withContext null
                 val obj = JSONObject(body)
@@ -137,6 +142,7 @@ object Tmdb {
                     cacheObj.put(ref.cacheKey, obj)
                     cacheFile.writeText(cacheObj.toString())
                 }
+                Log.i("BizzfyPlayer", "Tmdb.fetch: cached and hydrated ${ref.cacheKey}")
                 hydrate(ref, obj)
             }
         }
