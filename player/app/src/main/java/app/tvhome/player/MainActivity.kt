@@ -280,14 +280,6 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var app: AppState
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        app = AppState(this)
-        setContent { PlayerApp(app) }
-        applyIntent(intent)
-        app.load()
-    }
-
     /**
      * Configure and drive the app over adb:
      *
