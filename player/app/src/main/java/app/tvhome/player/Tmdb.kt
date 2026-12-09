@@ -128,8 +128,9 @@ object Tmdb {
         Log.i("BizzfyPlayer", "Tmdb.fetch: cache MISS, fetching from API for ${ref.cacheKey}")
         return withContext(Dispatchers.IO) {
             val request = Request.Builder()
-                .url("${ref.detailUrl}&api_key=$apiKey")
+                .url(ref.detailUrl)
                 .header("Accept", "application/json")
+                .header("Authorization", "Bearer $apiKey")
                 .build()
             client.newCall(request).execute().use { response ->
                 Log.i("BizzfyPlayer", "Tmdb.fetch: HTTP ${response.code} for ${ref.cacheKey}")
