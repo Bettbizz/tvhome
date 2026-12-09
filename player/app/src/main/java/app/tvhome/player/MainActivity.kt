@@ -742,7 +742,8 @@ private fun HomeScreen(app: AppState) {
     val heroFocus = remember { FocusRequester() }
     val heroTmdb = hero?.let { app.tmdbCache[Tmdb.parseRef(it.tvgId)?.cacheKey ?: ""] }
     // Debug: log what we're reading from cache
-    Log.i("BizzfyPlayer", "HomeScreen: hero=$hero, heroTmdb=$heroTmdb, cacheKeys=${app.tmdbCache.keys.toList()}")
+    val heroArtwork = heroTmdb?.backdropUrl("w780") ?: hero.logo
+    Log.i("BizzfyPlayer", "HomeScreen: hero=$hero, heroTmdb=$heroTmdb, artworkUrl=$heroArtwork, cacheKeys=${app.tmdbCache.keys.toList()}")
     LaunchedEffect(hero?.url) {
         delay(120)
         runCatching { heroFocus.requestFocus() }
@@ -768,7 +769,7 @@ private fun HomeScreen(app: AppState) {
                                 (heroNext?.let { "   ·   next ${it.title}" } ?: "")
                         else -> "Press play to tune in · long OK adds it to Favourites"
                     },
-                    artwork = heroTmdb?.backdropUrl("w780") ?: hero.logo,
+                    artwork = heroArtwork,
                     onPrimary = { app.play(hero) },
                     primaryLabel = "Play",
                     secondaryLabel = "Full guide",
