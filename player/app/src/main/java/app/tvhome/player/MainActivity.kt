@@ -333,6 +333,15 @@ class MainActivity : ComponentActivity() {
         if (!open.isNullOrBlank()) app.openBrowser(open)
     }
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        Log.d("BizzfyPlayer", "onCreate")
+        super.onCreate(savedInstanceState)
+        app = AppState(this)
+        setContent { PlayerApp(app) }
+        applyIntent(intent)
+        app.load()
+    }
+
     override fun onNewIntent(intent: Intent) {
         Log.d("BizzfyPlayer", "onNewIntent: ${intent.extras?.keySet()}")
         super.onNewIntent(intent)
@@ -340,9 +349,30 @@ class MainActivity : ComponentActivity() {
         applyIntent(intent)
     }
 
+    override fun onStart() {
+        Log.d("BizzfyPlayer", "onStart")
+        super.onStart()
+    }
+
     override fun onResume() {
+        Log.d("BizzfyPlayer", "onResume")
         super.onResume()
         if (::app.isInitialized) app.onReturn()
+    }
+
+    override fun onPause() {
+        Log.d("BizzfyPlayer", "onPause")
+        super.onPause()
+    }
+
+    override fun onStop() {
+        Log.d("BizzfyPlayer", "onStop")
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        Log.d("BizzfyPlayer", "onDestroy")
+        super.onDestroy()
     }
 
     @Deprecated("TV remotes only send back; the app decides where it goes")
