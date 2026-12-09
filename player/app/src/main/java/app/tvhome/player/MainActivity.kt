@@ -5,6 +5,7 @@ package app.tvhome.player
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.animateFloatAsState
@@ -294,6 +295,7 @@ class MainActivity : ComponentActivity() {
      *     --es playlist "http://host/playlist.m3u" --es epg "http://host/guide.xml.gz"
      */
     private fun applyIntent(intent: Intent?) {
+        Log.d("BizzfyPlayer", "applyIntent: ${intent?.extras?.keySet()}")
         intent ?: return
         val playlist = intent.getStringExtra("playlist")
         val epg = intent.getStringExtra("epg")
@@ -332,6 +334,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
+        Log.d("BizzfyPlayer", "onNewIntent: ${intent.extras?.keySet()}")
         super.onNewIntent(intent)
         setIntent(intent)
         applyIntent(intent)
