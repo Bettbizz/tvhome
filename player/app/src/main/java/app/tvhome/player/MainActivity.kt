@@ -331,6 +331,12 @@ class MainActivity : ComponentActivity() {
         if (!open.isNullOrBlank()) app.openBrowser(open)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         if (::app.isInitialized) app.onReturn()
