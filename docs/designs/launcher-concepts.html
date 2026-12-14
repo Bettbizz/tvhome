@@ -1,0 +1,342 @@
+<title>Bizzfy TV launcher concepts</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Four interactive concept screens for a TV home launcher: Orbit (a spinning dial), Ledger (a kinetic index), Deck (a 3D card stack) and Field (an ambient particle field). Use the arrow keys or click to move through each one.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Manrope:wght@400;600;700&family=Archivo:wdth,wght@112.5,600;112.5,800&family=JetBrains+Mono:wght@400;600&family=Syne:wght@600;800&family=Instrument+Sans:wght@400;600&family=DM+Mono:wght@400;500&display=swap">
+<style>
+:root { --chrome-bg: #0b0c0f; --chrome-fg: #e9e8e4; --chrome-mut: #7d818c; }
+body { margin: 0; background: var(--chrome-bg); color: var(--chrome-fg); font-family: Manrope, system-ui, sans-serif; }
+.wrap { padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); max-width: 1120px; margin: 0 auto; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px 24px; }
+h1 { font-family: Unbounded, sans-serif; font-weight: 500; font-size: clamp(18px, 3vw, 24px); margin: 0; text-wrap: balance; }
+.hint { color: var(--chrome-mut); font-size: 13px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 10px; }
+.tab { font: 600 14px Manrope, sans-serif; color: var(--chrome-mut); background: transparent; border: 1px solid #23262e; border-radius: 999px; padding: 9px 16px; cursor: pointer; }
+.tab[aria-selected="true"] { color: var(--chrome-bg); background: var(--chrome-fg); border-color: var(--chrome-fg); }
+.about { color: var(--chrome-mut); font-size: 14px; margin: 0 0 18px; min-height: 1.4em; }
+.stage { width: 100%; }
+.screen { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 18px; background: var(--bg); color: var(--fg); box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+.screen :focus-visible { outline: 2px solid var(--acc); outline-offset: 4px; }
+.status { position: absolute; left: 4%; bottom: 3%; font: 500 13px "DM Mono", monospace; color: var(--mut); min-height: 1em; }
+.reset { all: unset; cursor: pointer; }
+.btn { font: inherit; cursor: pointer; border: 0; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ---------- A. ORBIT: a dial on the right, focus sits at three o'clock ---------- */
+.d-a { --bg: #0e1014; --fg: #f3f1ec; --acc: #ffb547; --mut: #8a8f99; }
+.d-a .hub { position: absolute; left: 6%; top: 50%; transform: translateY(-50%); max-width: 46%; }
+.d-a .kicker { font: 500 12px "JetBrains Mono", monospace; letter-spacing: .16em; color: var(--acc); text-transform: uppercase; }
+.d-a .title { font: 700 clamp(34px, 6vw, 84px)/0.95 Unbounded, sans-serif; margin: 14px 0 12px; letter-spacing: -.02em; }
+.d-a .meta { font-size: clamp(14px, 1.6vw, 18px); color: var(--mut); }
+.d-a .cont { margin-top: 26px; font: 500 13px "JetBrains Mono", monospace; color: var(--fg); opacity: .8; }
+.d-a .ring { position: absolute; left: 66%; top: 50%; width: 0; height: 0; }
+.d-a .node { position: absolute; left: -84px; top: -24px; width: 168px; height: 48px; border-radius: 999px; background: #1b1e25; color: var(--fg); font: 600 15px Manrope, sans-serif; transition: transform .6s cubic-bezier(.2,.8,.2,1), opacity .6s, background .3s; }
+.d-a .node.on { background: var(--acc); color: #0e1014; box-shadow: 0 0 40px rgba(255,181,71,.45); }
+
+/* ---------- B. LEDGER: a kinetic index, the focused row inflates ---------- */
+.d-b { --bg: #e9ecf2; --fg: #0b0d12; --acc: #2f5bff; --mut: #6b7180; }
+.d-b .wrapper { position: absolute; inset: 9% 6% 12%; display: grid; grid-template-columns: 1fr 26%; gap: 4%; align-items: center; }
+.d-b .rows { display: flex; flex-direction: column; gap: 4px; }
+.d-b .row { display: flex; align-items: baseline; gap: 18px; background: transparent; color: var(--mut); text-align: left; padding: 4px 0; }
+.d-b .num { font: 500 13px "JetBrains Mono", monospace; color: var(--mut); min-width: 2.2em; }
+.d-b .name { font: 800 clamp(26px, 4.4vw, 64px)/1.05 Archivo, sans-serif; font-stretch: 112.5%; letter-spacing: -.02em; transition: font-size .35s, color .25s; }
+.d-b .row.on { color: var(--fg); }
+.d-b .row.on .name { color: var(--fg); font-size: clamp(40px, 7.6vw, 112px); }
+.d-b .row.on .num { color: var(--acc); }
+.d-b .panel { border-top: 2px solid var(--fg); padding-top: 14px; }
+.d-b .panel .big { font: 800 clamp(20px, 2.6vw, 34px) Archivo, sans-serif; font-stretch: 112.5%; }
+.d-b .panel .sub { color: var(--mut); font-size: 14px; margin-top: 6px; }
+.d-b .panel .cta { margin-top: 18px; display: inline-block; font: 600 13px "JetBrains Mono", monospace; color: var(--acc); }
+
+/* ---------- C. DECK: a 3D stack of cards, you deal them left and right ---------- */
+.d-c { --bg: #1a1033; --fg: #f7f1ff; --acc: #ff6b5b; --mut: #b3a6d6; }
+.d-c .persp { position: absolute; inset: 0; perspective: 1200px; }
+.d-c .stack { position: absolute; left: 50%; top: 46%; width: 0; height: 0; transform-style: preserve-3d; }
+.d-c .card { position: absolute; left: -110px; top: -150px; width: 220px; height: 300px; border: 0; border-radius: 24px; background: var(--c); color: #140c26; padding: 22px; text-align: left; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 24px 50px rgba(0,0,0,.35); transition: transform .6s cubic-bezier(.2,.8,.2,1), opacity .6s; cursor: pointer; }
+.d-c .card .lab { font: 800 26px Syne, sans-serif; line-height: 1.05; }
+.d-c .card .sm { font: 600 13px Manrope, sans-serif; opacity: .75; }
+.d-c .card.on { box-shadow: 0 30px 70px rgba(0,0,0,.5), 0 0 0 3px var(--fg); }
+.d-c .foot { position: absolute; left: 0; right: 0; bottom: 6%; text-align: center; }
+.d-c .foot .big { font: 800 clamp(22px, 3vw, 38px) Syne, sans-serif; }
+.d-c .foot .cont { margin-top: 6px; font: 500 13px "DM Mono", monospace; color: var(--mut); }
+.d-c .arrows { position: absolute; top: 6%; right: 5%; display: flex; gap: 8px; }
+.d-c .arrows button { all: unset; cursor: pointer; width: 38px; height: 38px; border-radius: 50%; border: 1px solid #3c2d61; color: var(--fg); display: grid; place-items: center; font-size: 16px; }
+.d-c .arrows button:focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; }
+
+/* ---------- D. FIELD: an ambient field that takes the focused colour ---------- */
+.d-d { --bg: #07110e; --fg: #e8f5ee; --acc: #7cf2c1; --mut: #7fa894; }
+.d-d canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.d-d .center { position: absolute; left: 0; right: 0; top: 40%; transform: translateY(-50%); text-align: center; padding: 0 6%; pointer-events: none; }
+.d-d .big { font: 600 clamp(40px, 8vw, 110px)/1 "Instrument Sans", sans-serif; letter-spacing: -.035em; color: var(--acc); text-shadow: 0 0 60px color-mix(in srgb, var(--acc) 40%, transparent); transition: color .5s; }
+.d-d .sub { margin-top: 14px; font: 400 clamp(13px, 1.6vw, 18px) "DM Mono", monospace; color: var(--mut); }
+.d-d .words { position: absolute; left: 0; right: 0; bottom: 12%; display: flex; justify-content: center; flex-wrap: wrap; gap: 10px 26px; }
+.d-d .word { background: transparent; color: var(--mut); font: 600 clamp(14px, 1.9vw, 22px) "Instrument Sans", sans-serif; padding: 6px 4px; border-bottom: 2px solid transparent; }
+.d-d .word.on { color: var(--fg); border-bottom-color: var(--acc); }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Bizzfy TV launcher concepts</h1>
+    <div class="hint">← → or ↑ ↓ to move · Enter to open · click works too</div>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Concepts">
+    <button class="tab" role="tab" aria-selected="true" aria-controls="p-a" id="t-a" data-d="a">A · Orbit</button>
+    <button class="tab" role="tab" aria-selected="false" aria-controls="p-b" id="t-b" data-d="b">B · Ledger</button>
+    <button class="tab" role="tab" aria-selected="false" aria-controls="p-c" id="t-c" data-d="c">C · Deck</button>
+    <button class="tab" role="tab" aria-selected="false" aria-controls="p-d" id="t-d" data-d="d">D · Field</button>
+  </div>
+  <p class="about" id="about"></p>
+
+  <div class="stage">
+    <!-- A ORBIT -->
+    <section class="screen d-a" id="p-a" role="tabpanel" aria-labelledby="t-a">
+      <div class="hub">
+        <div class="kicker">Home</div>
+        <div class="title" id="a-title">Live 24/7</div>
+        <div class="meta" id="a-meta"></div>
+        <div class="cont">Continue · The Quiet Hour · 51 min left</div>
+      </div>
+      <div class="ring" id="a-ring">
+        <button class="node" data-k="0">Live 24/7</button>
+        <button class="node" data-k="1">Movies</button>
+        <button class="node" data-k="2">Series</button>
+        <button class="node" data-k="3">Apps</button>
+        <button class="node" data-k="4">Radio</button>
+      </div>
+      <div class="status" id="a-status"></div>
+    </section>
+
+    <!-- B LEDGER -->
+    <section class="screen d-b" id="p-b" role="tabpanel" aria-labelledby="t-b" hidden>
+      <div class="wrapper">
+        <div class="rows" id="b-rows">
+          <button class="row" data-k="0"><span class="num">01</span><span class="name">Live 24/7</span></button>
+          <button class="row" data-k="1"><span class="num">02</span><span class="name">Movies</span></button>
+          <button class="row" data-k="2"><span class="num">03</span><span class="name">Series</span></button>
+          <button class="row" data-k="3"><span class="num">04</span><span class="name">Apps</span></button>
+          <button class="row" data-k="4"><span class="num">05</span><span class="name">Radio</span></button>
+        </div>
+        <div class="panel">
+          <div class="big" id="b-title"></div>
+          <div class="sub" id="b-meta"></div>
+          <div class="cta">ENTER → OPEN</div>
+          <div class="sub" style="margin-top:22px">Continue · The Quiet Hour</div>
+        </div>
+      </div>
+      <div class="status" id="b-status"></div>
+    </section>
+
+    <!-- C DECK -->
+    <section class="screen d-c" id="p-c" role="tabpanel" aria-labelledby="t-c" hidden>
+      <div class="persp">
+        <div class="stack" id="c-stack">
+          <button class="card" data-k="0" style="--c:#ff6b5b"><span class="lab">Live 24/7</span><span class="sm">3 channels on now</span></button>
+          <button class="card" data-k="1" style="--c:#ffc857"><span class="lab">Movies</span><span class="sm">Trending this week</span></button>
+          <button class="card" data-k="2" style="--c:#5ee6c4"><span class="lab">Series</span><span class="sm">Episode 4 is next</span></button>
+          <button class="card" data-k="3" style="--c:#8fb4ff"><span class="lab">Apps</span><span class="sm">12 installed</span></button>
+          <button class="card" data-k="4" style="--c:#e7a6ff"><span class="lab">Radio</span><span class="sm">Music Hub</span></button>
+        </div>
+      </div>
+      <div class="arrows"><button id="c-prev" aria-label="Previous">←</button><button id="c-next" aria-label="Next">→</button></div>
+      <div class="foot">
+        <div class="big" id="c-title"></div>
+        <div class="cont">Continue · The Quiet Hour · 51 min left</div>
+      </div>
+      <div class="status" id="c-status"></div>
+    </section>
+
+    <!-- D FIELD -->
+    <section class="screen d-d" id="p-d" role="tabpanel" aria-labelledby="t-d" hidden>
+      <canvas id="d-canvas" aria-hidden="true"></canvas>
+      <div class="center">
+        <div class="big" id="d-title"></div>
+        <div class="sub" id="d-meta"></div>
+      </div>
+      <div class="words" id="d-words">
+        <button class="word" data-k="0">Live 24/7</button>
+        <button class="word" data-k="1">Movies</button>
+        <button class="word" data-k="2">Series</button>
+        <button class="word" data-k="3">Apps</button>
+        <button class="word" data-k="4">Radio</button>
+      </div>
+      <div class="status" id="d-status"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+const ITEMS = [
+  { label: 'Live 24/7', meta: '3 channels on now', acc: '#ffb547' },
+  { label: 'Movies', meta: 'Trending this week', acc: '#7ca6ff' },
+  { label: 'Series', meta: 'Episode 4 is next', acc: '#ff7a6b' },
+  { label: 'Apps', meta: '12 installed', acc: '#7cf2c1' },
+  { label: 'Radio', meta: 'Music Hub, playing now', acc: '#c79bff' }
+];
+const N = ITEMS.length;
+const ABOUT = {
+  a: 'Orbit: a dial that spins under focus. The chosen item sits at three o’clock and glows.',
+  b: 'Ledger: an index where the chosen row grows. Built for scanning a long list with a remote.',
+  c: 'Deck: a 3D stack of cards. Deal through them with the arrows, and the front card lifts.',
+  d: 'Field: an ambient field that takes the colour of whatever you focus on.'
+};
+const designs = {};
+let active = 'a';
+
+function register(key, render) {
+  const d = { idx: 0 };
+  d.set = (k) => { d.idx = ((k % N) + N) % N; render(d.idx); };
+  d.open = () => {
+    const el = document.getElementById(key + '-status');
+    if (el) el.textContent = 'Opening ' + ITEMS[d.idx].label + ' (demo)';
+  };
+  designs[key] = d;
+  return d;
+}
+
+function wrapDelta(k, i) {
+  let t = ((k - i) % N + N) % N;
+  if (t > N / 2) t -= N;
+  return t;
+}
+
+/* ----- A: Orbit ----- */
+const dA = register('a', (i) => {
+  const it = ITEMS[i];
+  document.getElementById('a-title').textContent = it.label;
+  document.getElementById('a-meta').textContent = it.meta;
+  document.querySelectorAll('#a-ring .node').forEach((el) => {
+    const k = +el.dataset.k;
+    const t = wrapDelta(k, i);
+    const th = t * 34;
+    el.style.transform = `rotate(${th}deg) translateX(230px) rotate(${-th}deg)`;
+    el.style.opacity = Math.abs(t) > 2 ? 0 : (t === 0 ? 1 : 0.5);
+    el.classList.toggle('on', t === 0);
+  });
+});
+
+/* ----- B: Ledger ----- */
+const dB = register('b', (i) => {
+  const it = ITEMS[i];
+  document.getElementById('b-title').textContent = it.label;
+  document.getElementById('b-meta').textContent = it.meta;
+  document.querySelectorAll('#b-rows .row').forEach((el) => {
+    el.classList.toggle('on', +el.dataset.k === i);
+  });
+});
+
+/* ----- C: Deck ----- */
+const dC = register('c', (i) => {
+  const it = ITEMS[i];
+  document.getElementById('c-title').textContent = it.label + ' · ' + it.meta;
+  document.querySelectorAll('#c-stack .card').forEach((el) => {
+    const t = wrapDelta(+el.dataset.k, i);
+    const visible = Math.abs(t) <= 2;
+    el.style.transform = `translateX(${t * 170}px) translateZ(${-Math.abs(t) * 140}px) rotateY(${-t * 16}deg)`;
+    el.style.opacity = visible ? (t === 0 ? 1 : 0.7) : 0;
+    el.style.zIndex = 10 - Math.abs(t);
+    el.classList.toggle('on', t === 0);
+  });
+});
+
+/* ----- D: Field ----- */
+const dD = register('d', (i) => {
+  const it = ITEMS[i];
+  const big = document.getElementById('d-title');
+  big.textContent = it.label;
+  big.style.color = it.acc;
+  document.getElementById('d-meta').textContent = it.meta;
+  document.querySelectorAll('#d-words .word').forEach((el) => {
+    el.classList.toggle('on', +el.dataset.k === i);
+  });
+  fieldAccent = it.acc;
+});
+
+/* Field canvas: drifting dots, linked when close, tinted by the focused colour */
+let fieldAccent = ITEMS[0].acc;
+const canvas = document.getElementById('d-canvas');
+const ctx = canvas.getContext('2d');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let dots = [];
+function sizeField() {
+  const r = canvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.max(1, r.width * dpr);
+  canvas.height = Math.max(1, r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  dots = Array.from({ length: 90 }, () => ({
+    x: Math.random() * r.width, y: Math.random() * r.height,
+    vx: (Math.random() - 0.5) * 0.35, vy: (Math.random() - 0.5) * 0.35
+  }));
+}
+function drawField() {
+  const r = canvas.getBoundingClientRect();
+  ctx.clearRect(0, 0, r.width, r.height);
+  for (const d of dots) {
+    if (!reduce) {
+      d.x += d.vx; d.y += d.vy;
+      if (d.x < 0 || d.x > r.width) d.vx *= -1;
+      if (d.y < 0 || d.y > r.height) d.vy *= -1;
+    }
+  }
+  ctx.strokeStyle = fieldAccent;
+  ctx.lineWidth = 1;
+  for (let a = 0; a < dots.length; a++) {
+    for (let b = a + 1; b < dots.length; b++) {
+      const dx = dots[a].x - dots[b].x, dy = dots[a].y - dots[b].y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 110) {
+        ctx.globalAlpha = (1 - dist / 110) * 0.22;
+        ctx.beginPath(); ctx.moveTo(dots[a].x, dots[a].y); ctx.lineTo(dots[b].x, dots[b].y); ctx.stroke();
+      }
+    }
+  }
+  ctx.globalAlpha = 0.85;
+  ctx.fillStyle = fieldAccent;
+  for (const d of dots) { ctx.beginPath(); ctx.arc(d.x, d.y, 1.6, 0, Math.PI * 2); ctx.fill(); }
+  ctx.globalAlpha = 1;
+}
+let fieldRunning = false;
+function startField() {
+  if (fieldRunning) return;
+  fieldRunning = true;
+  const step = () => {
+    if (active !== 'd') { fieldRunning = false; return; }
+    drawField();
+    if (!reduce) requestAnimationFrame(step);
+  };
+  step();
+}
+sizeField();
+window.addEventListener('resize', () => { sizeField(); if (active === 'd') drawField(); });
+
+/* ----- Shared wiring ----- */
+function show(key) {
+  active = key;
+  document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.d === key)));
+  ['a', 'b', 'c', 'd'].forEach((k) => { document.getElementById('p-' + k).hidden = k !== key; });
+  document.getElementById('about').textContent = ABOUT[key];
+  designs[key].set(designs[key].idx);
+  if (key === 'd') { sizeField(); startField(); }
+}
+document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => show(t.dataset.d)));
+
+document.querySelectorAll('.node, .row, .card, .word').forEach((el) => {
+  el.addEventListener('click', () => {
+    const key = el.closest('section').id.slice(2);
+    designs[key].set(+el.dataset.k);
+    designs[key].open();
+  });
+});
+document.getElementById('c-prev').addEventListener('click', () => { dC.set(dC.idx - 1); });
+document.getElementById('c-next').addEventListener('click', () => { dC.set(dC.idx + 1); });
+
+addEventListener('keydown', (e) => {
+  const d = designs[active];
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { d.set(d.idx - 1); e.preventDefault(); }
+  else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { d.set(d.idx + 1); e.preventDefault(); }
+  else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { d.open(); }
+});
+
+show('a');
+</script>
