@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kids TV row and type-led Animation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Baloo+2:wght@600;800&family=Anybody:wdth,wght@50..150,100..900&display=swap">
+<style>
+:root { color-scheme: dark; --bg: #0b0b0c; --fg: #ffffff; --mut: #b3b3b3; --red: #e50914; --green: #46d369; --line: rgba(255,255,255,.12); }
+* { box-sizing: border-box; }
+body { margin: 0; background: #050505; color: var(--fg); font-family: Manrope, system-ui, sans-serif; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { margin: 0 0 6px; font: 700 22px Manrope, sans-serif; }
+.lede { margin: 0 0 26px; color: #9a9a9a; font-size: 14px; max-width: 70ch; }
+.label { max-width: 1180px; margin: 0 auto 10px; font: 700 12px Manrope, sans-serif; letter-spacing: .14em; color: var(--mut); text-transform: uppercase; }
+.caption { max-width: 1180px; margin: 10px auto 40px; color: #9a9a9a; font-size: 13px; line-height: 1.5; }
+.screen { position: relative; width: 100%; max-width: 1180px; margin: 0 auto; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--bg); container-type: inline-size; box-shadow: 0 24px 60px rgba(0,0,0,.6), inset 0 0 0 1px var(--line); }
+.hero-bg { position: absolute; inset: 0; z-index: 0; }
+.hero-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgba(11,11,12,.9) 4%, rgba(11,11,12,.2) 60%, transparent), linear-gradient(to top, var(--bg) 6%, transparent 50%); }
+.rail { position: absolute; left: 0; top: 0; bottom: 0; width: 8cqw; background: linear-gradient(to right, rgba(0,0,0,.85), rgba(16,16,17,.92)); z-index: 3; display: flex; flex-direction: column; align-items: center; padding: 3cqw 0 2.6cqw; gap: 2cqw; }
+.logo { width: 4.2cqw; height: 4.2cqw; border-radius: .8cqw; border: .25cqw solid rgba(255,255,255,.85); display: flex; align-items: center; justify-content: center; font: 800 2.4cqw Manrope, sans-serif; color: var(--red); }
+.ri { position: relative; display: flex; flex-direction: column; align-items: center; gap: .6cqw; color: var(--mut); font: 700 1.3cqw Manrope, sans-serif; }
+.ri svg { width: 2.6cqw; height: 2.6cqw; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ri.on { color: var(--fg); }
+.ri.on::before { content: ""; position: absolute; left: -2.4cqw; top: 0; bottom: 0; width: .3cqw; background: var(--red); border-radius: 1cqw; }
+.ri .face { width: 3.4cqw; height: 3.4cqw; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 800 1.6cqw "Baloo 2", sans-serif; color: #0b0b0c; }
+.content { position: absolute; left: 8cqw; right: 0; top: 0; bottom: 0; padding: 4.5cqw 4cqw 0 5cqw; z-index: 1; }
+.meta { position: relative; z-index: 1; display: flex; gap: 1.6cqw; align-items: center; font: 700 1.9cqw Manrope, sans-serif; color: var(--mut); }
+.meta .match { color: var(--green); }
+.title { position: relative; z-index: 1; margin: 2cqw 0 0; font: 800 5.6cqw/1 Manrope, sans-serif; letter-spacing: -.02em; text-transform: uppercase; }
+.title.story { font: 800 6cqw/1 "Baloo 2", sans-serif; text-transform: none; letter-spacing: 0; color: #fff3d6; }
+.syn { position: relative; z-index: 1; margin: 1.4cqw 0 0; max-width: 40cqw; font-size: 1.9cqw; line-height: 1.45; color: #e5e5e5; }
+.btns { position: relative; z-index: 1; display: flex; gap: 1.2cqw; margin-top: 2cqw; align-items: center; }
+.btn { display: flex; align-items: center; gap: .8cqw; border: 0; border-radius: .6cqw; padding: .9cqw 2cqw; font: 700 2cqw Manrope, sans-serif; color: var(--fg); background: rgba(109,109,110,.7); }
+.btn.play { background: #fff; color: #000; }
+.btn.read { border-radius: 999px; padding: 1.2cqw 2.6cqw; background: #ffd36b; color: #2a1d05; font: 800 2.2cqw "Baloo 2", sans-serif; }
+.hint { position: absolute; right: 4%; bottom: 3.5%; font: 600 1.5cqw Manrope, sans-serif; color: #8a8a8a; z-index: 2; }
+
+/* Kids: a row of little TV sets on a stand. The focused set lifts and switches on */
+.room { position: absolute; inset: 0; z-index: 0; background: radial-gradient(80% 60% at 70% 30%, #1b2140 0%, #0d1020 60%, #0b0b0c 100%); }
+.stand { position: absolute; left: 8cqw; right: 0; bottom: 18%; height: 2.2cqw; background: linear-gradient(to bottom, #2a2d3a, #15171f); border-radius: .4cqw; z-index: 1; box-shadow: 0 1cqw 2cqw rgba(0,0,0,.6); }
+.tvs { position: absolute; left: 8cqw; right: 2%; bottom: calc(18% + 2.2cqw); display: flex; align-items: flex-end; gap: 2.2cqw; padding-left: 2cqw; z-index: 2; }
+.tv { position: relative; width: 13cqw; height: 11.6cqw; border-radius: 1.6cqw 1.6cqw 1.2cqw 1.2cqw; background: var(--c); box-shadow: inset -.4cqw -.4cqw 0 rgba(0,0,0,.2), inset .3cqw .3cqw 0 rgba(255,255,255,.35), 0 .8cqw 1.6cqw rgba(0,0,0,.5); transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+.tv .scr { position: absolute; left: 1.2cqw; top: 1.2cqw; right: 3.4cqw; bottom: 1.2cqw; border-radius: 1cqw; background: radial-gradient(circle at 40% 30%, #2a3050, #0a0c18 75%); box-shadow: inset 0 0 0 .3cqw rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; text-align: center; font: 800 1.5cqw/1.05 "Baloo 2", sans-serif; color: #fff3d6; padding: .6cqw; overflow: hidden; }
+.tv .scr::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(to bottom, rgba(255,255,255,.04) 0 .2cqw, transparent .2cqw .5cqw); pointer-events: none; }
+.tv .knobs { position: absolute; right: .9cqw; top: 2.6cqw; display: flex; flex-direction: column; gap: 1.2cqw; }
+.tv .knobs i { display: block; width: 1.4cqw; height: 1.4cqw; border-radius: 50%; background: rgba(0,0,0,.35); box-shadow: inset 0 0 0 .2cqw rgba(255,255,255,.3); }
+.tv .ant { position: absolute; left: 50%; top: 0; width: 8cqw; height: 4.4cqw; transform: translate(-50%, -100%); }
+.tv .ant svg { width: 100%; height: 100%; overflow: visible; }
+.tv.on { transform: translateY(-2.4cqw); }
+.tv.on .scr { box-shadow: inset 0 0 0 .3cqw rgba(255,211,107,.5), 0 0 3cqw rgba(255,211,107,.35); background: radial-gradient(circle at 40% 30%, #fff1c9, #f5c96b 70%); color: #2a1d05; }
+.tv.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1.2cqw; height: 1cqw; background: radial-gradient(ellipse at center, rgba(255,211,107,.35), transparent 70%); }
+.tvs-label { position: absolute; left: 8cqw; bottom: 6%; z-index: 2; font: 700 1.5cqw Manrope, sans-serif; color: var(--mut); }
+
+/* Animation: type-led. Letters squash and stretch by width, like the animation principle */
+.ghost { position: absolute; left: 8cqw; top: 26%; font: 800 11cqw/1 Anybody, sans-serif; font-stretch: 150%; color: transparent; -webkit-text-stroke: .12cqw rgba(255,255,255,.18); white-space: nowrap; z-index: 1; }
+.word { position: absolute; left: 8cqw; top: 26%; font: 800 11cqw/1 Anybody, sans-serif; color: var(--fg); white-space: nowrap; z-index: 2; display: flex; }
+.word span { display: inline-block; }
+.trail { position: absolute; left: 8cqw; top: 46%; width: 60cqw; height: 9cqw; border-bottom: .15cqw dashed rgba(229,9,20,.7); border-radius: 0 0 50% 50% / 0 0 100% 100%; z-index: 2; }
+.word-row { position: absolute; left: 8cqw; right: 2cqw; bottom: 16%; display: flex; gap: 1.4cqw; z-index: 2; }
+.wcard { position: relative; flex: 1; height: 9cqw; border-radius: .6cqw; display: flex; align-items: center; justify-content: center; font: 800 6cqw/1 Anybody, sans-serif; color: rgba(255,255,255,.55); background: #15171f; box-shadow: inset 0 0 0 .1cqw var(--line); overflow: hidden; white-space: nowrap; }
+.wcard.on { color: var(--fg); background: #1c1020; box-shadow: inset 0 0 0 .2cqw var(--red); }
+</style>
+</head>
+<body>
+  <h1>Kids TV row and type-led Animation</h1>
+  <p class="lede">Kids keeps the round 2 idea of titles that lift when focused and the "Read" button, but the objects become little TV sets that switch on. Animation starts from the typeface: a variable font (Anybody) whose width and weight change letter by letter, the way squash and stretch works in animation.</p>
+
+  <div class="label">Kids · Telly row</div>
+  <div class="screen">
+    <div class="room"></div>
+    <aside class="rail" style="background: linear-gradient(to right, rgba(0,0,0,.8), rgba(14,15,40,.92));">
+      <div class="logo">B</div>
+      <div class="ri"><span class="face" style="background:#ffd36b">S</span>Search</div>
+      <div class="ri on"><span class="face" style="background:#ff9ec7">H</span>Home</div>
+      <div class="ri"><span class="face" style="background:#7cf2c1">B</span>Browse</div>
+      <div class="ri"><span class="face" style="background:#c79bff">A</span>Animation</div>
+      <div class="ri"><span class="face" style="background:#ffb547">K</span>Kids</div>
+    </aside>
+    <section class="content">
+      <div class="meta"><span class="match">Ages 4–7</span><span>Tune in</span></div>
+      <h2 class="title story">Tonight's Telly</h2>
+      <p class="syn">Switch on a show and it reads itself aloud.</p>
+      <div class="btns"><button class="btn read">▶ Read</button></div>
+    </section>
+    <div class="stand"></div>
+    <div class="tvs">
+      <div class="tv" style="--c:#ffb0c8"><div class="ant"><svg viewBox="0 0 80 44"><path d="M40 44 L14 4 M40 44 L66 4" stroke="#c9ccd6" stroke-width="2" fill="none"/><circle cx="14" cy="4" r="3" fill="#c9ccd6"/><circle cx="66" cy="4" r="3" fill="#c9ccd6"/></svg></div><div class="scr">Pocket Dragons</div><div class="knobs"><i></i><i></i></div></div>
+      <div class="tv" style="--c:#9fe7d0"><div class="ant"><svg viewBox="0 0 80 44"><path d="M40 44 L14 4 M40 44 L66 4" stroke="#c9ccd6" stroke-width="2" fill="none"/><circle cx="14" cy="4" r="3" fill="#c9ccd6"/><circle cx="66" cy="4" r="3" fill="#c9ccd6"/></svg></div><div class="scr">Rain Club</div><div class="knobs"><i></i><i></i></div></div>
+      <div class="tv on" style="--c:#ffe08a"><div class="ant"><svg viewBox="0 0 80 44"><path d="M40 44 L14 4 M40 44 L66 4" stroke="#fff3d6" stroke-width="2" fill="none"/><circle cx="14" cy="4" r="3" fill="#fff3d6"/><circle cx="66" cy="4" r="3" fill="#fff3d6"/></svg></div><div class="scr">Sky Fish</div><div class="knobs"><i></i><i></i></div></div>
+      <div class="tv" style="--c:#a9c8ff"><div class="ant"><svg viewBox="0 0 80 44"><path d="M40 44 L14 4 M40 44 L66 4" stroke="#c9ccd6" stroke-width="2" fill="none"/><circle cx="14" cy="4" r="3" fill="#c9ccd6"/><circle cx="66" cy="4" r="3" fill="#c9ccd6"/></svg></div><div class="scr">Tiny Engines</div><div class="knobs"><i></i><i></i></div></div>
+      <div class="tv" style="--c:#d6b8ff"><div class="ant"><svg viewBox="0 0 80 44"><path d="M40 44 L14 4 M40 44 L66 4" stroke="#c9ccd6" stroke-width="2" fill="none"/><circle cx="14" cy="4" r="3" fill="#c9ccd6"/><circle cx="66" cy="4" r="3" fill="#c9ccd6"/></svg></div><div class="scr">Paper Moon</div><div class="knobs"><i></i><i></i></div></div>
+    </div>
+    <div class="tvs-label">Focused set switches on</div>
+    <div class="hint">Antennas wiggle · the screen warms as it turns on</div>
+  </div>
+  <div class="caption">Same idea as the round 2 Kids row: titles lift when focused and Read opens them. The objects are now little TV sets on a stand. The focused set rises, its screen warms to a glow, and its antennas wiggle. Pastel bodies keep it playful, and the red accent still marks only the active rail item.</div>
+
+  <div class="label">Animation · Squash and stretch (type-led)</div>
+  <div class="screen">
+    <div class="hero-bg" style="background: radial-gradient(90% 80% at 70% 30%, #1f1a2e 0%, #0f0c16 50%, #0b0b0c 85%);"></div>
+    <aside class="rail">
+      <div class="logo">B</div>
+      <div class="ri"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Search</div>
+      <div class="ri"><svg viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5V20H14v-5h-4v5H4z"/></svg>Home</div>
+      <div class="ri on"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Animation</div>
+      <div class="ri"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/></svg>Kids</div>
+    </aside>
+    <div class="ghost" style="transform: translate(-2.6cqw, -1.2cqw);">PAPER MOON</div>
+    <div class="ghost" style="transform: translate(-1.3cqw, -.6cqw); -webkit-text-stroke-color: rgba(255,255,255,.3);">PAPER MOON</div>
+    <div class="word" aria-label="Paper Moon">
+      <span style="font-stretch:62%;font-weight:900;transform:translateY(.6cqw)">P</span>
+      <span style="font-stretch:150%;font-weight:300;transform:translateY(-1.2cqw)">A</span>
+      <span style="font-stretch:70%;font-weight:800;transform:translateY(.4cqw)">P</span>
+      <span style="font-stretch:140%;font-weight:400;transform:translateY(-.8cqw)">E</span>
+      <span style="font-stretch:58%;font-weight:900;transform:translateY(.9cqw)">R</span>
+      <span style="display:inline-block;width:2.4cqw"></span>
+      <span style="font-stretch:150%;font-weight:700;transform:translateY(-.4cqw)">M</span>
+      <span style="font-stretch:65%;font-weight:900;transform:translateY(.7cqw)">O</span>
+      <span style="font-stretch:130%;font-weight:300;transform:translateY(-1cqw)">O</span>
+      <span style="font-stretch:72%;font-weight:800;transform:translateY(.5cqw)">N</span>
+    </div>
+    <div class="trail"></div>
+    <div class="meta" style="position:absolute;left:8cqw;top:12%;z-index:3"><span class="match">Animated · 2026</span><span>1 h 32 min</span></div>
+    <div class="syn" style="position:absolute;left:8cqw;top:62%;z-index:3;max-width:44cqw">A folded moon leaves its sky to find the colours it lost.</div>
+    <div class="word-row">
+      <div class="wcard">TIN KINGDOM</div>
+      <div class="wcard on">PAPER MOON</div>
+      <div class="wcard">LITTLE COMET</div>
+      <div class="wcard">ORCHARD RUN</div>
+    </div>
+    <div class="hint">Each letter squashes and stretches; the focused title bounces</div>
+  </div>
+  <div class="caption">Starts from the typeface. The title is set in Anybody, a free variable font whose width and weight can change per letter. Each letter squashes (narrow, heavy) or stretches (wide, light) and bobs slightly, like a figure moving in a sequence. Ghost outlines behind the title are its motion trail. The row below is just words, so the Animation screen is made of type rather than pictures.</div>
+
+  <div class="label">Notes</div>
+  <div class="caption" style="margin-top:0">
+    Fonts used: Baloo 2 (Kids), Anybody (Animation, variable width and weight), Manrope (rail and text). All load from Google Fonts. Anybody's width axis is what makes the squash and stretch work, so check it renders on the Vitron browser before building.
+  </div>
+</body>
+</html>

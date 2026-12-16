@@ -276,3 +276,9 @@ Ideas only, nothing built yet. Each keeps the Netflix layout (dark rail, hero, r
 - Also listed in brief, not drawn: Kids crayon tray and stacking blocks; Animation lightbox and multiplane.
 - File: `docs/designs/kids-animation-ideas-2.html`. Published (private): https://claude.ai/artifact/3vkwYFxYfASrz9pDs3MdVd
 - Untested: the zoetrope's 3D positioning in the TV browser (CSS 3D is heavier than flat layouts). The balloon strings are decorative.
+
+## Round 9: Kids TV row and type-led Animation (2026-12-16)
+- **Kids · Telly row:** keeps the round 2 idea (titles lift when focused, Read button) but swaps the balloons for little TV sets on a stand. The focused set rises, its screen warms and its antennas wiggle, so it still reads as TV.
+- **Animation · Squash and stretch:** starts from the typeface. The title is set in Anybody (variable width and weight, Google Fonts), with each letter squashing or stretching and bobbing, ghost outlines as a motion trail, and a row of title words beneath. Not used before in any round.
+- File: `docs/designs/kids-tv-and-type-animation.html`. Published (private): https://claude.ai/artifact/5k34541dtTpLraLojCCnfo
+- Untested: whether Anybody's width axis renders on the Vitron browser (the squash and stretch depends on it), and whether the antenna and screen glow read well at distance.
