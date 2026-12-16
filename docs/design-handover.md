@@ -76,3 +76,37 @@
 - The Home style setting cycles Aurora → Glow → Classic today. Add Orbit to that cycle.
 - Real backdrops come from the trending feed already used by `updateGlowHero()` in `MainActivity.kt`.
 - Genre isn't in the trending feed. The concepts show "Movie" or "Series" only.
+
+---
+
+# Round 3: paused player, second set of five (2026-12-16)
+
+The first five paused-player options were judged too plain. This round replaces them with bolder ones.
+
+## What was done
+- `docs/designs/player-options-2.html`: five new options, numbered 6 to 10 so they don't clash with the first round. Also published as an artifact: https://claude.ai/artifact/TaJjG4KjT5bnhGGJuRUEVp
+  - **6 · Projector Beam**: the paused frame is projected onto a screen with a warm beam from the top-left and drifting dust. Enter resumes.
+  - **7 · Iris Shutter**: the paused frame sits behind a closing iris. The aperture tracks progress.
+  - **8 · Chapter Vinyl**: the title is a spinning-disc label with grooves and a chapter list. Suits series.
+  - **9 · Constellation Scrub**: each scene is a star. The current one glows, and the dotted line shows what's left.
+  - **10 · Monolith Numeral**: a giant elapsed time over a blurred frame, with a single hairline for progress. The most editorial option.
+- Round 1 options (1 to 5) are still in `docs/designs/player-options.html`. They stay for comparison.
+
+## Where it lives
+- `docs/designs/player-options-2.html`: round 3, one file.
+- `docs/designs/player-options.html`: round 2, one file.
+- `docs/designs/orbit.html`: the Orbit concept.
+- Branch: `design-handover`. Not merged into `main`.
+
+## What is untested
+- Web mock-ups only. Nothing runs on the TV.
+- Option 7's aperture is drawn with a single hexagon mask. An Android version would need a real shutter animation.
+- Option 9 has hand-placed stars. A real version would place stars from the scene or chapter list.
+- Option 10 needs the numeral to scale for hours (e.g. "1:12:40" versus "12:40"). Check on the TV.
+- Not checked at TV size.
+
+## What's next
+1. Pick one paused player. If nothing from round 3 fits, go back to round 2, option 1 (Timeline Orbit).
+2. Check whether Bizzflix and the other streaming apps support picture-in-picture on the Vitron. The PiP idea depends on it.
+3. Map the chosen player onto the Orbit home in `MainActivity.kt`, as a new `homeStyle` value (`orbit`) next to `aurora`, `glow` and `classic`.
+4. Test with the TV remote on the Vitron before it ships through the Update button.

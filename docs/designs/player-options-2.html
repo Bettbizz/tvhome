@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Paused player options, round 2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@300;500;700&family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root { color-scheme: dark; --bg: #0c0d11; --fg: #f3f1ec; --mut: #8a8f99; --acc: #ffb547; --line: rgba(243,241,236,.14); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: Manrope, system-ui, sans-serif; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { margin: 0 0 6px; font: 500 22px Unbounded, sans-serif; }
+.lede { margin: 0 0 22px; color: var(--mut); font-size: 14px; max-width: 70ch; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 22px; max-width: 1180px; margin: 0 auto; }
+.card h2 { margin: 0 0 4px; font: 600 15px Manrope, sans-serif; }
+.card p { margin: 10px 0 0; color: var(--mut); font-size: 13px; line-height: 1.45; }
+.tag { font: 500 11px "JetBrains Mono", monospace; letter-spacing: .14em; color: var(--acc); text-transform: uppercase; }
+
+.frame { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--bg); container-type: inline-size; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
+.mono { position: absolute; left: 5%; top: 8%; font: 500 2.4cqw "JetBrains Mono", monospace; letter-spacing: .16em; color: var(--mut); text-transform: uppercase; }
+.time { position: absolute; font: 500 3.2cqw "JetBrains Mono", monospace; color: var(--fg); }
+.time small { color: var(--mut); }
+.frame svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* 1. Projector Beam */
+.p1 .room { position: absolute; inset: 0; background: radial-gradient(80% 90% at 60% 55%, #1a1f2b, #07080b 75%); }
+.p1 .beam { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: linear-gradient(115deg, rgba(255,181,71,.22) 0%, rgba(255,181,71,.05) 55%, transparent 70%); clip-path: polygon(0 0, 6% 0, 74% 100%, 52% 100%); }
+.p1 .screen { position: absolute; left: 42%; top: 18%; width: 48%; height: 54%; border-radius: 4px; background: linear-gradient(150deg, #2b3a55, #0d1220); box-shadow: 0 0 9cqw rgba(255,181,71,.18); }
+.p1 .bar { position: absolute; left: 42%; top: 79%; width: 48%; height: 2px; background: rgba(255,255,255,.12); }
+.p1 .bar i { display: block; height: 100%; width: 62%; background: var(--acc); }
+.p1 .time { left: 42%; top: 84%; }
+.p1 .mono { top: 8%; }
+.p1 .dust { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: rgba(255,240,210,.5); }
+
+/* 2. Iris Shutter */
+.i2 .frame-bg { position: absolute; inset: 0; background: linear-gradient(160deg, #4a2b3a, #120a10); }
+.i2 .time { left: 5%; bottom: 8%; }
+.i2 .sub { position: absolute; right: 5%; bottom: 8%; font: 600 2.4cqw Manrope, sans-serif; color: var(--mut); }
+
+/* 3. Chapter Vinyl */
+.v3 .disc { position: absolute; left: 64%; top: 50%; width: 74cqh; height: 74cqh; transform: translate(-50%, -50%); border-radius: 50%; background: repeating-radial-gradient(circle, #15181f 0 2px, #1b1f28 2px 3px); box-shadow: 0 2cqh 6cqh rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.06); }
+.v3 .label { position: absolute; left: 50%; top: 50%; width: 36%; height: 36%; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle, #ffb547 0 4%, #2a1f12 5% 100%); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.v3 .label b { font: 700 3.6cqw/1.1 Unbounded, sans-serif; color: #f3f1ec; }
+.v3 .label span { font: 500 2cqw "JetBrains Mono", monospace; color: var(--mut); margin-top: .6cqw; }
+.v3 .time { left: 5%; top: 42%; font-size: 4.4cqw; font-family: Unbounded, sans-serif; font-weight: 500; }
+.v3 .chapters { position: absolute; left: 5%; top: 56%; font: 500 2.1cqw "JetBrains Mono", monospace; color: var(--mut); line-height: 1.9; }
+.v3 .chapters .on { color: var(--acc); }
+
+/* 4. Constellation */
+.c4 .bg { position: absolute; inset: 0; background: radial-gradient(60% 70% at 50% 40%, #151a26, var(--bg) 75%); }
+.c4 .time { left: 5%; bottom: 9%; font-family: Unbounded, sans-serif; font-size: 4.4cqw; font-weight: 300; }
+
+/* 5. Monolith Numeral */
+.m5 .still { position: absolute; inset: 0; background: linear-gradient(150deg, #2b4a3f, #0a1210); filter: blur(1.2cqw) saturate(.8); opacity: .55; }
+.m5 .shade { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(12,13,17,.4), rgba(12,13,17,.9)); }
+.m5 .numeral { position: absolute; left: 4%; top: 22%; font: 300 21cqw/1 Unbounded, sans-serif; letter-spacing: -.04em; color: var(--fg); }
+.m5 .numeral small { font-size: 5cqw; color: var(--mut); letter-spacing: 0; margin-left: 1cqw; }
+.m5 .hair { position: absolute; left: 5%; right: 5%; bottom: 14%; height: 1px; background: var(--line); }
+.m5 .hair i { display: block; height: 100%; width: 38%; background: var(--acc); }
+.m5 .keys { position: absolute; left: 5%; bottom: 6%; font: 500 2.2cqw "JetBrains Mono", monospace; color: var(--mut); }
+</style>
+</head>
+<body>
+  <h1>Paused player options, round 2</h1>
+  <p class="lede">Five bolder directions. Each uses the Orbit palette and keeps one accent, so none of them gets busy. Each one also notes how it would work for a live channel.</p>
+
+  <div class="grid">
+
+    <article class="card">
+      <div class="tag">Option 6</div>
+      <h2>Projector Beam</h2>
+      <div class="frame p1">
+        <div class="room"></div>
+        <div class="beam"></div>
+        <div class="screen"></div>
+        <div class="dust" style="left:18%;top:30%"></div><div class="dust" style="left:26%;top:52%"></div><div class="dust" style="left:12%;top:70%"></div><div class="dust" style="left:31%;top:24%"></div>
+        <div class="mono" style="left:5%;top:8%">Paused · projector</div>
+        <div class="bar" style="left:42%;top:79%;width:48%;height:2px;position:absolute;background:rgba(255,255,255,.12)"><i></i></div>
+        <div class="time" style="left:42%;top:84%">1:12:40 <small>/ 2:04:00</small></div>
+      </div>
+      <p>The paused frame is projected onto a screen, with a warm light beam from the top-left and drifting dust. Pressing Enter resumes the beam. It feels like a cinema, but it's quiet enough for a home.</p>
+    </article>
+
+    <article class="card">
+      <div class="tag">Option 7</div>
+      <h2>Iris Shutter</h2>
+      <div class="frame i2">
+        <div class="frame-bg"></div>
+        <svg viewBox="0 0 160 90" preserveAspectRatio="none">
+          <defs>
+            <mask id="iris"><rect width="160" height="90" fill="#fff"/><polygon points="80,8 96,17 96,35 80,44 64,35 64,17" fill="#000"/></mask>
+          </defs>
+          <rect width="160" height="90" fill="#0c0d11" opacity=".94" mask="url(#iris)"/>
+          <polygon points="80,8 96,17 96,35 80,44 64,35 64,17" fill="none" stroke="#ffb547" stroke-width=".35"/>
+        </svg>
+        <div class="mono" style="left:5%;top:8%">Paused · iris</div>
+        <div class="time" style="left:5%;bottom:8%">0:41:07</div>
+        <div class="sub" style="right:5%;bottom:8%">Aperture 41%</div>
+      </div>
+      <p>The paused frame sits behind a closing iris. The aperture opens and closes with progress, so a half-watched film shows as a half-open shutter. Resume opens it fully.</p>
+    </article>
+
+    <article class="card">
+      <div class="tag">Option 8</div>
+      <h2>Chapter Vinyl</h2>
+      <div class="frame v3">
+        <div class="disc"></div>
+        <div class="label"><b>Low Orbit</b><span>Ch. 4 of 9</span></div>
+        <div class="time">0:12:40</div>
+        <div class="chapters"><span class="on">▸ 4 · The Long Road</span><br>5 · Night Signal<br>6 · Low Orbit II</div>
+      </div>
+      <p>The title becomes a spinning-disc label, with grooves and a chapter list. Spinning the dial moves between chapters, and the grooves show how far into the title the viewer is. It's a strong, memorable identity, and it works best for series.</p>
+    </article>
+
+    <article class="card">
+      <div class="tag">Option 9</div>
+      <h2>Constellation Scrub</h2>
+      <div class="frame c4">
+        <div class="bg"></div>
+        <svg viewBox="0 0 160 90" preserveAspectRatio="none">
+          <path d="M14 66 Q 50 16 96 40 T 150 30" fill="none" stroke="rgba(243,241,236,.18)" stroke-width=".4" stroke-dasharray="1 1.4"/>
+          <path d="M14 66 Q 50 16 96 40" fill="none" stroke="#ffb547" stroke-width=".7"/>
+          <circle cx="14" cy="66" r="1.1" fill="#f3f1ec" opacity=".7"/>
+          <circle cx="40" cy="36" r="1" fill="#f3f1ec" opacity=".5"/>
+          <circle cx="62" cy="30" r="1" fill="#f3f1ec" opacity=".5"/>
+          <circle cx="96" cy="40" r="2.2" fill="#ffb547"/>
+          <circle cx="96" cy="40" r="5" fill="none" stroke="#ffb547" stroke-width=".3" opacity=".6"/>
+          <circle cx="118" cy="46" r="1" fill="#f3f1ec" opacity=".4"/>
+          <circle cx="150" cy="30" r="1.1" fill="#f3f1ec" opacity=".6"/>
+        </svg>
+        <div class="mono" style="left:5%;top:8%">Paused · scene 12</div>
+        <div class="time" style="left:5%;bottom:9%;font-family:Unbounded,sans-serif;font-size:4.4cqw;font-weight:300">0:41:07</div>
+      </div>
+      <p>Time is drawn as a constellation. Each scene is a star, the current scene glows amber, and the dotted line is what's still to come. Spin to move between stars. It's the most original of the nine, and it's cheap to draw.</p>
+    </article>
+
+    <article class="card">
+      <div class="tag">Option 10</div>
+      <h2>Monolith Numeral</h2>
+      <div class="frame m5">
+        <div class="still"></div>
+        <div class="shade"></div>
+        <div class="numeral">1:12<small>:40</small></div>
+        <div class="hair"><i></i></div>
+        <div class="keys">Enter resume · Spin scrub · Esc home</div>
+      </div>
+      <p>The elapsed time is set as a giant numeral across the middle of a blurred frame, with a single hairline for progress. It's the most editorial of the set and the most premium, but the least information-dense. For live, the numeral can show the time behind live.</p>
+    </article>
+
+  </div>
+</body>
+</html>
