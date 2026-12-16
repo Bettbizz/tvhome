@@ -256,3 +256,8 @@ Ideas only, nothing built yet. Each keeps the Netflix layout (dark rail, hero, r
 ## Open questions
 - Which ideas to build first?
 - Should Kids use the same rail icons with bigger labels, or the character rail?
+
+## Round 7 visuals (2026-12-16)
+- Visuals for the Kids and Animation ideas: `docs/designs/kids-animation-ideas.html`. Published (private): https://claude.ai/artifact/6yoP5t7Tug8mrjdAgXGXEo
+- Four frames, all in the Netflix layout: Kids storybook shelves, Kids bedtime variant, Animation pencil-to-colour, and Animation storyboard row.
+- Untested: the storybook and bedtime frames need checking for legibility at TV distance. The rounded font is "Baloo 2" from Google Fonts.
