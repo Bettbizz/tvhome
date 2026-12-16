@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Kids and Animation screen ideas</title>
+<title>Kids and Animation ideas</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Baloo+2:wght@600;800&display=swap">
 <style>
@@ -15,19 +15,18 @@ h1 { margin: 0 0 6px; font: 700 22px Manrope, sans-serif; }
 .label { max-width: 1180px; margin: 0 auto 10px; font: 700 12px Manrope, sans-serif; letter-spacing: .14em; color: var(--mut); text-transform: uppercase; }
 .caption { max-width: 1180px; margin: 10px auto 40px; color: #9a9a9a; font-size: 13px; line-height: 1.5; }
 .screen { position: relative; width: 100%; max-width: 1180px; margin: 0 auto; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--bg); container-type: inline-size; box-shadow: 0 24px 60px rgba(0,0,0,.6), inset 0 0 0 1px var(--line); }
+.hero-bg { position: absolute; inset: 0; z-index: 0; }
+.hero-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgba(11,11,12,.9) 4%, rgba(11,11,12,.2) 60%, transparent), linear-gradient(to top, var(--bg) 6%, transparent 50%); }
 .rail { position: absolute; left: 0; top: 0; bottom: 0; width: 8cqw; background: linear-gradient(to right, rgba(0,0,0,.85), rgba(16,16,17,.92)); z-index: 3; display: flex; flex-direction: column; align-items: center; padding: 3cqw 0 2.6cqw; gap: 2cqw; }
 .logo { width: 4.2cqw; height: 4.2cqw; border-radius: .8cqw; border: .25cqw solid rgba(255,255,255,.85); display: flex; align-items: center; justify-content: center; font: 800 2.4cqw Manrope, sans-serif; color: var(--red); }
 .ri { position: relative; display: flex; flex-direction: column; align-items: center; gap: .6cqw; color: var(--mut); font: 700 1.3cqw Manrope, sans-serif; }
 .ri svg { width: 2.6cqw; height: 2.6cqw; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .ri.on { color: var(--fg); }
 .ri.on::before { content: ""; position: absolute; left: -2.4cqw; top: 0; bottom: 0; width: .3cqw; background: var(--red); border-radius: 1cqw; }
-.ri.big svg { width: 3.4cqw; height: 3.4cqw; }
 .ri.kid { color: var(--fg); }
-.ri.kid .face { width: 3.4cqw; height: 3.4cqw; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 800 1.6cqw "Baloo 2", sans-serif; color: #0b0b0c; }
+.ri .face { width: 3.4cqw; height: 3.4cqw; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 800 1.6cqw "Baloo 2", sans-serif; color: #0b0b0c; }
 .content { position: absolute; left: 8cqw; right: 0; top: 0; bottom: 0; padding: 4.5cqw 4cqw 0 5cqw; z-index: 1; }
-.hero-bg { position: absolute; inset: 0; z-index: 0; }
-.hero-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgba(11,11,12,.9) 4%, rgba(11,11,12,.2) 60%, transparent), linear-gradient(to top, var(--bg) 6%, transparent 50%); }
-.meta { display: flex; gap: 1.6cqw; align-items: center; font: 700 1.9cqw Manrope, sans-serif; color: var(--mut); position: relative; z-index: 1; }
+.meta { position: relative; z-index: 1; display: flex; gap: 1.6cqw; align-items: center; font: 700 1.9cqw Manrope, sans-serif; color: var(--mut); }
 .meta .match { color: var(--green); }
 .title { position: relative; z-index: 1; margin: 2cqw 0 0; font: 800 5.6cqw/1 Manrope, sans-serif; letter-spacing: -.02em; text-transform: uppercase; }
 .title.story { font: 800 6.4cqw/1 "Baloo 2", sans-serif; text-transform: none; letter-spacing: 0; color: #fff3d6; }
@@ -39,31 +38,47 @@ h1 { margin: 0 0 6px; font: 700 22px Manrope, sans-serif; }
 .row-h { position: relative; z-index: 1; margin-top: 3cqw; display: flex; align-items: center; gap: 1cqw; font: 700 2.1cqw Manrope, sans-serif; }
 .row-h.story { font: 800 2.6cqw "Baloo 2", sans-serif; color: #fff3d6; }
 .row-h i { font-style: normal; color: var(--mut); font-size: 1.8cqw; }
-.cards { position: relative; z-index: 1; display: flex; gap: .9cqw; align-items: flex-end; margin-top: 1.2cqw; }
+.hint { position: absolute; right: 4%; bottom: 3.5%; font: 600 1.5cqw Manrope, sans-serif; color: #8a8a8a; z-index: 2; }
 
-/* Kids: storybook shelves */
-.spine { position: relative; flex: 0 0 auto; width: 5.4cqw; border-radius: .4cqw .6cqw .6cqw .4cqw; background: var(--c); box-shadow: inset .5cqw 0 0 rgba(0,0,0,.2), inset -.25cqw 0 0 rgba(255,255,255,.18); }
-.spine span { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%) rotate(-90deg); white-space: nowrap; font: 800 1.5cqw "Baloo 2", sans-serif; color: #1c1408; }
-.shelf { position: relative; z-index: 1; margin-top: 1.2cqw; padding-bottom: 1.4cqw; border-bottom: .5cqw solid #5a3b22; }
-.kidfocus { outline: .25cqw solid #ffd36b; outline-offset: .6cqw; border-radius: .4cqw; }
+/* Kids: a real wooden shelf, with depth, varied spines and a book pulled forward */
+.wall { position: absolute; inset: 0; z-index: 0; background: radial-gradient(70% 60% at 70% 35%, #3a2616 0%, #1c120a 60%, #0b0b0c 100%); }
+.shelf-wrap { position: relative; z-index: 1; margin-top: 2cqw; width: 100%; }
+.books { position: relative; display: flex; align-items: flex-end; gap: .25cqw; height: 14cqw; padding: 0 1cqw; background: linear-gradient(to bottom, rgba(0,0,0,.35), rgba(0,0,0,.55)), repeating-linear-gradient(90deg, #2a1a0f 0 2.4cqw, #24160c 2.4cqw 2.8cqw); border-radius: .6cqw .6cqw 0 0; }
+.plank { position: relative; height: 1.4cqw; border-radius: 0 0 .4cqw .4cqw; background: linear-gradient(to bottom, #8a5a34, #5a3a20 60%, #3a2412); box-shadow: 0 1.2cqw 2.4cqw rgba(0,0,0,.6); }
+.plank::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: .25cqw; background: rgba(255,230,190,.35); }
+.book { position: relative; flex: 0 0 auto; border-radius: .3cqw .3cqw 0 0; background: var(--c); box-shadow: inset .35cqw 0 0 rgba(0,0,0,.25), inset -.2cqw 0 0 rgba(255,255,255,.2), 0 -.2cqw .4cqw rgba(0,0,0,.4); transition: transform .45s cubic-bezier(.2,.8,.2,1); }
+.book::before { content: ""; position: absolute; left: 0; right: 0; top: 8%; height: 10%; background: var(--band, rgba(255,255,255,.35)); }
+.book::after { content: ""; position: absolute; left: 0; right: 0; bottom: 8%; height: 10%; background: var(--band, rgba(255,255,255,.35)); }
+.book .t { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-90deg); white-space: nowrap; font: 800 1.45cqw "Baloo 2", sans-serif; color: var(--ink, #1c1408); letter-spacing: .02em; }
+.book .sym { position: absolute; left: 50%; bottom: 6%; transform: translateX(-50%); width: 1.8cqw; height: 1.8cqw; border-radius: 50%; background: var(--ink, #1c1408); opacity: .7; }
+.book.pulled { transform: translateY(-2.2cqw); z-index: 2; box-shadow: inset .35cqw 0 0 rgba(0,0,0,.25), 0 1.4cqw 2.4cqw rgba(0,0,0,.6); outline: .25cqw solid #ffd36b; outline-offset: .3cqw; }
+.book.pulled .rib { position: absolute; right: 18%; bottom: -3cqw; width: .9cqw; height: 4cqw; background: #e50914; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%); }
+.book.lean { transform: rotate(-6deg); transform-origin: bottom right; }
+.bookend { position: relative; width: 2.6cqw; height: 14cqw; background: linear-gradient(to right, #6b4a2a, #3a2412); border-radius: .4cqw; box-shadow: inset -.3cqw 0 0 rgba(0,0,0,.4); }
+.stack { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 0; height: 14cqw; }
+.stack i { display: block; height: 1.7cqw; border-radius: .2cqw; background: var(--c); width: var(--w); box-shadow: inset 0 .25cqw 0 rgba(255,255,255,.2); }
 
-/* Bedtime variant */
+/* Bedtime */
 .night { background: radial-gradient(70% 70% at 80% 20%, #2a2f66 0%, #14163a 50%, #0a0b1e 90%); }
 .moon { position: absolute; right: 12%; top: 14%; width: 11cqw; height: 11cqw; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff8e1, #e9dfb9 70%); box-shadow: 0 0 6cqw rgba(255,248,225,.35); z-index: 1; }
 .timer { position: relative; z-index: 1; margin-top: 2cqw; display: flex; align-items: center; gap: 1.6cqw; font: 700 2cqw Manrope, sans-serif; color: #dfe3ff; }
 .timer svg { width: 5cqw; height: 5cqw; }
 
-/* Animation: pencil to colour */
-.pcard { position: relative; flex: 0 0 auto; width: 19cqw; aspect-ratio: 16 / 9; border-radius: .6cqw; overflow: hidden; background: #111; box-shadow: inset 0 0 0 .18cqw rgba(255,255,255,.45); }
-.pcard.line::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(115deg, transparent 0 1.6cqw, rgba(255,255,255,.08) 1.6cqw 1.7cqw); }
-.pcard .art { position: absolute; inset: 0; background: linear-gradient(150deg, var(--a), var(--b)); filter: grayscale(1) contrast(1.1); opacity: .35; transition: filter .6s, opacity .6s; }
-.pcard.colour .art { filter: none; opacity: 1; }
-.pcard.colour { box-shadow: inset 0 0 0 .18cqw var(--red); }
-.pcard.colour::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: .5cqw; background: var(--red); }
-.pcard .lbl { position: absolute; left: 1.2cqw; bottom: 1.4cqw; font: 700 1.6cqw Manrope, sans-serif; color: #fff; text-shadow: 0 .2cqw .8cqw rgba(0,0,0,.8); }
-.strip-bar { position: relative; z-index: 1; margin-top: 1.4cqw; height: 1.4cqw; display: flex; gap: .3cqw; }
-.strip-bar i { flex: 1; border-radius: .2cqw; background: rgba(255,255,255,.14); }
-.strip-bar i.done { background: var(--red); }
+/* Animation: sketch, colour and a paper ground */
+.paper { position: relative; flex: 0 0 auto; width: 19cqw; aspect-ratio: 16 / 9; border-radius: .5cqw; overflow: hidden; background: #efe9dc; background-image: radial-gradient(rgba(0,0,0,.06) 1px, transparent 1px); background-size: 1.2cqw 1.2cqw; box-shadow: 0 .8cqw 2cqw rgba(0,0,0,.5); transition: transform .4s cubic-bezier(.2,.8,.2,1), box-shadow .4s; }
+.paper svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.paper .sketch { position: absolute; inset: 0; }
+.paper .colour { position: absolute; inset: 0; clip-path: inset(0 100% 0 0); transition: clip-path 1.1s cubic-bezier(.4,.1,.2,1); }
+.paper.on .colour { clip-path: inset(0 0 0 0); }
+.paper.on { transform: translateY(-.6cqw) scale(1.04); box-shadow: 0 1.6cqw 3.6cqw rgba(0,0,0,.7), 0 0 0 .25cqw var(--red); }
+.paper .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 1.2cqw 1.4cqw; background: linear-gradient(to top, rgba(0,0,0,.75), transparent); color: #fff; font: 700 1.5cqw Manrope, sans-serif; }
+.paper .pin { position: absolute; top: .8cqw; left: 50%; width: 1.4cqw; height: 1.4cqw; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ffffff, #b83a3a 60%); transform: translateX(-50%); box-shadow: 0 .3cqw .6cqw rgba(0,0,0,.5); z-index: 2; }
+.reel { position: relative; z-index: 1; display: flex; gap: 1.4cqw; align-items: flex-start; margin-top: 1.4cqw; }
+.reel .paper { width: 16cqw; }
+.flip { position: relative; z-index: 1; display: flex; align-items: center; gap: 1cqw; margin-top: 2cqw; font: 600 1.5cqw Manrope, sans-serif; color: var(--mut); }
+.flip .pages { display: flex; gap: .3cqw; }
+.flip .pages i { width: 1.4cqw; height: 1.8cqw; border-radius: .2cqw; background: #efe9dc; box-shadow: 0 .2cqw .4cqw rgba(0,0,0,.4); }
+.flip .pages i.on { background: var(--red); }
 
 /* Storyboard row */
 .board { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.2cqw; margin-top: 1.2cqw; }
@@ -71,17 +86,16 @@ h1 { margin: 0 0 6px; font: 700 22px Manrope, sans-serif; }
 .panel .num { position: absolute; left: .8cqw; top: .6cqw; font: 800 1.4cqw Manrope, sans-serif; color: #111; background: #f7f7f2; padding: .2cqw .6cqw; border-radius: .2cqw; }
 .panel .bub { position: absolute; right: .8cqw; bottom: .8cqw; max-width: 70%; background: #fff; color: #111; font: 700 1.3cqw Manrope, sans-serif; padding: .6cqw .9cqw; border-radius: 1.2cqw; }
 .panel .bub::after { content: ""; position: absolute; left: 1.5cqw; bottom: -.7cqw; border: .7cqw solid transparent; border-top-color: #fff; border-bottom: 0; }
-.hint { position: absolute; right: 4%; bottom: 3.5%; font: 600 1.5cqw Manrope, sans-serif; color: #8a8a8a; z-index: 2; }
 </style>
 </head>
 <body>
   <h1>Kids and Animation: screen ideas</h1>
-  <p class="lede">Each screen keeps the Netflix layout from your TV photo, with the dark rail, hero, Play and rows. Only the personality changes. Kids uses shelves and a bedtime variant. Animation uses pencil-to-colour and a storyboard row.</p>
+  <p class="lede">Each screen keeps the Netflix layout from your TV photo, with the dark rail, hero, Play and rows. Kids has a wooden bookshelf with depth and a book pulled forward. Animation is a sketchbook: pencil line art that fills with colour, pinned to paper.</p>
 
-  <div class="label">Kids · Storybook shelves</div>
+  <div class="label">Kids · Storybook shelf</div>
   <div class="screen">
-    <div class="hero-bg" style="background: radial-gradient(90% 80% at 70% 30%, #5a3b22 0%, #2b1c10 45%, #0b0b0c 85%);"></div>
-    <aside class="rail">
+    <div class="wall"></div>
+    <aside class="rail" style="background: linear-gradient(to right, rgba(0,0,0,.8), rgba(20,12,6,.9));">
       <div class="logo">B</div>
       <div class="ri kid"><span class="face" style="background:#ffd36b">S</span>Search</div>
       <div class="ri kid on"><span class="face" style="background:#ff9ec7">H</span>Home</div>
@@ -91,25 +105,28 @@ h1 { margin: 0 0 6px; font: 700 22px Manrope, sans-serif; }
       <div class="ri kid"><span class="face" style="background:#ffb547">K</span>Kids</div>
     </aside>
     <section class="content">
-      <div class="meta" style="position:relative;z-index:1"><span class="match">Ages 4–7</span><span>Read aloud</span><span>12 stories</span></div>
+      <div class="meta"><span class="match">Ages 4–7</span><span>Read aloud</span><span>12 stories</span></div>
       <h2 class="title story">The Tiny Lighthouse</h2>
       <p class="syn">A small lighthouse keeper learns that the sea sometimes needs a friend to hold the lamp.</p>
       <div class="btns"><button class="btn read">▶ Read</button><button class="btn">More</button></div>
       <div class="row-h story">Story shelf <i>›</i></div>
-      <div class="shelf">
-        <div class="cards" style="align-items:flex-end">
-          <div class="spine" style="--c:#ffd36b;height:9cqw"><span>Pocket Dragons</span></div>
-          <div class="spine" style="--c:#ff9ec7;height:11cqw"><span>Rain Club</span></div>
-          <div class="spine kidfocus" style="--c:#7cf2c1;height:12.4cqw"><span>Sky Fish</span></div>
-          <div class="spine" style="--c:#6bd6ff;height:8.6cqw"><span>Tiny Engines</span></div>
-          <div class="spine" style="--c:#c79bff;height:10.4cqw"><span>Paper Moon</span></div>
-          <div class="spine" style="--c:#ffb547;height:9.6cqw"><span>Little Comet</span></div>
+      <div class="shelf-wrap" style="margin-left:0;width:100%">
+        <div class="books" style="width:100%">
+          <div class="book" style="--c:#ffd36b;--ink:#2a1d05;--band:rgba(42,29,5,.35);width:4.2cqw;height:9cqw"><span class="t">Pocket Dragons</span><span class="sym"></span></div>
+          <div class="book" style="--c:#ff9ec7;--ink:#3a0f22;--band:rgba(58,15,34,.3);width:3.6cqw;height:11.4cqw"><span class="t">Rain Club</span><span class="sym"></span></div>
+          <div class="book pulled" style="--c:#7cf2c1;--ink:#0b2a1e;--band:rgba(11,42,30,.3);width:4.8cqw;height:12.6cqw"><span class="t">Sky Fish</span><span class="sym"></span><span class="rib"></span></div>
+          <div class="book" style="--c:#6bd6ff;--ink:#062a3a;--band:rgba(6,42,58,.3);width:3.2cqw;height:8.4cqw"><span class="t">Tiny Engines</span><span class="sym"></span></div>
+          <div class="book" style="--c:#c79bff;--ink:#2a0f3a;--band:rgba(42,15,58,.3);width:4cqw;height:10.6cqw"><span class="t">Paper Moon</span><span class="sym"></span></div>
+          <div class="book" style="--c:#ffb547;--ink:#3a2005;--band:rgba(58,32,5,.3);width:3.4cqw;height:9.6cqw"><span class="t">Little Comet</span><span class="sym"></span></div>
+          <div class="book lean" style="--c:#ff7a6b;--ink:#3a0c06;--band:rgba(58,12,6,.3);width:3.8cqw;height:10cqw"><span class="t">Long Shift</span><span class="sym"></span></div>
+          <div class="stack" style="margin-left:1cqw"><i style="--c:#ffd36b;--w:5cqw"></i><i style="--c:#7cf2c1;--w:4.4cqw"></i><i style="--c:#c79bff;--w:4.8cqw"></i></div>
         </div>
+        <div class="plank" style="width:100%"></div>
       </div>
     </section>
-    <div class="hint">Big focus rings · Read starts the story</div>
+    <div class="hint">Pulled book has a ribbon · Read starts the story</div>
   </div>
-  <div class="caption">Books stand on a shelf and the focused book slides out a little. The Play button becomes a round "Read" button, and the title uses a rounded face. Colours are kept to a few warm book spines, so the red Netflix accent stays for the active rail item and the progress bar.</div>
+  <div class="caption">The shelf has a wooden back panel, a lit top edge and a shadowed plank. Spines are different heights and widths, with coloured bands, a small emblem and a title. The focused book slides forward, with a red ribbon, so it's clear which one you'll open. A short stack sits at the end of the shelf.</div>
 
   <div class="label">Kids · Bedtime variant (after 7 pm)</div>
   <div class="screen">
@@ -135,9 +152,9 @@ h1 { margin: 0 0 6px; font: 700 22px Manrope, sans-serif; }
     </section>
     <div class="hint">After 7 pm the hero dims to night and shows a timer</div>
   </div>
-  <div class="caption">After a set time the hero dims into a night sky with a moon. The timer ring shows the time left, and the rows offer short stories only. It's a quieter version of the same screen.</div>
+  <div class="caption">After a set time the hero dims into a night sky with a moon. The timer ring shows the time left, and the rows offer short stories only.</div>
 
-  <div class="label">Animation · Pencil to colour</div>
+  <div class="label">Animation · Sketchbook</div>
   <div class="screen">
     <div class="hero-bg" style="background: radial-gradient(90% 80% at 70% 30%, #2a3650 0%, #151a26 45%, #0b0b0c 85%);"></div>
     <aside class="rail">
@@ -153,18 +170,28 @@ h1 { margin: 0 0 6px; font: 700 22px Manrope, sans-serif; }
       <h2 class="title">Paper Moon</h2>
       <p class="syn">A folded paper moon leaves its night sky and goes looking for the colours it lost.</p>
       <div class="btns"><button class="btn play"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 4l14 8-14 8z" fill="#000"/></svg>Play</button></div>
-      <div class="row-h">Pencil to colour <i>›</i></div>
-      <div class="cards">
-        <div class="pcard line" style="--a:#555;--b:#222"><div class="art"></div><div class="lbl">Tin Kingdom</div></div>
-        <div class="pcard colour" style="--a:#7ca6ff;--b:#1b2a55"><div class="art"></div><div class="lbl">Paper Moon</div></div>
-        <div class="pcard line" style="--a:#666;--b:#2a2a2a"><div class="art"></div><div class="lbl">Little Comet</div></div>
-        <div class="pcard line" style="--a:#666;--b:#2a2a2a"><div class="art"></div><div class="lbl">Orchard Run</div></div>
+      <div class="row-h">Sketchbook <i>›</i></div>
+      <div class="reel">
+        <div class="paper on">
+          <span class="pin"></span>
+          <svg viewBox="0 0 160 90" class="sketch" fill="none" stroke="#2b2b2b" stroke-width="1.2" stroke-linecap="round"><path d="M30 70 Q60 40 90 62 T150 60"/><path d="M40 30 a16 16 0 1 0 0.1 0"/><path d="M118 18 l3 6 6 1-5 4 1 6-5-3-5 3 1-6-5-4 6-1z"/></svg>
+          <svg viewBox="0 0 160 90" class="colour" preserveAspectRatio="none"><rect width="160" height="90" fill="#1b2a55"/><path d="M0 90 L0 70 Q40 40 80 62 T160 58 L160 90z" fill="#2c4d8a"/><circle cx="48" cy="30" r="14" fill="#fff3d6"/><path d="M118 14 l3 6 6 1-5 4 1 6-5-3-5 3 1-6-5-4 6-1z" fill="#ffd36b"/></svg>
+          <div class="cap">Paper Moon</div>
+        </div>
+        <div class="paper"><span class="pin"></span>
+          <svg viewBox="0 0 160 90" class="sketch" fill="none" stroke="#2b2b2b" stroke-width="1.2" stroke-linecap="round"><path d="M10 80 L60 30 L110 80"/><path d="M90 20 l12 0 M96 14 l6 6"/><circle cx="130" cy="30" r="8"/></svg>
+          <div class="cap">Tin Kingdom</div>
+        </div>
+        <div class="paper"><span class="pin"></span>
+          <svg viewBox="0 0 160 90" class="sketch" fill="none" stroke="#2b2b2b" stroke-width="1.2" stroke-linecap="round"><path d="M20 70 q20-30 40 0 t40 0"/><path d="M100 30 q10-12 20 0"/><path d="M120 60 l12 -18 l12 18"/></svg>
+          <div class="cap">Little Comet</div>
+        </div>
       </div>
-      <div class="strip-bar"><i class="done" style="flex:4"></i><i class="done" style="flex:2"></i><i style="flex:5"></i><i style="flex:2"></i></div>
+      <div class="flip"><span>Flip</span><div class="pages"><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div><span>Frame 2 of 5</span></div>
     </section>
-    <div class="hint">Focused card fills with colour</div>
+    <div class="hint">The focused sheet is pinned, then coloured in</div>
   </div>
-  <div class="caption">Cards start as pencil line art and fill with colour when focused. The red underline on the focused card is the pencil stroke, and the progress bar is a strip of frames.</div>
+  <div class="caption">Cards are paper sheets pinned to a board. Each starts as pencil line art, and the focused one is coloured in with a wipe. A flip-book strip shows where you are in the sequence.</div>
 
   <div class="label">Animation · Storyboard row</div>
   <div class="screen">
@@ -189,6 +216,6 @@ h1 { margin: 0 0 6px; font: 700 22px Manrope, sans-serif; }
     </section>
     <div class="hint">Panels are stills with frame numbers and captions</div>
   </div>
-  <div class="caption">Each row is a storyboard: stills with panel numbers and speech-bubble captions, with a thin white border like a drawn panel. Scenes read as a story sequence rather than a catalogue.</div>
+  <div class="caption">Each row is a storyboard: stills with panel numbers and speech-bubble captions, with a thin white border like a drawn panel.</div>
 </body>
 </html>

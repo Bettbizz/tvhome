@@ -261,3 +261,10 @@ Ideas only, nothing built yet. Each keeps the Netflix layout (dark rail, hero, r
 - Visuals for the Kids and Animation ideas: `docs/designs/kids-animation-ideas.html`. Published (private): https://claude.ai/artifact/6yoP5t7Tug8mrjdAgXGXEo
 - Four frames, all in the Netflix layout: Kids storybook shelves, Kids bedtime variant, Animation pencil-to-colour, and Animation storyboard row.
 - Untested: the storybook and bedtime frames need checking for legibility at TV distance. The rounded font is "Baloo 2" from Google Fonts.
+
+## Round 7 revision: shelf and sketchbook (2026-12-16)
+- Kids shelf rebuilt as a wooden shelf: a dark wood back panel, a lit top edge, a shadowed plank, and spines of different heights and widths with coloured bands and emblems. The focused book slides forward with a red ribbon, and a short stack sits at the end.
+- Animation rebuilt as a sketchbook: paper sheets pinned to a board. Each starts as pencil line art. The focused sheet is coloured in with a wipe, and a flip-book strip shows the position in the sequence.
+- Storyboard row kept as the third Animation option.
+- File: `docs/designs/kids-animation-ideas.html`. Published (version 2, private): https://claude.ai/artifact/6yoP5t7Tug8mrjdAgXGXEo
+- Untested: how legible the spine titles are at TV distance, and whether the pinned-sheet colour wipe is smooth enough on the Vitron.
