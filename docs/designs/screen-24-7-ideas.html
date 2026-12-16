@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>24/7 screen ideas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
+<style>
+:root { color-scheme: dark; --bg: #0b0b0c; --fg: #fff; --mut: #b3b3b3; --red: #e50914; --line: rgba(255,255,255,.12); }
+* { box-sizing: border-box; }
+body { margin: 0; background: #050505; color: var(--fg); font-family: Manrope, system-ui, sans-serif; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { margin: 0 0 6px; font: 700 22px Manrope, sans-serif; }
+.lede { margin: 0 0 26px; color: #9a9a9a; font-size: 14px; max-width: 70ch; }
+.idea { max-width: 1180px; margin: 36px auto 10px; }
+.idea h2 { margin: 0 0 4px; font: 800 17px Manrope, sans-serif; }
+.idea p { margin: 0 0 12px; color: #9a9a9a; font-size: 13px; line-height: 1.5; }
+.screen { position: relative; width: 100%; max-width: 1180px; margin: 0 auto; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--bg); container-type: inline-size; box-shadow: 0 24px 60px rgba(0,0,0,.6), inset 0 0 0 1px var(--line); }
+.rail { position: absolute; left: 0; top: 0; bottom: 0; width: 8cqw; background: rgba(12,12,14,.95); z-index: 3; display: flex; flex-direction: column; align-items: center; padding: 3cqw 0; gap: 2cqw; }
+.logo { width: 4cqw; height: 4cqw; border-radius: .8cqw; border: .25cqw solid rgba(255,255,255,.85); display: flex; align-items: center; justify-content: center; font: 800 2.2cqw Manrope, sans-serif; color: var(--red); }
+.rl { font: 700 1.3cqw Manrope, sans-serif; color: var(--mut); position: relative; }
+.rl.on { color: var(--fg); }
+.rl.on::before { content: ""; position: absolute; left: -2.8cqw; top: -.6cqw; bottom: -.6cqw; width: .3cqw; background: var(--red); }
+.seg { position: absolute; left: 10cqw; top: 5cqh; display: flex; gap: .6cqw; z-index: 4; }
+.seg button { border: 0; border-radius: 999px; padding: .9cqh 1.6cqw; font: 700 1.7cqw Manrope, sans-serif; background: rgba(255,255,255,.08); color: var(--mut); cursor: pointer; }
+.seg button.on { background: #fff; color: #000; }
+.stage { position: absolute; left: 10cqw; right: 3cqw; top: 17cqh; bottom: 5cqh; z-index: 2; }
+
+/* Shared tiles */
+.wt { position: relative; border-radius: .8cqw; background: linear-gradient(150deg, color-mix(in srgb, var(--a) 32%, #0b0b0c), #0b0b0c 80%); box-shadow: inset 0 0 0 .1cqw rgba(255,255,255,.08); padding: 1.2cqw; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; min-width: 0; }
+.badge { position: absolute; left: 1.2cqw; top: 1.2cqw; font: 800 1.2cqw Manrope, sans-serif; background: var(--a); color: #0b0b0c; border-radius: .3cqw; padding: .2cqw .6cqw; }
+.badge.live { background: var(--red); color: #fff; }
+.tt { font: 800 2cqw Manrope, sans-serif; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ss { font: 600 1.4cqw Manrope, sans-serif; color: var(--mut); margin-top: .3cqw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.streams { display: flex; gap: .6cqw; margin-top: .8cqw; flex-wrap: wrap; }
+.streams span { font: 700 1.2cqw Manrope, sans-serif; border-radius: 999px; padding: .3cqw .8cqw; background: rgba(255,255,255,.12); color: #fff; }
+.bar { height: .3cqw; background: rgba(255,255,255,.18); margin-top: .9cqw; border-radius: .2cqw; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--a); }
+
+/* 1 Broadcast Wall */
+.wall { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 1fr; gap: 1.2cqw; height: 100%; }
+
+/* 2 Guide timeline */
+.tl { position: relative; display: flex; flex-direction: column; gap: .8cqw; height: 100%; }
+.trow { flex: 1; display: flex; align-items: center; gap: 1cqw; min-height: 0; }
+.tname { flex: 0 0 15cqw; font: 700 1.5cqw Manrope, sans-serif; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tblocks { flex: 1; display: flex; gap: .4cqw; height: 100%; }
+.blk { flex: 1; border-radius: .4cqw; background: #171a22; padding: .6cqw .8cqw; font: 600 1.2cqw Manrope, sans-serif; color: var(--mut); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: flex; align-items: center; }
+.blk.on { background: color-mix(in srgb, var(--a) 28%, #171a22); color: #fff; box-shadow: inset 0 0 0 .15cqw var(--a); }
+.now { position: absolute; top: 0; bottom: 0; left: 34cqw; width: .25cqw; background: var(--red); }
+
+/* 3 Hero preview */
+.hero2 { display: flex; gap: 2.4cqw; height: 100%; }
+.hp { flex: 1.3; position: relative; border-radius: 1cqw; background: linear-gradient(150deg, color-mix(in srgb, var(--a) 40%, #0b0b0c), #0b0b0c 75%); padding: 2.2cqw; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+.hp h3 { margin: 0; font: 800 4cqw Manrope, sans-serif; color: #fff; }
+.hp p { margin: .6cqw 0 1.6cqw; font: 600 1.7cqw Manrope, sans-serif; color: #d0d0d0; }
+.chip { display: inline-block; margin-right: .8cqw; border-radius: 999px; padding: .7cqw 1.6cqw; font: 700 1.5cqw Manrope, sans-serif; background: #fff; color: #000; }
+.chip.g { background: rgba(255,255,255,.14); color: #fff; }
+.hl { flex: 1; display: flex; flex-direction: column; gap: 1cqw; overflow: hidden; }
+.li { padding: 1.2cqw 1.4cqw; border-radius: .6cqw; background: #15171f; font: 700 1.7cqw Manrope, sans-serif; color: var(--mut); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.li.on { background: #fff; color: #000; }
+
+/* 4 Card deck */
+.deck { position: relative; height: 100%; }
+.dc { position: absolute; top: 10%; width: 30cqw; height: 66%; border-radius: 1.2cqw; background: linear-gradient(160deg, color-mix(in srgb, var(--a) 45%, #0b0b0c), #0b0b0c 85%); box-shadow: 0 2cqw 4cqw rgba(0,0,0,.6); padding: 2cqw; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; transition: transform .5s; }
+.dc .tt { font-size: 2.6cqw; white-space: normal; }
+
+/* 5 Multiview */
+.mv { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 1cqw; height: 100%; }
+.mv .wt { padding: 1.4cqw; }
+</style>
+</head>
+<body>
+  <h1>24/7 screen ideas</h1>
+  <p class="lede">Five layouts for the 24/7 screen. Each one has three switchers at the top: Pluto 24/7 (channels that run all day), Live TV (linear channels now on air), and Sports (live matches, each with its own stream options). Click a switcher to change the screen. In the hero layout, click an item on the right to preview it.</p>
+  <div id="root"></div>
+
+<script>
+const DATA = {
+  pluto: [
+    { t: 'Comedy 24/7', s: 'Late Desk Laughs', p: 40, b: '24/7', a: '#ffb547' },
+    { t: 'Crime 24/7', s: 'Harbour Case Files', p: 65, b: '24/7', a: '#ff7a6b' },
+    { t: 'Kids 24/7', s: 'Pocket Dragons', p: 20, b: '24/7', a: '#ffd36b' },
+    { t: 'Cooking 24/7', s: 'Pan & Fire', p: 80, b: '24/7', a: '#7cf2c1' },
+    { t: 'Westerns 24/7', s: 'Dust Road', p: 50, b: '24/7', a: '#c79bff' },
+    { t: 'Reality 24/7', s: 'The Long Table', p: 30, b: '24/7', a: '#6bd6ff' }
+  ],
+  live: [
+    { t: 'News 24', s: 'Evening Briefing', p: 55, b: 'LIVE', a: '#ff7a6b' },
+    { t: 'Music Hub', s: 'Night Set', p: 35, b: 'LIVE', a: '#c79bff' },
+    { t: 'Sports One', s: 'Replay: Vale vs Hill', p: 70, b: 'LIVE', a: '#7cf2c1' },
+    { t: 'Harbour FM', s: 'Morning Talk', p: 25, b: 'LIVE', a: '#6bd6ff' },
+    { t: 'Docs Now', s: 'The Salt Coast', p: 60, b: 'LIVE', a: '#ffb547' },
+    { t: 'Cinema Live', s: 'The Quiet Hour', p: 45, b: 'LIVE', a: '#ffd36b' }
+  ],
+  sports: [
+    { t: 'Harbour FC vs Lake Town', s: "67' · 2–1", p: 67, b: 'LIVE', a: '#46d369', st: ['Stream 1 · HD English', 'Stream 2 · Spanish'] },
+    { t: 'Red Rovers vs Blue Tide', s: "12' · 0–0", p: 12, b: 'LIVE', a: '#ff7a6b', st: ['Stream 1 · HD English', 'Stream 2 · Portuguese'] },
+    { t: 'North Ridge vs South Quay', s: 'Half time · 0–0', p: 50, b: 'HT', a: '#ffb547', st: ['Stream 1 · HD English'] },
+    { t: 'Vale United vs Hill City', s: 'Starts 21:30', p: 0, b: '21:30', a: '#6bd6ff', st: ['Stream 1 · HD English', 'Stream 2 · Spanish'] }
+  ]
+};
+const MODES = [['pluto', 'Pluto 24/7'], ['live', 'Live TV'], ['sports', 'Sports']];
+const IDEAS = [
+  { n: 'Broadcast Wall', d: 'A wall of live tiles. Each tile is a channel or match with its current title and progress. Simple to scan, and the strongest for sports, where every match sits on one screen.', r: 'wall' },
+  { n: 'Guide Timeline', d: 'A TV guide. Each row is a channel or match, and blocks run along time with a red now-line. Good for linear TV, where the viewer thinks in schedules.', r: 'tl' },
+  { n: 'Hero Preview', d: 'A large preview on the left with its stream choices, and a list on the right. Selecting an item updates the preview. This keeps the Netflix feel and suits one match at a time.', r: 'hero' },
+  { n: 'Card Deck', d: 'A deck of cards with the focused one in front. Moving the focus fans the deck. It is playful and has a physical feel, so it suits kids as well as adults.', r: 'deck' },
+  { n: 'Multiview', d: 'Four live panes at once. Focus opens one full screen. For sports this is the best layout: four matches are watched side by side, each with its stream options.', r: 'multi' }
+];
+const state = IDEAS.map(() => ({ m: 'pluto', sel: 0 }));
+
+function tileHTML(it) {
+  return `<div class="wt" style="--a:${it.a}"><span class="badge ${it.b === 'LIVE' ? 'live' : ''}">${it.b}</span><div class="tt">${it.t}</div><div class="ss">${it.s}</div>${it.st ? `<div class="streams">${it.st.map(x => `<span>${x}</span>`).join('')}</div>` : ''}<div class="bar"><i style="width:${it.p}%"></i></div></div>`;
+}
+
+const RENDER = {
+  wall: (st) => `<div class="wall">${DATA[st.m].map(tileHTML).join('')}</div>`,
+  tl: (st) => `<div class="tl">${DATA[st.m].map(it => `<div class="trow" style="--a:${it.a}"><div class="tname">${it.t}</div><div class="tblocks"><div class="blk on">${it.s}</div><div class="blk">Next</div><div class="blk">Later</div></div></div>`).join('')}<div class="now"></div></div>`,
+  hero: (st) => {
+    const it = DATA[st.m][st.sel];
+    const chips = it.st ? it.st.map((x, j) => `<span class="chip ${j ? 'g' : ''}">${x}</span>`).join('') : '<span class="chip">Watch now</span>';
+    return `<div class="hero2"><div class="hp" style="--a:${it.a}"><span class="badge ${it.b === 'LIVE' ? 'live' : ''}" style="position:absolute;left:2.2cqw;top:2.2cqw;background:${it.b === 'LIVE' ? '' : it.a}">${it.b}</span><h3>${it.t}</h3><p>${it.s}</p><div>${chips}</div></div><div class="hl">${DATA[st.m].map((x, k) => `<div class="li ${k === st.sel ? 'on' : ''}" data-s="${k}">${x.t}</div>`).join('')}</div></div>`;
+  },
+  deck: (st) => `<div class="deck">${DATA[st.m].map((it, k) => `<div class="dc" style="--a:${it.a};left:${k * 11}cqw;transform:scale(${(1 - k * 0.06).toFixed(2)});z-index:${10 - k};opacity:${Math.max(0.35, 1 - k * 0.13).toFixed(2)}"><span class="badge ${it.b === 'LIVE' ? 'live' : ''}">${it.b}</span><div class="tt">${it.t}</div><div class="ss">${it.s}</div>${it.st ? `<div class="streams">${it.st.map(x => `<span>${x}</span>`).join('')}</div>` : ''}<div class="bar"><i style="width:${it.p}%"></i></div></div>`).join('')}</div>`,
+  multi: (st) => `<div class="mv">${DATA[st.m].slice(0, 4).map(tileHTML).join('')}</div>`
+};
+
+function screenHTML(i) {
+  const st = state[i];
+  const seg = MODES.map(([k, l]) => `<button class="${st.m === k ? 'on' : ''}" data-i="${i}" data-m="${k}">${l}</button>`).join('');
+  return `<aside class="rail"><div class="logo">B</div><div class="rl">Home</div><div class="rl">Live TV</div><div class="rl on">24/7</div><div class="rl">Sports</div></aside><div class="seg">${seg}</div><div class="stage" data-i="${i}">${RENDER[IDEAS[i].r](st)}</div>`;
+}
+
+const root = document.getElementById('root');
+IDEAS.forEach((idea, i) => {
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `<div class="idea"><h2>${i + 1} · ${idea.n}</h2><p>${idea.d}</p></div><div class="screen" id="s${i}">${screenHTML(i)}</div>`;
+  root.appendChild(wrap);
+});
+
+function rerender(i) {
+  document.getElementById('s' + i).innerHTML = screenHTML(i);
+}
+
+root.addEventListener('click', (e) => {
+  const m = e.target.closest('[data-m]');
+  if (m) { const i = +m.dataset.i; state[i].m = m.dataset.m; state[i].sel = 0; rerender(i); return; }
+  const s = e.target.closest('[data-s]');
+  if (s) { const i = +s.closest('.stage').dataset.i; state[i].sel = +s.dataset.s; rerender(i); }
+});
+</script>
+</body>
+</html>

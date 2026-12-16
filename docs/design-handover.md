@@ -316,3 +316,34 @@ Ideas only, nothing built yet. Each keeps the Netflix layout (dark rail, hero, r
 - No daytime Kids screen exists yet. The only daytime idea was the shelf, now dropped. A new daytime idea is needed if one is wanted.
 - The caption in `kids-bedtime-v4.html` still says "rating" and "credits". The on-screen content is correct, so this is only a caption fix.
 - Untested: the timer ring and the two rows at TV size, and the night palette on the Vitron. Titles and names are placeholders.
+
+---
+
+# Round 13: 24/7 screen ideas (2026-12-16)
+
+## What was asked
+Five ideas for the 24/7 screen. Each idea has three switchers: **Pluto 24/7**, **Live TV**, and **Sports** (live matches, each with its own stream options). Each idea has a screen for each switcher.
+
+## The five ideas
+1. **Broadcast Wall**: a 3-column grid of live tiles. Good for scanning and for sports, where every match sits on one screen.
+2. **Guide Timeline**: a TV guide with channel or match rows, time blocks, and a red now-line.
+3. **Hero Preview**: a large preview with stream chips on the left, and a list on the right. Selecting an item updates the preview.
+4. **Card Deck**: a fanned deck with the focused card in front. Playful, suits kids too.
+5. **Multiview**: four panes at once. Best for sports, with four matches side by side.
+
+## Where it lives
+- File: `docs/designs/screen-24-7-ideas.html` (single page, no build step).
+- Published (private): https://claude.ai/artifact/K2anY3Jk1AiZbtduqqSGGs (version 1).
+
+## Checked
+- Loaded headless: five screens render, switchers respond, and there are no script errors.
+- The only failed request was Google Fonts, which the sandbox blocks. The page falls back to the system font there.
+
+## Untested
+- Layouts at TV size on the Vitron (text sizes are set in container units, so they should scale, but this has not been seen on the TV).
+- Stream choices for sports are placeholders. Real stream sources are not part of this design, and any source must be licensed.
+- The Hero and Deck layouts were not checked for overlap at phone width.
+
+## Next
+- Pick one or two layouts for each switcher.
+- Decide how the sports streams are chosen (the design shows them as chips; the data source is still open).
