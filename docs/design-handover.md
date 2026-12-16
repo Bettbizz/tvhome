@@ -230,3 +230,29 @@ Requested: make the Bizflix left sidebar more interactive and colourful, and add
 - Animation and Kids sit in the rail beside Live TV.
 - Version 2 of https://claude.ai/artifact/6n8d8zTi9vgegFppWz9CSk. File: `docs/designs/bizflix-sidebar.html`.
 - Untested: whether the labels stay readable on the TV at distance. Bizflix's own code is not in this repo.
+
+---
+
+# Round 7: Kids and Animation screen ideas (2026-12-16)
+
+Ideas only, nothing built yet. Each keeps the Netflix layout (dark rail, hero, rows, red for the active item) and changes the personality.
+
+## Kids
+- **Storybook shelves:** rows look like bookshelves. Cards are book spines with chunky titles. Play is a big round "Read" button.
+- **Bedtime mode:** after a set time the hero dims to deep indigo with a moon, and a "Wind down" row offers short episodes with a countdown ring.
+- **Sticker cards:** cards have die-cut white edges and a small wiggle on focus. Focus targets are bigger than on the adult screens.
+- **Character rail:** rail icons are friendly characters that wave on focus. Labels get bigger.
+
+## Animation
+- **Pencil to colour:** cards start as line art and fill with colour when focused. The red progress bar becomes a pencil underline.
+- **Storyboard row:** stills sit in a storyboard grid with panel numbers and speech-bubble captions.
+- **Motion hero:** the hero has foreground and background layers that shift slightly with focus, like a parallax scene.
+- **Film-strip progress:** the progress bar is a strip of frames, filled left to right.
+
+## Suggested pairing
+- Kids: storybook shelves plus bedtime mode.
+- Animation: pencil-to-colour reveal plus storyboard row.
+
+## Open questions
+- Which ideas to build first?
+- Should Kids use the same rail icons with bigger labels, or the character rail?
