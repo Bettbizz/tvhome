@@ -302,3 +302,17 @@ Ideas only, nothing built yet. Each keeps the Netflix layout (dark rail, hero, r
 - File: `docs/designs/kids-bedtime-v4.html`. Published (private): https://claude.ai/artifact/1LsStvwcToeLJ8dsBnhy2q
 - Untested: whether the timer ring and the two rows fit at TV size, and whether the dim night palette reads well on the Vitron. Titles and credits are placeholders.
 - Bedtime screen (version 2): the movie-style details are gone. The rating badge is removed, the meta line now reads "Ages 4–7 · Read aloud · 5 min story", and the credits line is "Narrated by Ama Lind". The bedtime screen holds stories and lullabies only, with no movie or series titles.
+
+---
+
+# Round 12: Kids screen decision (2026-12-16)
+
+## Decision
+- The **Kids screen** is the bedtime variant from the earlier Kids and Animation excerpt, without the storybook shelf. The shelf idea is dropped.
+- File: `docs/designs/kids-bedtime-v4.html` (story-only, version 2). Published (private): https://claude.ai/artifact/1LsStvwcToeLJ8dsBnhy2q
+- It has a night backdrop with a moon and stars, story facts (age, length, "Read aloud"), the title, a synopsis, a narrator credit, a timer ring with the lights-out time, a "Read" button, and two rows: short stories and lullabies.
+
+## Open items
+- No daytime Kids screen exists yet. The only daytime idea was the shelf, now dropped. A new daytime idea is needed if one is wanted.
+- The caption in `kids-bedtime-v4.html` still says "rating" and "credits". The on-screen content is correct, so this is only a caption fix.
+- Untested: the timer ring and the two rows at TV size, and the night palette on the Vitron. Titles and names are placeholders.
