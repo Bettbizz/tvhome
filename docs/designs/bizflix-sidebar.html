@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bizflix sidebar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root { color-scheme: dark; --bg: #0c0d11; --panel: #101218; --fg: #f3f1ec; --mut: #8a8f99; --line: rgba(243,241,236,.10); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: Manrope, system-ui, sans-serif; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { margin: 0 0 6px; font: 500 22px Unbounded, sans-serif; }
+.lede { margin: 0 0 22px; color: var(--mut); font-size: 14px; max-width: 70ch; }
+.screen { position: relative; width: 100%; max-width: 1180px; margin: 0 auto; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: var(--bg); container-type: inline-size; box-shadow: 0 24px 60px rgba(0,0,0,.5), inset 0 0 0 1px var(--line); --c: #ffb547; }
+
+/* Sidebar: expands when focused, shrinks to icons when focus is in the content */
+.side { position: absolute; left: 0; top: 0; bottom: 0; width: 24%; padding: 5% 3%; background: var(--panel); box-shadow: inset -1px 0 0 var(--line); transition: width .5s cubic-bezier(.2,.8,.2,1); z-index: 2; }
+.side.slim { width: 8%; }
+.brand { font: 700 4.2cqw Unbounded, sans-serif; letter-spacing: -.01em; margin: 0 0 6cqw 1.4cqw; white-space: nowrap; overflow: hidden; }
+.brand em { font-style: normal; color: var(--c); transition: color .4s; }
+.side.slim .brand { font-size: 0; }
+.side.slim .brand::before { content: "B"; font: 700 4.2cqw Unbounded, sans-serif; color: var(--c); }
+.nav { position: relative; display: flex; flex-direction: column; gap: 1.4cqw; }
+.focus-pill { position: absolute; left: 0; right: 0; height: 6.4cqw; border-radius: 1.4cqw; background: color-mix(in srgb, var(--c) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent); transition: top .5s cubic-bezier(.2,.8,.2,1), height .5s cubic-bezier(.2,.8,.2,1), background .4s, box-shadow .4s; pointer-events: none; }
+.item { position: relative; z-index: 1; display: flex; align-items: center; gap: 2cqw; height: 6.4cqw; padding: 0 1.6cqw; border: 0; border-radius: 1.4cqw; background: transparent; color: var(--mut); font: 600 2.3cqw Manrope, sans-serif; cursor: pointer; text-align: left; white-space: nowrap; transition: color .3s; }
+.item .ic { flex: 0 0 auto; width: 3.6cqw; height: 3.6cqw; border-radius: 1cqw; display: flex; align-items: center; justify-content: center; font-size: 1.9cqw; color: #0c0d11; background: var(--ic); opacity: .55; transition: opacity .3s, transform .4s cubic-bezier(.2,.8,.2,1); }
+.item .lbl { overflow: hidden; transition: opacity .3s; }
+.item .count { margin-left: auto; font: 500 1.8cqw "JetBrains Mono", monospace; color: var(--mut); }
+.item.on { color: var(--fg); }
+.item.on .ic { opacity: 1; transform: scale(1.08); }
+.side.slim .lbl, .side.slim .count { opacity: 0; width: 0; }
+.side.slim .item { padding: 0 1.2cqw; }
+
+/* Main content: a preview of the focused category, with a colour wash that follows it */
+.main { position: absolute; left: 24%; right: 0; top: 0; bottom: 0; padding: 6% 5% 5%; transition: left .5s cubic-bezier(.2,.8,.2,1); background: radial-gradient(70% 60% at 85% 0%, color-mix(in srgb, var(--c) 14%, transparent), transparent 70%); }
+.side.slim ~ .main { left: 8%; }
+.kicker { font: 500 1.9cqw "JetBrains Mono", monospace; letter-spacing: .16em; color: var(--c); text-transform: uppercase; transition: color .4s; }
+.head { margin: 1.4cqw 0 4cqw; font: 700 5.4cqw/1 Unbounded, sans-serif; letter-spacing: -.02em; transition: opacity .3s; }
+.row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2.4cqw; }
+.tile { position: relative; aspect-ratio: 2 / 3; border-radius: 1.6cqw; background: linear-gradient(160deg, color-mix(in srgb, var(--tc) 60%, #0c0d11), #0c0d11 80%); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; transition: transform .45s cubic-bezier(.2,.8,.2,1), box-shadow .45s; }
+.tile span { position: absolute; left: 1.2cqw; bottom: 1.2cqw; right: 1.2cqw; font: 600 1.9cqw Manrope, sans-serif; color: var(--fg); }
+.tile.on { transform: translateY(-.6cqw) scale(1.03); box-shadow: inset 0 0 0 1.5px var(--tc), 0 1.4cqw 4cqw color-mix(in srgb, var(--tc) 30%, transparent); }
+.hint { position: absolute; right: 5%; bottom: 4%; font: 500 1.8cqw "JetBrains Mono", monospace; color: var(--mut); }
+.content-focus .side { width: 8%; }
+.content-focus .side .lbl, .content-focus .side .count { opacity: 0; width: 0; }
+.content-focus .main { left: 8%; }
+</style>
+</head>
+<body>
+  <h1>Bizflix sidebar</h1>
+  <p class="lede">A sidebar with colour per section and a focus pill that slides between items. Arrow keys move the focus. Right moves into the content, and Left returns to the sidebar. The sidebar shrinks to icons while you're in the content. Animation and Kids are the two new sections.</p>
+
+  <div class="screen" id="screen">
+    <aside class="side" id="side">
+      <div class="brand">Bizf<em>lix</em></div>
+      <nav class="nav" id="nav" role="list">
+        <div class="focus-pill" id="pill"></div>
+      </nav>
+    </aside>
+    <section class="main">
+      <div class="kicker" id="kicker">Home</div>
+      <h2 class="head" id="head">Trending now</h2>
+      <div class="row" id="row"></div>
+      <div class="hint">↑ ↓ sections · → content · ← sidebar · Enter open</div>
+    </section>
+  </div>
+
+<script>
+const SECTIONS = [
+  { name: 'Home',      ic: '⌂', c: '#ffb547', n: 24, titles: ['The Quiet Hour','Night Signal','Low Orbit','Harbour Lights'] },
+  { name: 'Movies',    ic: '▣', c: '#7ca6ff', n: 418, titles: ['Glass Season','Cold Current','Red Parade','Still Water'] },
+  { name: 'Series',    ic: '≡', c: '#ff7a6b', n: 96, titles: ['Episode Four','Tidewater','Long Shift','Last Signal'] },
+  { name: 'Animation', ic: '✦', c: '#7cf2c1', n: 152, titles: ['Paper Moon','Tin Kingdom','Little Comet','Orchard Run'] },
+  { name: 'Kids',      ic: '☺', c: '#ffd36b', n: 88, titles: ['Pocket Dragons','Rain Club','Sky Fish','Tiny Engines'] },
+  { name: 'Live TV',   ic: '◉', c: '#6bd6ff', n: 3, titles: ['Music Hub','Harbour FM','News 24','Sports One'] },
+  { name: 'My List',   ic: '♡', c: '#c79bff', n: 12, titles: ['The Quiet Hour','Cold Current','Tidewater','Paper Moon'] }
+];
+const screen = document.getElementById('screen');
+const side = document.getElementById('side');
+const nav = document.getElementById('nav');
+const pill = document.getElementById('pill');
+const row = document.getElementById('row');
+let fi = 0, ti = 0, inContent = false;
+
+SECTIONS.forEach((s, k) => {
+  const b = document.createElement('button');
+  b.className = 'item';
+  b.setAttribute('role', 'listitem');
+  b.style.setProperty('--ic', s.c);
+  b.innerHTML = `<span class="ic">${s.ic}</span><span class="lbl">${s.name}</span><span class="count">${s.n}</span>`;
+  b.addEventListener('mouseenter', () => focusNav(k));
+  b.addEventListener('click', () => { focusNav(k); inContent = true; focusContent(0); });
+  nav.appendChild(b);
+});
+
+function focusNav(k) {
+  fi = Math.max(0, Math.min(SECTIONS.length - 1, k));
+  const items = [...nav.querySelectorAll('.item')];
+  items.forEach((el, i) => el.classList.toggle('on', i === fi));
+  const el = items[fi];
+  pill.style.top = el.offsetTop + 'px';
+  pill.style.height = el.offsetHeight + 'px';
+  screen.style.setProperty('--c', SECTIONS[fi].c);
+  renderMain();
+}
+
+function renderMain() {
+  const s = SECTIONS[fi];
+  document.getElementById('kicker').textContent = s.name;
+  document.getElementById('head').textContent = s.name === 'Home' ? 'Trending now' : 'Popular in ' + s.name;
+  row.innerHTML = '';
+  for (let i = 0; i < 8; i++) {
+    const t = document.createElement('div');
+    t.className = 'tile';
+    const tint = SECTIONS[(fi + i) % SECTIONS.length].c;
+    t.style.setProperty('--tc', tint);
+    t.innerHTML = `<span>${s.titles[i % s.titles.length]}</span>`;
+    row.appendChild(t);
+  }
+  focusContent(ti);
+}
+
+function focusContent(k) {
+  const tiles = [...row.children];
+  if (!tiles.length) return;
+  ti = Math.max(0, Math.min(tiles.length - 1, k));
+  tiles.forEach((el, i) => el.classList.toggle('on', inContent && i === ti));
+}
+
+function setContent(on) {
+  inContent = on;
+  screen.classList.toggle('content-focus', on);
+  side.classList.toggle('slim', on);
+  focusContent(ti);
+}
+
+addEventListener('keydown', (e) => {
+  if (!inContent) {
+    if (e.key === 'ArrowDown') { focusNav(fi + 1); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { focusNav(fi - 1); e.preventDefault(); }
+    else if (e.key === 'ArrowRight' || e.key === 'Enter') { setContent(true); e.preventDefault(); }
+  } else {
+    if (e.key === 'ArrowRight') { focusContent(ti + 1); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft') {
+      if (ti % 4 === 0) setContent(false); else focusContent(ti - 1);
+      e.preventDefault();
+    }
+    else if (e.key === 'ArrowDown') { focusContent(ti + 4); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { focusContent(ti - 4); e.preventDefault(); }
+  }
+});
+
+focusNav(0);
+</script>
+</body>
+</html>

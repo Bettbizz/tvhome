@@ -194,3 +194,32 @@ Parked, not chosen: the first paused-player set (`docs/designs/player-options.ht
 - Metadata source for movie details.
 - Live buffer or rewind window for channels.
 - Everything has only been checked as web mock-ups, not at TV size.
+
+---
+
+# Round 6: Bizflix sidebar (2026-12-16)
+
+Requested: make the Bizflix left sidebar more interactive and colourful, and add Animation and Kids sections.
+
+## What was done
+- `docs/designs/bizflix-sidebar.html`: a web mock-up of the sidebar and the content beside it. Also published (private): https://claude.ai/artifact/6n8d8zTi9vgegFppWz9CSk
+  - Each section has its own accent colour (icon tile and focus pill). Nav sections: Home, Movies, Series, **Animation** (new), **Kids** (new), Live TV, My List.
+  - A focus pill slides between items.
+  - The content preview changes colour with the section, and its tiles take the section tints.
+  - Right moves into the content, and Left returns to the sidebar. The sidebar shrinks to icons while the content has focus.
+  - Mouse: hover focuses, click opens the section.
+
+## Where it lives
+- `docs/designs/bizflix-sidebar.html`: one file.
+- Branch: `design-handover`. Not merged into `main`.
+
+## What is untested
+- Web mock-up only. Bizflix's own code is not in this repo, so this design can't be applied to the Bizflix app from here.
+- Section counts and titles are placeholders.
+- The colour set is one per section, kept muted. Check it reads well on the TV at distance.
+- Remote focus behaviour is only a keyboard-equivalent mock.
+
+## What's next
+1. Confirm the palette and the section order.
+2. Get Bizflix's source (or its developer) before any change to the real sidebar. The launcher's Orbit and Dossier work doesn't touch Bizflix.
+3. Decide whether Animation and Kids are separate sections or filters inside Movies and Series.
