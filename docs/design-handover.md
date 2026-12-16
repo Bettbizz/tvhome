@@ -301,3 +301,4 @@ Ideas only, nothing built yet. Each keeps the Netflix layout (dark rail, hero, r
 - The bedtime screen now has the same structure as the other Kids and Animation screens: a night backdrop with a moon and stars, story information (age, length, rating), the title, a synopsis, credits, a wind-down timer ring with the lights-out time, and two rows (short stories with progress, and lullabies).
 - File: `docs/designs/kids-bedtime-v4.html`. Published (private): https://claude.ai/artifact/1LsStvwcToeLJ8dsBnhy2q
 - Untested: whether the timer ring and the two rows fit at TV size, and whether the dim night palette reads well on the Vitron. Titles and credits are placeholders.
+- Bedtime screen (version 2): the movie-style details are gone. The rating badge is removed, the meta line now reads "Ages 4–7 · Read aloud · 5 min story", and the credits line is "Narrated by Ama Lind". The bedtime screen holds stories and lullabies only, with no movie or series titles.
