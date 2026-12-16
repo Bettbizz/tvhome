@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kids and Animation, v3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Baloo+2:wght@600;800&family=Anybody:wdth,wght@50..150,100..900&display=swap">
+<style>
+:root { color-scheme: dark; --bg: #0b0b0c; --fg: #ffffff; --mut: #b3b3b3; --red: #e50914; --green: #46d369; --line: rgba(255,255,255,.12); }
+* { box-sizing: border-box; }
+body { margin: 0; background: #050505; color: var(--fg); font-family: Manrope, system-ui, sans-serif; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { margin: 0 0 6px; font: 700 22px Manrope, sans-serif; }
+.lede { margin: 0 0 26px; color: #9a9a9a; font-size: 14px; max-width: 70ch; }
+.label { max-width: 1180px; margin: 0 auto 10px; font: 700 12px Manrope, sans-serif; letter-spacing: .14em; color: var(--mut); text-transform: uppercase; }
+.caption { max-width: 1180px; margin: 10px auto 40px; color: #9a9a9a; font-size: 13px; line-height: 1.5; }
+.screen { position: relative; width: 100%; max-width: 1180px; margin: 0 auto; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--bg); container-type: inline-size; box-shadow: 0 24px 60px rgba(0,0,0,.6), inset 0 0 0 1px var(--line); }
+
+/* Backdrop: key art is shown as large soft shapes, dimmed on the left for the text */
+.backdrop { position: absolute; inset: 0; z-index: 0; }
+.backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgba(11,11,12,.92) 6%, rgba(11,11,12,.35) 55%, rgba(11,11,12,.1) 100%), linear-gradient(to top, var(--bg) 8%, transparent 45%); }
+.blob { position: absolute; border-radius: 50%; filter: blur(2.4cqw); }
+
+.rail { position: absolute; left: 0; top: 0; bottom: 0; width: 8cqw; background: linear-gradient(to right, rgba(0,0,0,.85), rgba(16,16,17,.92)); z-index: 3; display: flex; flex-direction: column; align-items: center; padding: 3cqw 0 2.6cqw; gap: 2cqw; }
+.logo { width: 4.2cqw; height: 4.2cqw; border-radius: .8cqw; border: .25cqw solid rgba(255,255,255,.85); display: flex; align-items: center; justify-content: center; font: 800 2.4cqw Manrope, sans-serif; color: var(--red); }
+.ri { position: relative; display: flex; flex-direction: column; align-items: center; gap: .6cqw; color: var(--mut); font: 700 1.3cqw Manrope, sans-serif; }
+.ri svg { width: 2.6cqw; height: 2.6cqw; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ri.on { color: var(--fg); }
+.ri.on::before { content: ""; position: absolute; left: -2.4cqw; top: 0; bottom: 0; width: .3cqw; background: var(--red); border-radius: 1cqw; }
+.ri .face { width: 3.4cqw; height: 3.4cqw; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 800 1.6cqw "Baloo 2", sans-serif; color: #0b0b0c; }
+
+.info { position: absolute; left: 8cqw; top: 9%; width: 48cqw; z-index: 2; }
+.meta { display: flex; flex-wrap: wrap; gap: 1.2cqw; align-items: center; font: 700 1.8cqw Manrope, sans-serif; color: var(--mut); }
+.meta .match { color: var(--green); }
+.meta .rate { border: .15cqw solid rgba(255,255,255,.55); border-radius: .3cqw; padding: .1cqw .5cqw; font-size: 1.5cqw; color: var(--fg); }
+.syn { margin: 1.4cqw 0 0; font-size: 1.9cqw; line-height: 1.45; color: #e5e5e5; max-width: 44cqw; }
+.credits { margin-top: 1.2cqw; font: 500 1.7cqw Manrope, sans-serif; color: var(--mut); }
+.credits b { color: var(--fg); font-weight: 600; }
+.btns { display: flex; gap: 1.2cqw; margin-top: 2cqw; align-items: center; }
+.btn { display: flex; align-items: center; gap: .8cqw; border: 0; border-radius: .6cqw; padding: .9cqw 2cqw; font: 700 1.9cqw Manrope, sans-serif; color: var(--fg); background: rgba(109,109,110,.7); }
+.btn.play { background: #fff; color: #000; }
+.btn.read { border-radius: 999px; padding: 1.1cqw 2.4cqw; background: #ffd36b; color: #2a1d05; font: 800 2.1cqw "Baloo 2", sans-serif; }
+.btn.round { width: 4.6cqw; height: 4.6cqw; padding: 0; justify-content: center; border-radius: 50%; box-shadow: inset 0 0 0 .2cqw rgba(255,255,255,.5); background: rgba(0,0,0,.35); font-size: 2.4cqw; }
+
+.row { position: absolute; left: 8cqw; right: 3cqw; z-index: 2; }
+.row-h { display: flex; align-items: baseline; gap: 1cqw; font: 700 2cqw Manrope, sans-serif; margin-bottom: 1.2cqw; }
+.row-h i { font-style: normal; color: var(--mut); font-size: 1.6cqw; }
+.row-h small { margin-left: auto; font: 600 1.4cqw Manrope, sans-serif; color: var(--mut); }
+.thumbs { display: flex; gap: 1cqw; }
+.thumb { position: relative; flex: 0 0 auto; width: 14cqw; aspect-ratio: 16 / 9; border-radius: .6cqw; overflow: hidden; background: linear-gradient(150deg, var(--a), var(--b)); box-shadow: 0 .6cqw 1.6cqw rgba(0,0,0,.5); }
+.thumb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,.8), transparent 55%); }
+.thumb .t { position: absolute; left: 1cqw; bottom: 1.4cqw; right: 1cqw; z-index: 1; font: 700 1.5cqw Manrope, sans-serif; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thumb .bar { position: absolute; left: 0; right: 0; bottom: 0; height: .3cqw; background: rgba(255,255,255,.25); z-index: 1; }
+.thumb .bar i { display: block; height: 100%; background: var(--red); }
+.thumb.on { outline: .25cqw solid #fff; outline-offset: .3cqw; }
+
+/* Kids: telly sets for the second row */
+.tvs { position: absolute; left: 8cqw; right: 2%; bottom: 10%; display: flex; align-items: flex-end; gap: 1.8cqw; z-index: 2; }
+.tv { position: relative; width: 8.4cqw; height: 7.2cqw; border-radius: 1.2cqw 1.2cqw 1cqw 1cqw; background: var(--c); box-shadow: inset -.3cqw -.3cqw 0 rgba(0,0,0,.2), inset .25cqw .25cqw 0 rgba(255,255,255,.35), 0 .6cqw 1.2cqw rgba(0,0,0,.5); transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+.tv .scr { position: absolute; left: .9cqw; top: .9cqw; right: 2.6cqw; bottom: .9cqw; border-radius: .8cqw; background: radial-gradient(circle at 40% 30%, #2a3050, #0a0c18 75%); display: flex; align-items: center; justify-content: center; text-align: center; font: 800 1.2cqw/1.05 "Baloo 2", sans-serif; color: #fff3d6; padding: .4cqw; overflow: hidden; }
+.tv .knobs { position: absolute; right: .6cqw; top: 2cqw; display: flex; flex-direction: column; gap: .9cqw; }
+.tv .knobs i { display: block; width: 1cqw; height: 1cqw; border-radius: 50%; background: rgba(0,0,0,.35); }
+.tv .ant { position: absolute; left: 50%; top: 0; width: 6cqw; height: 3cqw; transform: translate(-50%, -100%); }
+.tv .ant svg { width: 100%; height: 100%; overflow: visible; }
+.tv.on { transform: translateY(-1.6cqw); }
+.tv.on .scr { background: radial-gradient(circle at 40% 30%, #fff1c9, #f5c96b 70%); color: #2a1d05; box-shadow: 0 0 2.4cqw rgba(255,211,107,.4); }
+.stand { position: absolute; left: 8cqw; right: 0; bottom: 10%; height: 1.6cqw; background: linear-gradient(to bottom, #2a2d3a, #15171f); border-radius: .4cqw; z-index: 1; }
+
+/* Animation: type-led title with a clear, practical hierarchy */
+.title { margin: 1.4cqw 0 0; font: 800 5.4cqw/1 Anybody, sans-serif; font-stretch: 115%; letter-spacing: -.01em; color: var(--fg); }
+.chips { display: flex; gap: .8cqw; margin-top: 1.6cqw; flex-wrap: wrap; }
+.chips span { border-radius: 999px; padding: .5cqw 1.4cqw; font: 600 1.5cqw Manrope, sans-serif; color: var(--mut); box-shadow: inset 0 0 0 1px var(--line); }
+.hint { position: absolute; right: 4%; bottom: 3%; font: 600 1.5cqw Manrope, sans-serif; color: #8a8a8a; z-index: 3; }
+</style>
+</head>
+<body>
+  <h1>Kids and Animation, v3</h1>
+  <p class="lede">Both screens now have the same structure: a backdrop of key art behind the text, movie or series information, a clear set of actions, and two or three rows. Kids keeps the telly row from the last round. Animation is a practical version of the type-led direction.</p>
+
+  <div class="label">Kids · Home</div>
+  <div class="screen">
+    <div class="backdrop">
+      <div class="blob" style="left:58%;top:-10%;width:52cqw;height:52cqw;background:radial-gradient(circle,#ff9ec7 0%,#1b2140 60%);opacity:.5"></div>
+      <div class="blob" style="left:78%;top:40%;width:34cqw;height:34cqw;background:radial-gradient(circle,#ffd36b,transparent 70%);opacity:.35"></div>
+      <div class="blob" style="left:40%;top:60%;width:30cqw;height:30cqw;background:radial-gradient(circle,#6bd6ff,transparent 70%);opacity:.3"></div>
+    </div>
+    <aside class="rail" style="background: linear-gradient(to right, rgba(0,0,0,.8), rgba(14,15,40,.92));">
+      <div class="logo">B</div>
+      <div class="ri"><span class="face" style="background:#ffd36b">S</span>Search</div>
+      <div class="ri on"><span class="face" style="background:#ff9ec7">H</span>Home</div>
+      <div class="ri"><span class="face" style="background:#7cf2c1">B</span>Browse</div>
+      <div class="ri"><span class="face" style="background:#c79bff">A</span>Animation</div>
+      <div class="ri"><span class="face" style="background:#ffb547">K</span>Kids</div>
+    </aside>
+    <div class="info">
+      <div class="meta"><span class="match">Ages 4–7</span><span>2026</span><span>Series · 12 stories</span><span class="rate">G</span></div>
+      <div class="title" style="font:800 6cqw/1 'Baloo 2',sans-serif;font-stretch:100%;color:#fff3d6;margin-top:1.4cqw">Tonight's Telly</div>
+      <p class="syn">Switch on a show and it reads itself aloud, with a new picture for every page.</p>
+      <div class="credits">Read by <b>Ama Lind</b> · Created by <b>D. Osei</b></div>
+      <div class="btns"><button class="btn read">▶ Read</button><button class="btn round">+</button><button class="btn round">i</button></div>
+    </div>
+    <div class="row" style="top:47%">
+      <div class="row-h">Continue reading <i>›</i><small>3 in progress</small></div>
+      <div class="thumbs">
+        <div class="thumb on" style="--a:#3a2a40;--b:#130d18"><span class="t">Pocket Dragons · Ch. 3</span><span class="bar"><i style="width:60%"></i></span></div>
+        <div class="thumb" style="--a:#7a4a2a;--b:#2a1a10"><span class="t">Rain Club</span><span class="bar"><i style="width:25%"></i></span></div>
+        <div class="thumb" style="--a:#2c3d33;--b:#0f1512"><span class="t">Sky Fish</span><span class="bar"><i style="width:80%"></i></span></div>
+      </div>
+    </div>
+    <div class="stand"></div>
+    <div class="tvs">
+      <div class="tv" style="--c:#ffb0c8"><div class="ant"><svg viewBox="0 0 60 30"><path d="M30 30 L10 3 M30 30 L50 3" stroke="#c9ccd6" stroke-width="1.6" fill="none"/></svg></div><div class="scr">Tiny Engines</div><div class="knobs"><i></i><i></i></div></div>
+      <div class="tv on" style="--c:#ffe08a"><div class="ant"><svg viewBox="0 0 60 30"><path d="M30 30 L10 3 M30 30 L50 3" stroke="#fff3d6" stroke-width="1.6" fill="none"/></svg></div><div class="scr">Paper Moon</div><div class="knobs"><i></i><i></i></div></div>
+      <div class="tv" style="--c:#9fe7d0"><div class="ant"><svg viewBox="0 0 60 30"><path d="M30 30 L10 3 M30 30 L50 3" stroke="#c9ccd6" stroke-width="1.6" fill="none"/></svg></div><div class="scr">Little Comet</div><div class="knobs"><i></i><i></i></div></div>
+      <div class="tv" style="--c:#a9c8ff"><div class="ant"><svg viewBox="0 0 60 30"><path d="M30 30 L10 3 M30 30 L50 3" stroke="#c9ccd6" stroke-width="1.6" fill="none"/></svg></div><div class="scr">Orchard Run</div><div class="knobs"><i></i><i></i></div></div>
+    </div>
+    <div class="hint">Focused set switches on · Read opens the story</div>
+  </div>
+  <div class="caption">Backdrop of soft key-art shapes behind the text. Movie information (age, year, type, rating), the title, a synopsis and credits sit on the left. Two rows: continue reading with progress, and telly shows on a stand.</div>
+
+  <div class="label">Animation · Home</div>
+  <div class="screen">
+    <div class="backdrop">
+      <div class="blob" style="left:60%;top:-16%;width:54cqw;height:54cqw;background:radial-gradient(circle,#2c4d8a 0%,#1b2a55 55%,transparent 75%);opacity:.6"></div>
+      <div class="blob" style="left:50%;top:50%;width:26cqw;height:26cqw;background:radial-gradient(circle,#fff3d6,#ffd36b 40%,transparent 70%);opacity:.22"></div>
+      <div class="blob" style="left:84%;top:30%;width:22cqw;height:22cqw;background:radial-gradient(circle,#c79bff,transparent 70%);opacity:.25"></div>
+    </div>
+    <aside class="rail">
+      <div class="logo">B</div>
+      <div class="ri"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Search</div>
+      <div class="ri"><svg viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5V20H14v-5h-4v5H4z"/></svg>Home</div>
+      <div class="ri"><svg viewBox="0 0 24 24"><path d="M3.5 7.5h6l2 2h9v9.5h-17z"/></svg>Browse</div>
+      <div class="ri on"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Animation</div>
+      <div class="ri"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/></svg>Kids</div>
+    </aside>
+    <div class="info">
+      <div class="meta"><span class="match">96% Match</span><span>2026</span><span>1 h 32 min</span><span class="rate">PG</span></div>
+      <div class="title">Paper Moon</div>
+      <p class="syn">A folded moon leaves its night sky to find the colours it lost along the way.</p>
+      <div class="credits">Directed by <b>R. Ibarra</b> · Voices <b>A. Lind, D. Osei</b></div>
+      <div class="chips"><span>English audio</span><span>Subtitles</span><span>Animation · Family</span></div>
+      <div class="btns"><button class="btn play"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 4l14 8-14 8z" fill="#000"/></svg>Play</button><button class="btn">Resume 1:12</button><button class="btn round">+</button></div>
+    </div>
+    <div class="row" style="top:55%">
+      <div class="row-h">Continue watching <i>›</i><small>2 in progress</small></div>
+      <div class="thumbs">
+        <div class="thumb on" style="--a:#1b2a55;--b:#07090f"><span class="t">Paper Moon</span><span class="bar"><i style="width:58%"></i></span></div>
+        <div class="thumb" style="--a:#3d5a40;--b:#0f1a12"><span class="t">Orchard Run</span><span class="bar"><i style="width:20%"></i></span></div>
+        <div class="thumb" style="--a:#5a2b3a;--b:#1a0a12"><span class="t">Cold Current</span><span class="bar"><i style="width:70%"></i></span></div>
+      </div>
+    </div>
+    <div class="row" style="top:74%">
+      <div class="row-h">New animation this month <i>›</i></div>
+      <div class="thumbs">
+        <div class="thumb" style="--a:#2b3a55;--b:#0d1220"><span class="t">Tin Kingdom</span></div>
+        <div class="thumb" style="--a:#7a4a2a;--b:#2a1a10"><span class="t">Little Comet</span></div>
+        <div class="thumb" style="--a:#2c3d33;--b:#0f1512"><span class="t">Glass Season</span></div>
+      </div>
+    </div>
+    <div class="hint">Play starts from the beginning · Resume picks up at 1:12</div>
+  </div>
+  <div class="caption">Same structure as the Kids screen: backdrop shapes behind the text, a clear meta line (match, year, runtime, rating), the title in Anybody, a synopsis, credits, and practical buttons (Play, Resume with the saved time, add to list). Two rows: continue watching with progress, and new this month.</div>
+
+  <div class="label">Notes</div>
+  <div class="caption" style="margin-top:0">Fonts: Baloo 2 (Kids), Anybody (Animation title), Manrope (text and rail). Backdrops are shapes for now; the real version uses the key art from the trending feed behind the same gradient. All titles, names and ratings are placeholders.</div>
+</body>
+</html>

@@ -289,3 +289,10 @@ Ideas only, nothing built yet. Each keeps the Netflix layout (dark rail, hero, r
   - **Animation:** movie info (1 h 32 min, 7+), Continue watching with progress bars, and Animated originals. The squash-and-stretch title (Anybody) sits on the backdrop.
 - File: `docs/designs/kids-animation-v2.html`. Published (private): https://claude.ai/artifact/WUfgcRLVaCeYimPTat4fgY
 - Untested: the two-row fit on a real TV (the rows are sized to the 16:9 frame and may need tuning), backdrops are placeholders, and the Anybody title on the Vitron.
+
+## Round 10: Kids and Animation v3 (2026-12-16)
+- Both screens now share one structure: a backdrop of key-art shapes behind the text, movie or series information (match or age, year, type, runtime, rating), the title, a synopsis, credits, practical buttons, and two rows.
+- **Kids:** the telly row from round 9 is kept. It sits below a "Continue reading" row with progress bars.
+- **Animation:** the title is set in Anybody. Actions are Play, Resume with the saved time, and add to list. Rows are "Continue watching" and "New animation this month".
+- File: `docs/designs/kids-and-animation-v3.html`. Published (private): https://claude.ai/artifact/JvUGnBQ5Kq77AenuG2wq2i
+- Untested: whether the backdrops read well once real key art replaces the shapes, and whether the two rows fit at TV size without crowding the telly sets. All titles, names and ratings are placeholders.
