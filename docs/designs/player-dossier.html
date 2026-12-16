@@ -7,71 +7,82 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@300;500;700&family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
-:root { color-scheme: dark; --bg: #0c0d11; --panel: #12151c; --fg: #f3f1ec; --mut: #8a8f99; --acc: #ffb547; --line: rgba(243,241,236,.12); }
+:root { color-scheme: dark; --bg: #0c0d11; --fg: #f3f1ec; --mut: #8a8f99; --acc: #ffb547; --live: #ff5c5c; --line: rgba(243,241,236,.12); }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg); font-family: Manrope, system-ui, sans-serif; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: Manrope, system-ui, sans-serif; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 h1 { margin: 0 0 6px; font: 500 22px Unbounded, sans-serif; }
-.lede { margin: 0 0 22px; color: var(--mut); font-size: 14px; max-width: 70ch; }
-.frame { position: relative; width: 100%; max-width: 1180px; margin: 0 auto; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: var(--bg); container-type: inline-size; box-shadow: 0 24px 60px rgba(0,0,0,.5), inset 0 0 0 1px var(--line); }
+.lede { margin: 0 0 28px; color: var(--mut); font-size: 14px; max-width: 70ch; }
+.label { max-width: 1180px; margin: 0 auto 10px; font: 500 12px "JetBrains Mono", monospace; letter-spacing: .14em; color: var(--mut); text-transform: uppercase; }
+.frame { position: relative; width: 100%; max-width: 1180px; margin: 0 auto 40px; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: var(--bg); container-type: inline-size; box-shadow: 0 24px 60px rgba(0,0,0,.5), inset 0 0 0 1px var(--line); }
 
-/* Left: the dossier */
-.info { position: absolute; left: 6%; top: 10%; bottom: 10%; width: 44%; display: flex; flex-direction: column; }
-.kick { font: 500 2.2cqw "JetBrains Mono", monospace; letter-spacing: .18em; color: var(--acc); text-transform: uppercase; }
-.title { margin: 3.2cqw 0 0; font: 700 6.2cqw/0.98 Unbounded, sans-serif; letter-spacing: -.02em; }
-.meta { margin-top: 2.2cqw; font: 500 2.4cqw "JetBrains Mono", monospace; color: var(--mut); letter-spacing: .06em; }
-.tags { margin-top: 2.2cqw; display: flex; gap: 1cqw; flex-wrap: wrap; }
-.tags span { border-radius: 999px; padding: .7cqw 1.6cqw; font: 600 2.1cqw Manrope, sans-serif; color: var(--fg); box-shadow: inset 0 0 0 1px var(--line); }
-.syn { margin: 2.6cqw 0 0; font-size: 2.3cqw; line-height: 1.5; color: #cfd2d8; max-width: 44ch; }
-.dir { margin-top: 2.2cqw; font: 500 2.1cqw "JetBrains Mono", monospace; color: var(--mut); }
-.dir b { color: var(--fg); font-weight: 500; }
-.cast { margin-top: 2.4cqw; display: flex; gap: 1.2cqw; }
-.cast span { width: 4.6cqw; height: 4.6cqw; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 600 1.8cqw Manrope, sans-serif; color: var(--fg); background: #1a1e27; box-shadow: inset 0 0 0 1px var(--line); }
-.cast span:first-child { box-shadow: inset 0 0 0 1px var(--acc); color: var(--acc); }
-.acts { margin-top: auto; position: relative; height: 4.6cqw; }
-.acts .track { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--line); }
-.acts .done { position: absolute; left: 0; top: 50%; height: 2px; width: 58%; background: var(--acc); transform: translateY(-50%); }
-.acts .mark { position: absolute; top: 50%; width: 1px; height: 1.6cqw; background: var(--mut); transform: translateY(-50%); }
-.acts .head { position: absolute; left: 58%; top: 50%; width: 1.4cqw; height: 1.4cqw; border-radius: 50%; background: var(--acc); transform: translate(-50%, -50%); box-shadow: 0 0 2cqw rgba(255,181,71,.5); }
-.acts-labels { display: flex; justify-content: space-between; margin-top: 1.4cqw; font: 500 1.8cqw "JetBrains Mono", monospace; color: var(--mut); }
-.acts-labels .on { color: var(--fg); }
+/* Left column: one kicker, one title, one facts line, one synopsis, one timeline */
+.info { position: absolute; left: 6%; top: 14%; bottom: 14%; width: 44%; display: flex; flex-direction: column; }
+.kick { font: 500 2.1cqw "JetBrains Mono", monospace; letter-spacing: .18em; color: var(--acc); text-transform: uppercase; }
+.title { margin: 3cqw 0 0; font: 700 6cqw/1 Unbounded, sans-serif; letter-spacing: -.02em; }
+.facts { margin-top: 2.4cqw; font: 500 2.2cqw "JetBrains Mono", monospace; color: var(--mut); letter-spacing: .04em; }
+.syn { margin: 2.8cqw 0 0; font-size: 2.3cqw; line-height: 1.55; color: #c9ccd3; max-width: 42ch; }
+.people { margin-top: 2.8cqw; display: flex; align-items: center; gap: 1.2cqw; font: 500 2cqw Manrope, sans-serif; color: var(--mut); }
+.people .m { width: 3.8cqw; height: 3.8cqw; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 600 1.6cqw Manrope, sans-serif; color: var(--fg); background: #1a1e27; box-shadow: inset 0 0 0 1px var(--line); }
+.people .m:first-of-type { color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
+.track { margin-top: auto; position: relative; height: 2px; background: var(--line); }
+.track .done { position: absolute; left: 0; top: 0; bottom: 0; width: 58%; background: var(--acc); }
+.track .head { position: absolute; left: 58%; top: 50%; width: 1.2cqw; height: 1.2cqw; border-radius: 50%; background: var(--acc); transform: translate(-50%, -50%); }
+.time { margin-top: 2.2cqw; font: 500 2.1cqw "JetBrains Mono", monospace; color: var(--fg); }
+.time small { color: var(--mut); }
 
-/* Right: the still, mounted like a film frame */
-.still { position: absolute; right: 6%; top: 10%; bottom: 10%; width: 40%; border-radius: 6px; overflow: hidden; background: linear-gradient(160deg, #2b3a55, #0d1220 70%); box-shadow: 0 2.4cqw 6cqw rgba(0,0,0,.55); }
-.still::before { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(12,13,17,.85), transparent 45%); }
-.still .cap { position: absolute; left: 4%; bottom: 5%; z-index: 1; font: 500 1.9cqw "JetBrains Mono", monospace; color: var(--fg); letter-spacing: .08em; }
-.still .cap b { display: block; font: 600 2.4cqw Manrope, sans-serif; letter-spacing: 0; margin-top: .4cqw; }
-.perf { position: absolute; top: 0; bottom: 0; width: 2.2cqw; background: repeating-linear-gradient(180deg, transparent 0 1.8cqw, var(--bg) 1.8cqw 3.2cqw, transparent 3.2cqw 5cqw); }
+/* Right: the still, with a quiet film edge */
+.still { position: absolute; right: 6%; top: 14%; bottom: 14%; width: 38%; border-radius: 6px; overflow: hidden; background: linear-gradient(160deg, #2b3a55, #0d1220 70%); box-shadow: 0 2.4cqw 6cqw rgba(0,0,0,.55); }
+.still::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(12,13,17,.75), transparent 40%); }
+.perf { position: absolute; top: 0; bottom: 0; width: 1.6cqw; background: repeating-linear-gradient(180deg, transparent 0 1.6cqw, var(--bg) 1.6cqw 2.6cqw, transparent 2.6cqw 4.2cqw); z-index: 1; opacity: .8; }
 .perf.l { left: 0; } .perf.r { right: 0; }
-.stamp { position: absolute; right: 5%; top: 6%; z-index: 1; font: 500 1.7cqw "JetBrains Mono", monospace; color: var(--fg); letter-spacing: .14em; border: 1px solid rgba(255,255,255,.4); padding: .8cqw 1.4cqw; border-radius: 3px; transform: rotate(-4deg); }
+.cap { position: absolute; left: 8%; bottom: 7%; z-index: 2; font: 500 1.9cqw "JetBrains Mono", monospace; color: var(--fg); letter-spacing: .08em; }
+
+/* Live variant: the same layout, with a red window in place of acts */
+.live .kick { color: var(--live); }
+.live .track .done { background: var(--live); }
+.live .track .head { background: var(--live); box-shadow: 0 0 2cqw rgba(255,92,92,.5); }
+.live .behind { margin-top: 2.2cqw; font: 500 2.1cqw "JetBrains Mono", monospace; color: var(--mut); display: flex; justify-content: space-between; }
+.live .behind b { color: var(--live); font-weight: 500; }
+.live .back { margin-top: 2.2cqw; align-self: flex-start; border: 0; border-radius: 999px; padding: 1.2cqw 2.6cqw; background: var(--live); color: #0c0d11; font: 700 2.1cqw Manrope, sans-serif; }
+.live .still { background: linear-gradient(160deg, #3a2430, #120a10 70%); }
 </style>
 </head>
 <body>
-  <h1>Paused player: Dossier</h1>
-  <p class="lede">The movie's information is the screen. Title, facts, cast and act position sit on the left, and the paused frame is mounted on the right like a film print with sprocket edges. One accent colour marks the playhead and the lead cast member.</p>
+  <h1>Paused player: Dossier, refined</h1>
+  <p class="lede">Less on screen. Each side has one idea: the left holds the title, facts and synopsis, the right holds the still. The live version uses the same layout, with the minutes-behind-live window in red in place of acts.</p>
 
+  <div class="label">Movie or series</div>
   <div class="frame">
     <div class="info">
-      <div class="kick">Paused · 1:12:40</div>
+      <div class="kick">Paused</div>
       <h2 class="title">The Quiet Hour</h2>
-      <div class="meta">2026 · 2 h 04 min · 13+</div>
-      <div class="tags"><span>Thriller</span><span>Drama</span><span>Mystery</span></div>
+      <div class="facts">2026 · 2 h 04 min · Thriller</div>
       <p class="syn">A harbour town, one missing ferry, and a radio operator who has heard the same message for twenty years.</p>
-      <div class="dir">Directed by <b>J. Okafor</b></div>
-      <div class="cast"><span>A.R.</span><span>L.D.</span><span>T.M.</span><span>S.K.</span></div>
-      <div class="acts">
-        <div class="track"></div>
-        <div class="done"></div>
-        <div class="mark" style="left:33%"></div>
-        <div class="mark" style="left:66%"></div>
-        <div class="head"></div>
-      </div>
-      <div class="acts-labels"><span>Act I</span><span class="on">Act II</span><span>Act III</span></div>
+      <div class="people"><span class="m">AR</span><span class="m">LD</span><span class="m">TM</span><span>Directed by J. Okafor</span></div>
+      <div class="track"><div class="done"></div><div class="head"></div></div>
+      <div class="time">1:12:40 <small>/ 2:04:00</small></div>
     </div>
-
     <div class="still">
       <div class="perf l"></div><div class="perf r"></div>
-      <div class="stamp">PAUSED</div>
-      <div class="cap">Scene 14 · Harbour<b>The radio room</b></div>
+      <div class="cap">Scene 14 · Harbour</div>
+    </div>
+  </div>
+
+  <div class="label">Live channel</div>
+  <div class="frame live">
+    <div class="info">
+      <div class="kick">Live · paused</div>
+      <h2 class="title">Music Hub</h2>
+      <div class="facts">24/7 · Music · Now playing</div>
+      <p class="syn">Back on air at 21:50 with The Quiet Hour. Press play to return to live.</p>
+      <div class="people"><span class="m">MH</span><span>Next: The Quiet Hour · 21:50</span></div>
+      <div class="track"><div class="done"></div><div class="head"></div></div>
+      <div class="behind"><span>Behind live</span><b>−03:12</b></div>
+      <button class="back">Back to live</button>
+    </div>
+    <div class="still">
+      <div class="perf l"></div><div class="perf r"></div>
+      <div class="cap">Channel 4 · Music</div>
     </div>
   </div>
 </body>

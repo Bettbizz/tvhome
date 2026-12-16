@@ -137,3 +137,30 @@ Requested: one paused-player design that shows movie information in a unique, pr
 1. Decide whether Dossier replaces the earlier candidates or is kept as the movie variant beside a simpler live player.
 2. Confirm where the movie metadata will come from before building it into the launcher.
 3. Check whether Bizzflix and the other streaming apps support picture-in-picture on the Vitron. The PiP idea depends on it.
+
+---
+
+# Round 5: Dossier refined, and a live version (2026-12-16)
+
+## What was done
+- `docs/designs/player-dossier.html` now has two frames, both in the same layout:
+  - **Movie or series, refined:** less on screen. The left side has a kicker, title, one facts line (year, runtime, genre), a two-line synopsis, three cast monograms with the director, a progress line and the time. The right side has the still with a quiet film edge and a scene caption. The genre chips, act labels, PAUSED stamp and cast list from round 4 are gone.
+  - **Live channel:** the same layout, with the progress line in red. It shows "Behind live −03:12" and a "Back to live" button, and the next programme in place of the cast. This is option 4 from the first set (Time-shift Live), in the Dossier layout.
+- Published (private): https://claude.ai/artifact/DA1kLshTwXgUzDcSkigNDf (version 2).
+
+## Where it lives
+- `docs/designs/player-dossier.html`: one file, both frames.
+- Branch: `design-handover`. Not merged into `main`.
+
+## What is untested
+- Web mock-up only. Nothing runs on the TV.
+- Live data is placeholder. A real version needs the channel's current programme and its position in the live buffer. The "−03:12" figure in the mock is not tied to any real buffer.
+- Movie details are still invented placeholders, and the metadata source is still undecided (see round 4).
+- "Back to live" is a button in the mock. On the TV it needs focus and remote handling.
+- Not checked at TV size.
+
+## What's next
+1. Confirm the refined movie layout and the live layout, or ask for another pass.
+2. Decide the metadata source for runtime, cast and synopsis (see round 4).
+3. Check whether the live channel source exposes a buffer or rewind window, so the "behind live" figure is real.
+4. Check whether Bizzflix and the other streaming apps support picture-in-picture on the Vitron. The PiP idea depends on it.
