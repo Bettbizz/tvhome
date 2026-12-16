@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kids and Animation screens, v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Baloo+2:wght@600;800&family=Anybody:wdth,wght@50..150,100..900&display=swap">
+<style>
+:root { color-scheme: dark; --bg: #0b0b0c; --fg: #ffffff; --mut: #b3b3b3; --red: #e50914; --green: #46d369; --line: rgba(255,255,255,.12); }
+* { box-sizing: border-box; }
+body { margin: 0; background: #050505; color: var(--fg); font-family: Manrope, system-ui, sans-serif; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { margin: 0 0 6px; font: 700 22px Manrope, sans-serif; }
+.lede { margin: 0 0 26px; color: #9a9a9a; font-size: 14px; max-width: 70ch; }
+.label { max-width: 1180px; margin: 0 auto 10px; font: 700 12px Manrope, sans-serif; letter-spacing: .14em; color: var(--mut); text-transform: uppercase; }
+.caption { max-width: 1180px; margin: 10px auto 40px; color: #9a9a9a; font-size: 13px; line-height: 1.5; }
+.screen { position: relative; width: 100%; max-width: 1180px; margin: 0 auto; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--bg); container-type: inline-size; box-shadow: 0 24px 60px rgba(0,0,0,.6), inset 0 0 0 1px var(--line); }
+
+/* Backdrop: a stand-in for the title's still, faded into the background */
+.backdrop { position: absolute; left: 0; right: 0; top: 0; height: 66%; z-index: 0; }
+.backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 40%, var(--bg) 100%), linear-gradient(to right, var(--bg) 6%, transparent 60%); }
+.backdrop svg { width: 100%; height: 100%; display: block; }
+
+.rail { position: absolute; left: 0; top: 0; bottom: 0; width: 8cqw; background: linear-gradient(to right, rgba(0,0,0,.85), rgba(16,16,17,.7)); z-index: 3; display: flex; flex-direction: column; align-items: center; padding: 3cqw 0 2.6cqw; gap: 2cqw; }
+.logo { width: 4.2cqw; height: 4.2cqw; border-radius: .8cqw; border: .25cqw solid rgba(255,255,255,.85); display: flex; align-items: center; justify-content: center; font: 800 2.4cqw Manrope, sans-serif; color: var(--red); }
+.ri { position: relative; display: flex; flex-direction: column; align-items: center; gap: .6cqw; color: var(--mut); font: 700 1.3cqw Manrope, sans-serif; }
+.ri svg { width: 2.6cqw; height: 2.6cqw; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ri.on { color: var(--fg); }
+.ri.on::before { content: ""; position: absolute; left: -2.4cqw; top: 0; bottom: 0; width: .3cqw; background: var(--red); border-radius: 1cqw; }
+.ri .face { width: 3.4cqw; height: 3.4cqw; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 800 1.6cqw "Baloo 2", sans-serif; color: #0b0b0c; }
+
+/* Hero block, shared by both screens */
+.hero { position: absolute; left: 8cqw; right: 4cqw; top: 6cqw; z-index: 2; }
+.meta { display: flex; flex-wrap: wrap; gap: 1.4cqw; align-items: center; font: 700 1.5cqw Manrope, sans-serif; color: var(--mut); }
+.meta .match { color: var(--green); }
+.meta .type { border: .15cqw solid rgba(255,255,255,.55); border-radius: .3cqw; padding: .15cqw .5cqw; color: var(--fg); }
+.title { margin: 1.4cqw 0 0; font: 800 4.8cqw/1 Manrope, sans-serif; letter-spacing: -.02em; text-transform: uppercase; }
+.title.anim { font: 800 4.8cqw/1 Anybody, sans-serif; font-stretch: 130%; letter-spacing: -.01em; }
+.title.story { font: 800 5.2cqw/1 "Baloo 2", sans-serif; text-transform: none; letter-spacing: 0; color: #fff3d6; }
+.syn { margin: 1.2cqw 0 0; max-width: 40cqw; font-size: 1.6cqw; line-height: 1.45; color: #e5e5e5; }
+.btns { display: flex; gap: 1cqw; margin-top: 1.8cqw; align-items: center; }
+.btn { display: flex; align-items: center; gap: .6cqw; border: 0; border-radius: .5cqw; padding: .7cqw 1.6cqw; font: 700 1.6cqw Manrope, sans-serif; color: var(--fg); background: rgba(109,109,110,.7); }
+.btn.play { background: #fff; color: #000; }
+.btn.read { border-radius: 999px; padding: .9cqw 2cqw; background: #ffd36b; color: #2a1d05; font: 800 1.8cqw "Baloo 2", sans-serif; }
+
+/* Rows: two per screen, each a header and a strip of cards */
+.row { position: absolute; left: 8cqw; right: 4cqw; z-index: 2; }
+.row-h { display: flex; align-items: center; gap: .8cqw; font: 700 1.8cqw Manrope, sans-serif; }
+.row-h.story { font: 800 2cqw "Baloo 2", sans-serif; color: #fff3d6; }
+.row-h i { font-style: normal; color: var(--mut); font-size: 1.5cqw; }
+.strip { display: flex; gap: .9cqw; margin-top: 1cqw; }
+.card { position: relative; flex: 0 0 auto; width: 11.8cqw; height: 6.6cqw; border-radius: .5cqw; overflow: hidden; background: linear-gradient(150deg, var(--a), var(--b)); box-shadow: 0 .6cqw 1.4cqw rgba(0,0,0,.5); }
+.card .t { position: absolute; left: 1cqw; bottom: .9cqw; right: 1cqw; font: 700 1.3cqw Manrope, sans-serif; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 .2cqw .6cqw rgba(0,0,0,.7); z-index: 1; }
+.card::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,.6), transparent 55%); }
+.card .bar { position: absolute; left: 0; right: 0; bottom: 0; height: .3cqw; background: rgba(255,255,255,.25); z-index: 2; }
+.card .bar i { display: block; height: 100%; background: var(--red); }
+.card.on { box-shadow: 0 0 0 .2cqw var(--fg), 0 1.4cqw 3cqw rgba(0,0,0,.6); transform: scale(1.04); }
+.hint { position: absolute; right: 4%; bottom: 3.5%; font: 600 1.4cqw Manrope, sans-serif; color: #8a8a8a; z-index: 3; }
+
+/* Kids: TV sets for the telly row */
+.tv { position: relative; flex: 0 0 auto; width: 9cqw; height: 8cqw; margin-top: 2cqw; border-radius: 1.3cqw 1.3cqw 1cqw 1cqw; background: var(--c); box-shadow: inset -.3cqw -.3cqw 0 rgba(0,0,0,.2), inset .3cqw .3cqw 0 rgba(255,255,255,.35), 0 .6cqw 1.2cqw rgba(0,0,0,.5); }
+.tv .scr { position: absolute; left: 1cqw; top: 1cqw; right: 2.8cqw; bottom: 1cqw; border-radius: .8cqw; background: radial-gradient(circle at 40% 30%, #2a3050, #0a0c18 75%); display: flex; align-items: center; justify-content: center; text-align: center; font: 800 1.2cqw/1.05 "Baloo 2", sans-serif; color: #fff3d6; padding: .4cqw; }
+.tv .knobs { position: absolute; right: .7cqw; top: 2cqw; display: flex; flex-direction: column; gap: 1cqw; }
+.tv .knobs i { display: block; width: 1.1cqw; height: 1.1cqw; border-radius: 50%; background: rgba(0,0,0,.35); }
+.tv .ant { position: absolute; left: 50%; top: 0; width: 6.4cqw; height: 3.2cqw; transform: translate(-50%, -100%); }
+.tv .ant svg { width: 100%; height: 100%; overflow: visible; }
+.tv.on { transform: translateY(-1.2cqw); }
+.tv.on .scr { background: radial-gradient(circle at 40% 30%, #fff1c9, #f5c96b 70%); color: #2a1d05; box-shadow: 0 0 2.4cqw rgba(255,211,107,.4); }
+.stand { position: relative; height: 1.4cqw; background: linear-gradient(to bottom, #2a2d3a, #15171f); border-radius: .4cqw; z-index: 1; }
+.tvrow { display: flex; gap: 1.8cqw; align-items: flex-end; }
+</style>
+</head>
+<body>
+  <h1>Kids and Animation screens, v2</h1>
+  <p class="lede">Both screens now follow the practical layout the Netflix TV uses: a backdrop, a title block with type and runtime, buttons, and two rows. Animation is the squash-and-stretch type idea, made readable. Kids keeps the TV sets.</p>
+
+  <div class="label">Kids · Telly row, with rows and info</div>
+  <div class="screen">
+    <div class="backdrop">
+      <svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice">
+        <defs><linearGradient id="kg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2f66"/><stop offset="1" stop-color="#0d1020"/></linearGradient><filter id="kb"><feGaussianBlur stdDeviation="2"/></filter></defs>
+        <rect width="160" height="90" fill="url(#kg)"/>
+        <g filter="url(#kb)"><circle cx="122" cy="28" r="12" fill="#fff1c9" opacity=".85"/><path d="M0 70 Q40 50 80 66 T160 62 V90 H0z" fill="#1b2140"/><path d="M0 80 Q50 66 100 78 T160 76 V90 H0z" fill="#131832"/></g>
+      </svg>
+    </div>
+    <aside class="rail" style="background: linear-gradient(to right, rgba(0,0,0,.8), rgba(14,15,40,.75));">
+      <div class="logo">B</div>
+      <div class="ri"><span class="face" style="background:#ffd36b">S</span>Search</div>
+      <div class="ri on"><span class="face" style="background:#ff9ec7">H</span>Home</div>
+      <div class="ri"><span class="face" style="background:#7cf2c1">B</span>Browse</div>
+      <div class="ri"><span class="face" style="background:#c79bff">A</span>Animation</div>
+      <div class="ri"><span class="face" style="background:#ffb547">K</span>Kids</div>
+    </aside>
+    <div class="hero">
+      <div class="meta"><span class="match">Ages 4–7</span><span class="type">Series</span><span>3 seasons</span><span>24 min</span></div>
+      <h2 class="title story">Tonight's Telly</h2>
+      <p class="syn">Switch on a show and it reads itself aloud.</p>
+      <div class="btns"><button class="btn read">▶ Read</button><button class="btn">More</button></div>
+    </div>
+    <div class="row" style="top:28.5cqw">
+      <div class="row-h story">Telly row <i>›</i></div>
+      <div class="tvrow" style="margin-top:0">
+        <div class="tv" style="--c:#ffb0c8"><div class="ant"><svg viewBox="0 0 64 32"><path d="M32 32 L12 3 M32 32 L52 3" stroke="#c9ccd6" stroke-width="1.6" fill="none"/></svg></div><div class="scr">Pocket Dragons</div><div class="knobs"><i></i><i></i></div></div>
+        <div class="tv" style="--c:#9fe7d0"><div class="ant"><svg viewBox="0 0 64 32"><path d="M32 32 L12 3 M32 32 L52 3" stroke="#c9ccd6" stroke-width="1.6" fill="none"/></svg></div><div class="scr">Rain Club</div><div class="knobs"><i></i><i></i></div></div>
+        <div class="tv on" style="--c:#ffe08a"><div class="ant"><svg viewBox="0 0 64 32"><path d="M32 32 L12 3 M32 32 L52 3" stroke="#fff3d6" stroke-width="1.6" fill="none"/></svg></div><div class="scr">Sky Fish</div><div class="knobs"><i></i><i></i></div></div>
+        <div class="tv" style="--c:#a9c8ff"><div class="ant"><svg viewBox="0 0 64 32"><path d="M32 32 L12 3 M32 32 L52 3" stroke="#c9ccd6" stroke-width="1.6" fill="none"/></svg></div><div class="scr">Tiny Engines</div><div class="knobs"><i></i><i></i></div></div>
+        <div class="tv" style="--c:#d6b8ff"><div class="ant"><svg viewBox="0 0 64 32"><path d="M32 32 L12 3 M32 32 L52 3" stroke="#c9ccd6" stroke-width="1.6" fill="none"/></svg></div><div class="scr">Paper Moon</div><div class="knobs"><i></i><i></i></div></div>
+      </div>
+      <div class="stand" style="margin-top:0"></div>
+    </div>
+    <div class="row" style="top:44cqw">
+      <div class="row-h">Quick reads <i>›</i></div>
+      <div class="strip">
+        <div class="card on" style="--a:#3d5a40;--b:#0f1a12"><span class="t">Sky Fish</span><span class="bar"><i style="width:40%"></i></span></div>
+        <div class="card" style="--a:#7a4a2a;--b:#2a1a10"><span class="t">Little Comet</span></div>
+        <div class="card" style="--a:#2b3a55;--b:#0d1220"><span class="t">Rain Club</span></div>
+        <div class="card" style="--a:#5a2b3a;--b:#1a0a12"><span class="t">Tiny Engines</span></div>
+      </div>
+    </div>
+    <div class="hint">Focused set switches on · ↑ ↓ rows</div>
+  </div>
+  <div class="caption">Kids has a night-sky backdrop, a series line (3 seasons, 24-minute episodes, ages 4–7), the Read button, a Telly row of TV sets with the focused one switched on, and a Quick reads row beneath it. The backdrop is a stand-in for the real trending still.</div>
+
+  <div class="label">Animation · Squash and stretch, with rows and info</div>
+  <div class="screen">
+    <div class="backdrop">
+      <svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice">
+        <defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3650"/><stop offset="1" stop-color="#0b0b0c"/></linearGradient><filter id="ab"><feGaussianBlur stdDeviation="2.2"/></filter></defs>
+        <rect width="160" height="90" fill="url(#ag)"/>
+        <g filter="url(#ab)"><circle cx="110" cy="30" r="14" fill="#f3efe0" opacity=".9"/><path d="M0 74 Q30 56 60 70 T120 64 T160 60 V90 H0z" fill="#1d2636"/><path d="M0 84 Q40 72 90 82 T160 80 V90 H0z" fill="#131a26"/></g>
+      </svg>
+    </div>
+    <aside class="rail">
+      <div class="logo">B</div>
+      <div class="ri"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Search</div>
+      <div class="ri"><svg viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5V20H14v-5h-4v5H4z"/></svg>Home</div>
+      <div class="ri on"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Animation</div>
+      <div class="ri"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/></svg>Kids</div>
+    </aside>
+    <div class="hero">
+      <div class="meta"><span class="match">Animated · 2026</span><span class="type">Movie</span><span>1 h 32 min</span><span>7+</span></div>
+      <h2 class="title anim">Paper Moon</h2>
+      <p class="syn">A folded moon leaves its sky to find the colours it lost.</p>
+      <div class="btns"><button class="btn play"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 4l14 8-14 8z" fill="#000"/></svg>Play</button><button class="btn">More Info</button></div>
+    </div>
+    <div class="row" style="top:28.5cqw">
+      <div class="row-h">Continue watching <i>›</i></div>
+      <div class="strip">
+        <div class="card on" style="--a:#1b2a55;--b:#07090f"><span class="t">Paper Moon</span><span class="bar"><i style="width:58%"></i></span></div>
+        <div class="card" style="--a:#3d5a40;--b:#0f1a12"><span class="t">Orchard Run</span><span class="bar"><i style="width:22%"></i></span></div>
+        <div class="card" style="--a:#7a4a2a;--b:#2a1a10"><span class="t">Little Comet</span><span class="bar"><i style="width:80%"></i></span></div>
+        <div class="card" style="--a:#5a2b3a;--b:#1a0a12"><span class="t">Tin Kingdom</span></div>
+      </div>
+    </div>
+    <div class="row" style="top:42cqw">
+      <div class="row-h">Animated originals <i>›</i></div>
+      <div class="strip">
+        <div class="card" style="--a:#2b3a55;--b:#0d1220"><span class="t">Glass Season</span></div>
+        <div class="card" style="--a:#2c3d33;--b:#0f1512"><span class="t">Cold Current</span></div>
+        <div class="card" style="--a:#4a3a2a;--b:#14100a"><span class="t">Red Parade</span></div>
+        <div class="card" style="--a:#3a2a4a;--b:#120a18"><span class="t">Still Water</span></div>
+      </div>
+    </div>
+    <div class="hint">↑ ↓ rows · Play resumes Paper Moon</div>
+  </div>
+  <div class="caption">Animation uses the same structure: a backdrop, a movie info line (Movie · 1 h 32 min · 7+), Play and More Info, then two rows, Continue watching with progress bars and Animated originals. The squash-and-stretch type from the last round moves onto the backdrop title, where it is set in Anybody, so it reads as a title treatment rather than body text.</div>
+
+  <div class="label">Notes</div>
+  <div class="caption" style="margin-top:0">
+    Backdrops are gradient stand-ins for trending stills. Card titles are placeholders. The info line shows Series for Kids and Movie for Animation, so both formats are covered. Fonts: Baloo 2 (Kids), Anybody (Animation title), Manrope (everything else).
+  </div>
+</body>
+</html>

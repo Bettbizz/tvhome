@@ -282,3 +282,10 @@ Ideas only, nothing built yet. Each keeps the Netflix layout (dark rail, hero, r
 - **Animation · Squash and stretch:** starts from the typeface. The title is set in Anybody (variable width and weight, Google Fonts), with each letter squashing or stretching and bobbing, ghost outlines as a motion trail, and a row of title words beneath. Not used before in any round.
 - File: `docs/designs/kids-tv-and-type-animation.html`. Published (private): https://claude.ai/artifact/5k34541dtTpLraLojCCnfo
 - Untested: whether Anybody's width axis renders on the Vitron browser (the squash and stretch depends on it), and whether the antenna and screen glow read well at distance.
+
+## Round 10: practical Kids and Animation screens (2026-12-16)
+- Both screens now follow one structure: a backdrop (gradient stand-in for the trending still), a title block with a type line and runtime or episode info, Play / More, and two rows.
+  - **Kids:** series info (3 seasons, 24 min, ages 4–7), the Telly row of TV sets with the focused one switched on, and a Quick reads row.
+  - **Animation:** movie info (1 h 32 min, 7+), Continue watching with progress bars, and Animated originals. The squash-and-stretch title (Anybody) sits on the backdrop.
+- File: `docs/designs/kids-animation-v2.html`. Published (private): https://claude.ai/artifact/WUfgcRLVaCeYimPTat4fgY
+- Untested: the two-row fit on a real TV (the rows are sized to the 16:9 frame and may need tuning), backdrops are placeholders, and the Anybody title on the Vitron.
