@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kids and Animation ideas, round 2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Baloo+2:wght@600;800&display=swap">
+<style>
+:root { color-scheme: dark; --bg: #0b0b0c; --fg: #ffffff; --mut: #b3b3b3; --red: #e50914; --green: #46d369; --line: rgba(255,255,255,.12); }
+* { box-sizing: border-box; }
+body { margin: 0; background: #050505; color: var(--fg); font-family: Manrope, system-ui, sans-serif; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { margin: 0 0 6px; font: 700 22px Manrope, sans-serif; }
+.lede { margin: 0 0 26px; color: #9a9a9a; font-size: 14px; max-width: 70ch; }
+.label { max-width: 1180px; margin: 0 auto 10px; font: 700 12px Manrope, sans-serif; letter-spacing: .14em; color: var(--mut); text-transform: uppercase; }
+.caption { max-width: 1180px; margin: 10px auto 40px; color: #9a9a9a; font-size: 13px; line-height: 1.5; }
+.screen { position: relative; width: 100%; max-width: 1180px; margin: 0 auto; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--bg); container-type: inline-size; box-shadow: 0 24px 60px rgba(0,0,0,.6), inset 0 0 0 1px var(--line); }
+.hero-bg { position: absolute; inset: 0; z-index: 0; }
+.hero-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgba(11,11,12,.9) 4%, rgba(11,11,12,.2) 60%, transparent), linear-gradient(to top, var(--bg) 6%, transparent 50%); }
+.rail { position: absolute; left: 0; top: 0; bottom: 0; width: 8cqw; background: linear-gradient(to right, rgba(0,0,0,.85), rgba(16,16,17,.92)); z-index: 3; display: flex; flex-direction: column; align-items: center; padding: 3cqw 0 2.6cqw; gap: 2cqw; }
+.logo { width: 4.2cqw; height: 4.2cqw; border-radius: .8cqw; border: .25cqw solid rgba(255,255,255,.85); display: flex; align-items: center; justify-content: center; font: 800 2.4cqw Manrope, sans-serif; color: var(--red); }
+.ri { position: relative; display: flex; flex-direction: column; align-items: center; gap: .6cqw; color: var(--mut); font: 700 1.3cqw Manrope, sans-serif; }
+.ri svg { width: 2.6cqw; height: 2.6cqw; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ri.on { color: var(--fg); }
+.ri.on::before { content: ""; position: absolute; left: -2.4cqw; top: 0; bottom: 0; width: .3cqw; background: var(--red); border-radius: 1cqw; }
+.ri .face { width: 3.4cqw; height: 3.4cqw; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 800 1.6cqw "Baloo 2", sans-serif; color: #0b0b0c; }
+.content { position: absolute; left: 8cqw; right: 0; top: 0; bottom: 0; padding: 4.5cqw 4cqw 0 5cqw; z-index: 1; }
+.meta { position: relative; z-index: 1; display: flex; gap: 1.6cqw; align-items: center; font: 700 1.9cqw Manrope, sans-serif; color: var(--mut); }
+.meta .match { color: var(--green); }
+.title { position: relative; z-index: 1; margin: 2cqw 0 0; font: 800 5.6cqw/1 Manrope, sans-serif; letter-spacing: -.02em; text-transform: uppercase; }
+.title.story { font: 800 6cqw/1 "Baloo 2", sans-serif; text-transform: none; letter-spacing: 0; color: #fff3d6; }
+.syn { position: relative; z-index: 1; margin: 1.4cqw 0 0; max-width: 46cqw; font-size: 1.9cqw; line-height: 1.45; color: #e5e5e5; }
+.btns { position: relative; z-index: 1; display: flex; gap: 1.2cqw; margin-top: 2cqw; align-items: center; }
+.btn { display: flex; align-items: center; gap: .8cqw; border: 0; border-radius: .6cqw; padding: .9cqw 2cqw; font: 700 2cqw Manrope, sans-serif; color: var(--fg); background: rgba(109,109,110,.7); }
+.btn.play { background: #fff; color: #000; }
+.btn.read { border-radius: 999px; padding: 1.2cqw 2.6cqw; background: #ffd36b; color: #2a1d05; font: 800 2.2cqw "Baloo 2", sans-serif; }
+.row-h { position: relative; z-index: 1; margin-top: 3cqw; display: flex; align-items: center; gap: 1cqw; font: 700 2.1cqw Manrope, sans-serif; }
+.row-h.story { font: 800 2.6cqw "Baloo 2", sans-serif; color: #fff3d6; }
+.row-h i { font-style: normal; color: var(--mut); font-size: 1.8cqw; }
+.hint { position: absolute; right: 4%; bottom: 3.5%; font: 600 1.5cqw Manrope, sans-serif; color: #8a8a8a; z-index: 2; }
+
+/* Kids: balloons tied to a ground line, the focused one rises */
+.sky { position: absolute; inset: 0; z-index: 0; background: radial-gradient(80% 70% at 70% 20%, #2a2f66 0%, #151a3c 55%, #0b0b0c 100%); }
+.cloud { position: absolute; border-radius: 999px; background: rgba(255,255,255,.06); }
+.balloons { position: absolute; left: 0; right: 0; bottom: 14%; height: 52cqw; z-index: 1; }
+.bal { position: absolute; bottom: 0; width: 9cqw; height: 11cqw; transform: translateX(-50%); transition: transform .7s cubic-bezier(.2,.8,.2,1), filter .5s; }
+.bal .body { position: absolute; inset: 0; border-radius: 50% 50% 48% 48% / 56% 56% 44% 44%; background: radial-gradient(circle at 32% 28%, rgba(255,255,255,.7) 0 6%, transparent 9%), var(--c); box-shadow: inset -1cqw -.8cqw 2cqw rgba(0,0,0,.25); display: flex; align-items: center; justify-content: center; text-align: center; font: 800 1.45cqw "Baloo 2", sans-serif; color: #1a1020; padding: 0 1cqw; line-height: 1.05; }
+.bal .knot { position: absolute; left: 50%; bottom: -.5cqw; width: 1.2cqw; height: 1.2cqw; transform: translateX(-50%) rotate(45deg); background: var(--c); }
+.bal .string { position: absolute; left: 50%; top: 100%; width: 0; height: 36cqh; border-left: .18cqw dashed rgba(255,255,255,.4); transform: translateX(-50%); }
+.bal.on { filter: drop-shadow(0 0 2.6cqw rgba(255,211,107,.55)); }
+.ground { position: absolute; left: 0; right: 0; bottom: 0; height: 14%; z-index: 2; background: linear-gradient(to bottom, #2b2140, #140f22); border-top: .25cqw solid rgba(255,211,107,.35); }
+.ground span { position: absolute; left: 6cqw; top: 40%; font: 700 1.6cqw Manrope, sans-serif; color: var(--mut); }
+
+/* Animation: a zoetrope drum of frames, with a slit mask */
+.drum-stage { position: absolute; left: 8cqw; right: 0; top: 40%; height: 42cqh; perspective: 90cqw; z-index: 1; }
+.drum { position: absolute; left: 50%; top: 0; width: 0; height: 100%; transform-style: preserve-3d; transition: transform .8s cubic-bezier(.2,.8,.2,1); }
+.frame { position: absolute; left: -8.5cqw; top: 0; width: 17cqw; height: 100%; transform-style: preserve-3d; transform-origin: 50% 50%; }
+.frame .pic { position: absolute; inset: 0; border-radius: .6cqw; overflow: hidden; background: linear-gradient(150deg, var(--a), var(--b)); box-shadow: 0 1cqw 2.6cqw rgba(0,0,0,.55); }
+.frame .pic::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,.7), transparent 55%); }
+.frame .lbl { position: absolute; left: 1.2cqw; bottom: 1.2cqw; z-index: 1; font: 700 1.5cqw Manrope, sans-serif; color: #fff; }
+.frame.on .pic { box-shadow: 0 0 0 .25cqw var(--red), 0 2cqw 4cqw rgba(0,0,0,.7); }
+.slits { position: absolute; left: 8cqw; right: 0; top: 36%; height: 50cqh; z-index: 2; pointer-events: none; background: repeating-linear-gradient(90deg, rgba(11,11,12,.92) 0 .5cqw, transparent .5cqw 1.6cqw); mask-image: linear-gradient(to bottom, transparent, #000 15%, #000 85%, transparent); }
+.drum-track { position: absolute; left: 8cqw; right: 0; top: 74%; z-index: 2; display: flex; align-items: center; gap: 1.2cqw; font: 700 1.5cqw Manrope, sans-serif; color: var(--mut); }
+.drum-track .bar { flex: 1; height: .3cqw; background: rgba(255,255,255,.15); border-radius: .3cqw; overflow: hidden; }
+.drum-track .bar i { display: block; height: 100%; width: 42%; background: var(--red); }
+</style>
+</head>
+<body>
+  <h1>Kids and Animation: round 2 ideas</h1>
+  <p class="lede">Two new directions, both still in the Netflix layout from your TV photo. Kids drops wood for floating balloons. Animation drops the sketchbook for a zoetrope, a spinning drum of frames.</p>
+
+  <div class="label">Kids · Balloon row</div>
+  <div class="screen">
+    <div class="sky"></div>
+    <div class="cloud" style="left:58%;top:12%;width:16cqw;height:4cqw"></div>
+    <div class="cloud" style="left:76%;top:22%;width:10cqw;height:2.6cqw"></div>
+    <aside class="rail" style="background: linear-gradient(to right, rgba(0,0,0,.8), rgba(14,15,40,.92));">
+      <div class="logo">B</div>
+      <div class="ri"><span class="face" style="background:#ffd36b">S</span>Search</div>
+      <div class="ri on"><span class="face" style="background:#ff9ec7">H</span>Home</div>
+      <div class="ri"><span class="face" style="background:#7cf2c1">B</span>Browse</div>
+      <div class="ri"><span class="face" style="background:#c79bff">A</span>Animation</div>
+      <div class="ri"><span class="face" style="background:#ffb547">K</span>Kids</div>
+    </aside>
+    <section class="content">
+      <div class="meta"><span class="match">Ages 4–7</span><span>Pick a balloon</span></div>
+      <h2 class="title story">Let's Float</h2>
+      <p class="syn" style="max-width:40cqw">Tie a string to the sky. Each balloon holds a story. Lift one to read it.</p>
+      <div class="btns"><button class="btn read">▶ Read</button></div>
+    </section>
+    <div class="balloons">
+      <div class="bal" style="left:34%;bottom:6%;--c:#7cf2c1"><div class="body">Sky Fish</div><span class="knot"></span><span class="string"></span></div>
+      <div class="bal" style="left:44%;bottom:0;--c:#ffd36b;width:11cqw;height:13cqw"><div class="body">Pocket Dragons</div><span class="knot"></span><span class="string"></span></div>
+      <div class="bal on" style="left:55%;bottom:14%;--c:#ff9ec7;width:12.5cqw;height:14.6cqw;z-index:2"><div class="body">Rain Club</div><span class="knot"></span><span class="string"></span></div>
+      <div class="bal" style="left:66%;bottom:4%;--c:#6bd6ff"><div class="body">Tiny Engines</div><span class="knot"></span><span class="string"></span></div>
+      <div class="bal" style="left:77%;bottom:10%;--c:#c79bff"><div class="body">Paper Moon</div><span class="knot"></span><span class="string"></span></div>
+    </div>
+    <div class="ground"><span>Story garden</span></div>
+    <div class="hint">Focused balloon rises and glows · Read opens it</div>
+  </div>
+  <div class="caption">Each title is a balloon tied to a string. The focused one rises and glows, and the rest bob at different heights. Balloon colours are few and soft, so the red accent still belongs to the active item.</div>
+
+  <div class="label">Animation · Zoetrope</div>
+  <div class="screen">
+    <div class="hero-bg" style="background: radial-gradient(90% 80% at 70% 30%, #2a3650 0%, #151a26 45%, #0b0b0c 85%);"></div>
+    <aside class="rail">
+      <div class="logo">B</div>
+      <div class="ri"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Search</div>
+      <div class="ri"><svg viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5V20H14v-5h-4v5H4z"/></svg>Home</div>
+      <div class="ri on"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Animation</div>
+      <div class="ri"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/></svg>Kids</div>
+    </aside>
+    <section class="content">
+      <div class="meta"><span class="match">Animated · 2026</span><span>Spin to browse</span></div>
+      <h2 class="title">Paper Moon</h2>
+      <p class="syn" style="max-width:40cqw">A folded moon leaves its sky to find the colours it lost. Spin the drum to see the next frame.</p>
+      <div class="btns"><button class="btn play"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 4l14 8-14 8z" fill="#000"/></svg>Play</button></div>
+    </section>
+    <div class="drum-stage">
+      <div class="drum" style="transform: rotateY(0deg);">
+        <div class="frame on" style="transform: rotateY(0deg) translateZ(30cqw);"><div class="pic" style="--a:#1b2a55;--b:#07090f"></div><span class="lbl" style="position:absolute;left:1.2cqw;bottom:1.2cqw;z-index:2">Paper Moon</span></div>
+        <div class="frame" style="transform: rotateY(40deg) translateZ(30cqw);"><div class="pic" style="--a:#3d5a40;--b:#0f1a12"></div></div>
+        <div class="frame" style="transform: rotateY(80deg) translateZ(30cqw);"><div class="pic" style="--a:#7a4a2a;--b:#2a1a10"></div></div>
+        <div class="frame" style="transform: rotateY(-40deg) translateZ(30cqw);"><div class="pic" style="--a:#5a2b3a;--b:#1a0a12"></div></div>
+        <div class="frame" style="transform: rotateY(-80deg) translateZ(30cqw);"><div class="pic" style="--a:#2b3a55;--b:#0d1220"></div></div>
+      </div>
+    </div>
+    <div class="slits"></div>
+    <div class="drum-track"><span>Frame 1 of 24</span><div class="bar"><i></i></div><span>1:12 / 1:32</span></div>
+    <div class="hint">Frames spin past a slit as the drum turns</div>
+  </div>
+  <div class="caption">Cards become frames on a spinning drum. Only the focused frame faces you, and the rest turn away. A dark slit mask sits over the drum, the way a zoetrope does, and the progress bar tracks the frame count.</div>
+
+  <div class="label">Other directions, in brief</div>
+  <div class="caption" style="margin-top:0">
+    <b>Kids:</b> crayon tray (titles are crayons, the focused one lifts out), stacking blocks (titles are blocks in a tower, focus lifts a block).<br>
+    <b>Animation:</b> lightbox (cards on a glowing table, the focused one is lit from below), multiplane (layers separate in depth on focus, like an animation camera).
+  </div>
+</body>
+</html>

@@ -268,3 +268,11 @@ Ideas only, nothing built yet. Each keeps the Netflix layout (dark rail, hero, r
 - Storyboard row kept as the third Animation option.
 - File: `docs/designs/kids-animation-ideas.html`. Published (version 2, private): https://claude.ai/artifact/6yoP5t7Tug8mrjdAgXGXEo
 - Untested: how legible the spine titles are at TV distance, and whether the pinned-sheet colour wipe is smooth enough on the Vitron.
+
+## Round 8: new Kids and Animation directions (2026-12-16)
+- The wooden shelf and the sketchbook were judged not visually appealing or not unique. Two new directions:
+  - **Kids · Balloon row:** each title is a balloon tied to a string over a "story garden" ground. The focused balloon rises and glows.
+  - **Animation · Zoetrope:** cards become frames on a spinning drum behind a dark slit mask. Only the focused frame faces the viewer.
+- Also listed in brief, not drawn: Kids crayon tray and stacking blocks; Animation lightbox and multiplane.
+- File: `docs/designs/kids-animation-ideas-2.html`. Published (private): https://claude.ai/artifact/3vkwYFxYfASrz9pDs3MdVd
+- Untested: the zoetrope's 3D positioning in the TV browser (CSS 3D is heavier than flat layouts). The balloon strings are decorative.
