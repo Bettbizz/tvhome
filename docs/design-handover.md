@@ -168,3 +168,4 @@ Requested: one paused-player design that shows movie information in a unique, pr
 ## Round 5 addendum: stamp (2026-12-16)
 - Added a rectangular, diagonal (−14°) PAUSED stamp to the right-hand still in both frames. It is amber on the movie frame and red on the live frame. Published version 3: https://claude.ai/artifact/DA1kLshTwXgUzDcSkigNDf
 - Untested: whether the stamp reads clearly from a sofa and doesn't cover the scene caption on the TV.
+- Stamp now sits centred on the still (version 4). Still untested on the TV.
