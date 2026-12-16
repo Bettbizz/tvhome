@@ -169,3 +169,28 @@ Requested: one paused-player design that shows movie information in a unique, pr
 - Added a rectangular, diagonal (−14°) PAUSED stamp to the right-hand still in both frames. It is amber on the movie frame and red on the live frame. Published version 3: https://claude.ai/artifact/DA1kLshTwXgUzDcSkigNDf
 - Untested: whether the stamp reads clearly from a sofa and doesn't cover the scene caption on the TV.
 - Stamp now sits centred on the still (version 4). Still untested on the TV.
+
+---
+
+# Decision: chosen designs (2026-12-16)
+
+The owner has picked two designs to build:
+
+1. **Orbit home**: `docs/designs/orbit.html`. The dial with the centre gear, the Apps grid, the trending feature that bleeds to the lower edge, and the picture-in-picture rectangle at top-left. Artifact: https://claude.ai/artifact/NoEvQsDcbcGUm3ULbBHzod
+2. **Dossier paused player** (movie and live variants): `docs/designs/player-dossier.html`. The movie layout has the title, facts, synopsis, cast and progress on the left and the still with a centred diagonal PAUSED stamp on the right. The live variant uses the same layout with the behind-live window in red and a "Back to live" button. Artifact: https://claude.ai/artifact/DA1kLshTwXgUzDcSkigNDf
+
+Parked, not chosen: the first paused-player set (`docs/designs/player-options.html`), the second set (`docs/designs/player-options-2.html`), and the round 1 concepts (`docs/designs/launcher-concepts.html`). They stay in the repo for reference.
+
+## Build order for the next agent
+1. Add `orbit` to the Home style cycle in `MainActivity.kt` (`nextHomeStyle()`, `homeStyleMenuLabel()`), next to `aurora`, `glow` and `classic`.
+2. Port the Orbit dial, Apps grid, trending feature and PiP rectangle to Android Views. Keep settings in the existing overlay panel. The gear is a visual cue only.
+3. Build the Dossier player for movies and series. Movie metadata (runtime, cast, synopsis) needs a source. The trending feed doesn't include it. Decide and check the licence first.
+4. Build the live variant for channels. It needs a real live buffer or rewind window before the "behind live" figure can be shown.
+5. Check whether Bizzflix and the other streaming apps support picture-in-picture on the Vitron. The PiP rectangle depends on it.
+6. Test everything with the TV remote on the Vitron before shipping through the Update button.
+
+## Open items
+- Picture-in-picture support in Bizzflix and other streaming apps (see step 5).
+- Metadata source for movie details.
+- Live buffer or rewind window for channels.
+- Everything has only been checked as web mock-ups, not at TV size.
