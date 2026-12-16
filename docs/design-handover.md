@@ -296,3 +296,8 @@ Ideas only, nothing built yet. Each keeps the Netflix layout (dark rail, hero, r
 - **Animation:** the title is set in Anybody. Actions are Play, Resume with the saved time, and add to list. Rows are "Continue watching" and "New animation this month".
 - File: `docs/designs/kids-and-animation-v3.html`. Published (private): https://claude.ai/artifact/JvUGnBQ5Kq77AenuG2wq2i
 - Untested: whether the backdrops read well once real key art replaces the shapes, and whether the two rows fit at TV size without crowding the telly sets. All titles, names and ratings are placeholders.
+
+## Round 11: Kids bedtime screen v4 (2026-12-16)
+- The bedtime screen now has the same structure as the other Kids and Animation screens: a night backdrop with a moon and stars, story information (age, length, rating), the title, a synopsis, credits, a wind-down timer ring with the lights-out time, and two rows (short stories with progress, and lullabies).
+- File: `docs/designs/kids-bedtime-v4.html`. Published (private): https://claude.ai/artifact/1LsStvwcToeLJ8dsBnhy2q
+- Untested: whether the timer ring and the two rows fit at TV size, and whether the dim night palette reads well on the Vitron. Titles and credits are placeholders.
