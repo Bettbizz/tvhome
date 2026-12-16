@@ -5,153 +5,156 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Bizflix sidebar</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap">
 <style>
-:root { color-scheme: dark; --bg: #0c0d11; --panel: #101218; --fg: #f3f1ec; --mut: #8a8f99; --line: rgba(243,241,236,.10); }
+:root { color-scheme: dark; --bg: #0b0b0c; --fg: #ffffff; --mut: #b3b3b3; --red: #e50914; --green: #46d369; --line: rgba(255,255,255,.12); }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg); font-family: Manrope, system-ui, sans-serif; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-h1 { margin: 0 0 6px; font: 500 22px Unbounded, sans-serif; }
-.lede { margin: 0 0 22px; color: var(--mut); font-size: 14px; max-width: 70ch; }
-.screen { position: relative; width: 100%; max-width: 1180px; margin: 0 auto; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: var(--bg); container-type: inline-size; box-shadow: 0 24px 60px rgba(0,0,0,.5), inset 0 0 0 1px var(--line); --c: #ffb547; }
+body { margin: 0; background: #050505; color: var(--fg); font-family: Manrope, system-ui, sans-serif; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { margin: 0 0 6px; font: 700 22px Manrope, sans-serif; }
+.lede { margin: 0 0 22px; color: #9a9a9a; font-size: 14px; max-width: 70ch; }
+.screen { position: relative; width: 100%; max-width: 1180px; margin: 0 auto; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--bg); container-type: inline-size; box-shadow: 0 24px 60px rgba(0,0,0,.6), inset 0 0 0 1px var(--line); }
+.hero { position: absolute; inset: 0; background: radial-gradient(90% 80% at 70% 30%, #2a3650 0%, #151a26 45%, var(--bg) 85%); }
+.hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, var(--bg) 4%, rgba(11,11,12,.2) 60%, transparent), linear-gradient(to top, var(--bg) 6%, transparent 50%); }
 
-/* Sidebar: expands when focused, shrinks to icons when focus is in the content */
-.side { position: absolute; left: 0; top: 0; bottom: 0; width: 24%; padding: 5% 3%; background: var(--panel); box-shadow: inset -1px 0 0 var(--line); transition: width .5s cubic-bezier(.2,.8,.2,1); z-index: 2; }
-.side.slim { width: 8%; }
-.brand { font: 700 4.2cqw Unbounded, sans-serif; letter-spacing: -.01em; margin: 0 0 6cqw 1.4cqw; white-space: nowrap; overflow: hidden; }
-.brand em { font-style: normal; color: var(--c); transition: color .4s; }
-.side.slim .brand { font-size: 0; }
-.side.slim .brand::before { content: "B"; font: 700 4.2cqw Unbounded, sans-serif; color: var(--c); }
-.nav { position: relative; display: flex; flex-direction: column; gap: 1.4cqw; }
-.focus-pill { position: absolute; left: 0; right: 0; height: 6.4cqw; border-radius: 1.4cqw; background: color-mix(in srgb, var(--c) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent); transition: top .5s cubic-bezier(.2,.8,.2,1), height .5s cubic-bezier(.2,.8,.2,1), background .4s, box-shadow .4s; pointer-events: none; }
-.item { position: relative; z-index: 1; display: flex; align-items: center; gap: 2cqw; height: 6.4cqw; padding: 0 1.6cqw; border: 0; border-radius: 1.4cqw; background: transparent; color: var(--mut); font: 600 2.3cqw Manrope, sans-serif; cursor: pointer; text-align: left; white-space: nowrap; transition: color .3s; }
-.item .ic { flex: 0 0 auto; width: 3.6cqw; height: 3.6cqw; border-radius: 1cqw; display: flex; align-items: center; justify-content: center; font-size: 1.9cqw; color: #0c0d11; background: var(--ic); opacity: .55; transition: opacity .3s, transform .4s cubic-bezier(.2,.8,.2,1); }
-.item .lbl { overflow: hidden; transition: opacity .3s; }
-.item .count { margin-left: auto; font: 500 1.8cqw "JetBrains Mono", monospace; color: var(--mut); }
-.item.on { color: var(--fg); }
-.item.on .ic { opacity: 1; transform: scale(1.08); }
-.side.slim .lbl, .side.slim .count { opacity: 0; width: 0; }
-.side.slim .item { padding: 0 1.2cqw; }
+/* Left rail: dark, icon over a small label, red marks the active item */
+.rail { position: absolute; left: 0; top: 0; bottom: 0; width: 8cqw; background: linear-gradient(to right, rgba(0,0,0,.85), rgba(16,16,17,.92)); z-index: 3; display: flex; flex-direction: column; align-items: center; padding: 3cqw 0 2.6cqw; }
+.logo { width: 4.2cqw; height: 4.2cqw; border-radius: .8cqw; border: .25cqw solid rgba(255,255,255,.85); display: flex; align-items: center; justify-content: center; font: 800 2.4cqw Manrope, sans-serif; color: var(--red); margin-bottom: 4cqw; }
+.nav { display: flex; flex-direction: column; gap: 1.4cqw; width: 100%; align-items: center; flex: 1; }
+.nav-item { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; gap: .8cqw; padding: .9cqw 0; border: 0; background: transparent; color: var(--mut); cursor: pointer; font: 600 1.35cqw Manrope, sans-serif; transition: color .25s; }
+.nav-item svg { width: 2.6cqw; height: 2.6cqw; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform .35s cubic-bezier(.2,.8,.2,1); }
+.nav-item.on { color: var(--fg); }
+.nav-item.on::before { content: ""; position: absolute; left: -1.6cqw; top: 14%; bottom: 14%; width: .3cqw; border-radius: 1cqw; background: var(--red); }
+.nav-item.focus { color: var(--fg); }
+.nav-item.focus svg { transform: scale(1.14); }
+.nav-item.focus .ring { box-shadow: inset 0 0 0 .22cqw var(--fg); }
+.nav-item .ring { position: absolute; top: .2cqw; width: 5.2cqw; height: 4.6cqw; border-radius: 1cqw; pointer-events: none; transition: box-shadow .25s; }
+.nav-item.exit { margin-top: auto; }
 
-/* Main content: a preview of the focused category, with a colour wash that follows it */
-.main { position: absolute; left: 24%; right: 0; top: 0; bottom: 0; padding: 6% 5% 5%; transition: left .5s cubic-bezier(.2,.8,.2,1); background: radial-gradient(70% 60% at 85% 0%, color-mix(in srgb, var(--c) 14%, transparent), transparent 70%); }
-.side.slim ~ .main { left: 8%; }
-.kicker { font: 500 1.9cqw "JetBrains Mono", monospace; letter-spacing: .16em; color: var(--c); text-transform: uppercase; transition: color .4s; }
-.head { margin: 1.4cqw 0 4cqw; font: 700 5.4cqw/1 Unbounded, sans-serif; letter-spacing: -.02em; transition: opacity .3s; }
-.row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2.4cqw; }
-.tile { position: relative; aspect-ratio: 2 / 3; border-radius: 1.6cqw; background: linear-gradient(160deg, color-mix(in srgb, var(--tc) 60%, #0c0d11), #0c0d11 80%); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; transition: transform .45s cubic-bezier(.2,.8,.2,1), box-shadow .45s; }
-.tile span { position: absolute; left: 1.2cqw; bottom: 1.2cqw; right: 1.2cqw; font: 600 1.9cqw Manrope, sans-serif; color: var(--fg); }
-.tile.on { transform: translateY(-.6cqw) scale(1.03); box-shadow: inset 0 0 0 1.5px var(--tc), 0 1.4cqw 4cqw color-mix(in srgb, var(--tc) 30%, transparent); }
-.hint { position: absolute; right: 5%; bottom: 4%; font: 500 1.8cqw "JetBrains Mono", monospace; color: var(--mut); }
-.content-focus .side { width: 8%; }
-.content-focus .side .lbl, .content-focus .side .count { opacity: 0; width: 0; }
-.content-focus .main { left: 8%; }
+/* Content: Netflix-style hero, rows and cards */
+.content { position: absolute; left: 8cqw; right: 0; top: 0; bottom: 0; padding: 4.5cqw 4cqw 0 5cqw; z-index: 1; }
+.meta { display: flex; gap: 1.6cqw; align-items: center; font: 700 1.9cqw Manrope, sans-serif; color: var(--mut); }
+.meta .match { color: var(--green); }
+.meta .pill { border: .15cqw solid rgba(255,255,255,.55); border-radius: .3cqw; padding: .2cqw .5cqw; font-size: 1.5cqw; }
+.title { margin: 2cqw 0 0; font: 800 6cqw/1 Manrope, sans-serif; letter-spacing: -.02em; text-transform: uppercase; }
+.syn { margin: 1.6cqw 0 0; max-width: 46cqw; font-size: 1.9cqw; line-height: 1.45; color: #e5e5e5; }
+.btns { display: flex; gap: 1.2cqw; margin-top: 2.2cqw; }
+.btn { display: flex; align-items: center; gap: .8cqw; border: 0; border-radius: .6cqw; padding: .9cqw 2cqw; font: 700 2cqw Manrope, sans-serif; color: var(--fg); background: rgba(109,109,110,.7); cursor: pointer; transition: background .2s, transform .2s; }
+.btn svg { width: 1.9cqw; height: 1.9cqw; fill: currentColor; }
+.btn.play { background: #fff; color: #000; }
+.btn.play svg { fill: #000; }
+.btn.focus { transform: scale(1.04); outline: .25cqw solid var(--fg); outline-offset: .3cqw; }
+.row-h { margin-top: 3.4cqw; display: flex; align-items: center; gap: 1cqw; font: 700 2.2cqw Manrope, sans-serif; }
+.row-h i { font-style: normal; color: var(--mut); font-size: 1.8cqw; }
+.cards { display: flex; gap: .9cqw; margin-top: 1.2cqw; }
+.card { position: relative; flex: 0 0 auto; width: 19cqw; aspect-ratio: 16 / 9; border-radius: .6cqw; background: linear-gradient(150deg, #3a2a40, #130d18); transition: transform .35s cubic-bezier(.2,.8,.2,1), box-shadow .35s; }
+.card.poster { width: 9.6cqw; aspect-ratio: 2 / 3; background: linear-gradient(160deg, #2c3d33, #0f1512); }
+.card .bar { position: absolute; left: 0; right: 0; bottom: 0; height: .3cqw; background: rgba(255,255,255,.25); border-radius: 0 0 .6cqw .6cqw; overflow: hidden; }
+.card .bar i { display: block; height: 100%; background: var(--red); }
+.card.focus { transform: scale(1.08); box-shadow: 0 1.6cqw 3.6cqw rgba(0,0,0,.7); outline: .2cqw solid var(--fg); outline-offset: .2cqw; }
+.hint { position: absolute; right: 4%; bottom: 3.5%; font: 600 1.5cqw Manrope, sans-serif; color: #8a8a8a; }
 </style>
 </head>
 <body>
-  <h1>Bizflix sidebar</h1>
-  <p class="lede">A sidebar with colour per section and a focus pill that slides between items. Arrow keys move the focus. Right moves into the content, and Left returns to the sidebar. The sidebar shrinks to icons while you're in the content. Animation and Kids are the two new sections.</p>
+  <h1>Bizflix sidebar, Netflix theme</h1>
+  <p class="lede">Kept to the layout in your photo: a dark icon rail on the left with a small label under each icon, white text, and red only for the active item and the progress bars. Animation and Kids sit in the rail beside Live TV. Up and Down move in the rail, Right moves into the content, and Left returns to the rail.</p>
 
   <div class="screen" id="screen">
-    <aside class="side" id="side">
-      <div class="brand">Bizf<em>lix</em></div>
-      <nav class="nav" id="nav" role="list">
-        <div class="focus-pill" id="pill"></div>
-      </nav>
+    <div class="hero"></div>
+
+    <aside class="rail">
+      <div class="logo">B</div>
+      <nav class="nav" id="nav"></nav>
     </aside>
-    <section class="main">
-      <div class="kicker" id="kicker">Home</div>
-      <h2 class="head" id="head">Trending now</h2>
-      <div class="row" id="row"></div>
-      <div class="hint">↑ ↓ sections · → content · ← sidebar · Enter open</div>
+
+    <section class="content">
+      <div class="meta"><span class="match">70% Match</span><span>2026</span><span class="pill">HD</span></div>
+      <h2 class="title">The Quiet Hour</h2>
+      <p class="syn">A harbour town, one missing ferry, and a radio operator who has heard the same message for twenty years.</p>
+      <div class="btns" id="btns">
+        <button class="btn play"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg>Play</button>
+        <button class="btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>More Info</button>
+      </div>
+
+      <div class="row-h">Continue Watching <i>›</i></div>
+      <div class="cards" id="cont"></div>
+
+      <div class="row-h">My List <i>›</i></div>
+      <div class="cards" id="list"></div>
     </section>
+    <div class="hint">↑ ↓ rail · → content · ← rail</div>
   </div>
 
 <script>
-const SECTIONS = [
-  { name: 'Home',      ic: '⌂', c: '#ffb547', n: 24, titles: ['The Quiet Hour','Night Signal','Low Orbit','Harbour Lights'] },
-  { name: 'Movies',    ic: '▣', c: '#7ca6ff', n: 418, titles: ['Glass Season','Cold Current','Red Parade','Still Water'] },
-  { name: 'Series',    ic: '≡', c: '#ff7a6b', n: 96, titles: ['Episode Four','Tidewater','Long Shift','Last Signal'] },
-  { name: 'Animation', ic: '✦', c: '#7cf2c1', n: 152, titles: ['Paper Moon','Tin Kingdom','Little Comet','Orchard Run'] },
-  { name: 'Kids',      ic: '☺', c: '#ffd36b', n: 88, titles: ['Pocket Dragons','Rain Club','Sky Fish','Tiny Engines'] },
-  { name: 'Live TV',   ic: '◉', c: '#6bd6ff', n: 3, titles: ['Music Hub','Harbour FM','News 24','Sports One'] },
-  { name: 'My List',   ic: '♡', c: '#c79bff', n: 12, titles: ['The Quiet Hour','Cold Current','Tidewater','Paper Moon'] }
+const NAV = [
+  { name: 'Search',    d: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>' },
+  { name: 'Home',      d: '<path d="M4 11l8-6.5 8 6.5V20H14v-5h-4v5H4z"/>' },
+  { name: 'Browse',    d: '<path d="M3.5 7.5h6l2 2h9v9.5h-17z"/>' },
+  { name: 'Live TV',   d: '<rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M9 3l3 3 3-3"/>' },
+  { name: 'Animation', d: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>' },
+  { name: 'Kids',      d: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 14.5c1 1.4 2.2 2 3.5 2s2.5-.6 3.5-2"/><circle cx="9" cy="10" r=".6"/><circle cx="15" cy="10" r=".6"/>' },
+  { name: 'My List',   d: '<path d="M12 5v14M5 12h14"/>' },
+  { name: 'Exit',      d: '<path d="M14.5 6.5L9 12l5.5 5.5"/>' }
 ];
-const screen = document.getElementById('screen');
-const side = document.getElementById('side');
 const nav = document.getElementById('nav');
-const pill = document.getElementById('pill');
-const row = document.getElementById('row');
-let fi = 0, ti = 0, inContent = false;
+const btns = [...document.querySelectorAll('.btn')];
+const cont = document.getElementById('cont');
+const list = document.getElementById('list');
+let fi = 1, zone = 'rail', ci = 0, active = 1;
 
-SECTIONS.forEach((s, k) => {
+NAV.forEach((n, k) => {
   const b = document.createElement('button');
-  b.className = 'item';
-  b.setAttribute('role', 'listitem');
-  b.style.setProperty('--ic', s.c);
-  b.innerHTML = `<span class="ic">${s.ic}</span><span class="lbl">${s.name}</span><span class="count">${s.n}</span>`;
-  b.addEventListener('mouseenter', () => focusNav(k));
-  b.addEventListener('click', () => { focusNav(k); inContent = true; focusContent(0); });
+  b.className = 'nav-item' + (n.name === 'Exit' ? ' exit' : '');
+  b.innerHTML = `<span class="ring"></span><svg viewBox="0 0 24 24">${n.d}</svg><span>${n.name}</span>`;
+  b.addEventListener('mouseenter', () => { fi = k; paint(); });
+  b.addEventListener('click', () => { fi = k; active = k; paint(); });
   nav.appendChild(b);
 });
 
-function focusNav(k) {
-  fi = Math.max(0, Math.min(SECTIONS.length - 1, k));
-  const items = [...nav.querySelectorAll('.item')];
-  items.forEach((el, i) => el.classList.toggle('on', i === fi));
-  const el = items[fi];
-  pill.style.top = el.offsetTop + 'px';
-  pill.style.height = el.offsetHeight + 'px';
-  screen.style.setProperty('--c', SECTIONS[fi].c);
-  renderMain();
+[60, 25, 80, 40].forEach((w) => {
+  const c = document.createElement('div');
+  c.className = 'card';
+  c.innerHTML = `<div class="bar"><i style="width:${w}%"></i></div>`;
+  cont.appendChild(c);
+});
+for (let i = 0; i < 6; i++) {
+  const c = document.createElement('div');
+  c.className = 'card poster';
+  list.appendChild(c);
 }
 
-function renderMain() {
-  const s = SECTIONS[fi];
-  document.getElementById('kicker').textContent = s.name;
-  document.getElementById('head').textContent = s.name === 'Home' ? 'Trending now' : 'Popular in ' + s.name;
-  row.innerHTML = '';
-  for (let i = 0; i < 8; i++) {
-    const t = document.createElement('div');
-    t.className = 'tile';
-    const tint = SECTIONS[(fi + i) % SECTIONS.length].c;
-    t.style.setProperty('--tc', tint);
-    t.innerHTML = `<span>${s.titles[i % s.titles.length]}</span>`;
-    row.appendChild(t);
-  }
-  focusContent(ti);
-}
-
-function focusContent(k) {
-  const tiles = [...row.children];
-  if (!tiles.length) return;
-  ti = Math.max(0, Math.min(tiles.length - 1, k));
-  tiles.forEach((el, i) => el.classList.toggle('on', inContent && i === ti));
-}
-
-function setContent(on) {
-  inContent = on;
-  screen.classList.toggle('content-focus', on);
-  side.classList.toggle('slim', on);
-  focusContent(ti);
+function paint() {
+  [...nav.children].forEach((el, k) => {
+    el.classList.toggle('on', k === active);
+    el.classList.toggle('focus', zone === 'rail' && k === fi);
+  });
+  btns.forEach((b, k) => b.classList.toggle('focus', zone === 'btns' && k === ci));
+  [...cont.children, ...list.children].forEach((el, k) => el.classList.toggle('focus', zone === 'cards' && k === ci));
 }
 
 addEventListener('keydown', (e) => {
-  if (!inContent) {
-    if (e.key === 'ArrowDown') { focusNav(fi + 1); e.preventDefault(); }
-    else if (e.key === 'ArrowUp') { focusNav(fi - 1); e.preventDefault(); }
-    else if (e.key === 'ArrowRight' || e.key === 'Enter') { setContent(true); e.preventDefault(); }
+  if (zone === 'rail') {
+    if (e.key === 'ArrowDown') fi = Math.min(NAV.length - 1, fi + 1);
+    else if (e.key === 'ArrowUp') fi = Math.max(0, fi - 1);
+    else if (e.key === 'ArrowRight') { zone = 'btns'; ci = 0; }
+    else if (e.key === 'Enter') active = fi;
+    else return;
+  } else if (zone === 'btns') {
+    if (e.key === 'ArrowRight') ci = Math.min(btns.length - 1, ci + 1);
+    else if (e.key === 'ArrowLeft') { if (ci === 0) zone = 'rail'; else ci -= 1; }
+    else if (e.key === 'ArrowDown') { zone = 'cards'; ci = 0; }
+    else return;
   } else {
-    if (e.key === 'ArrowRight') { focusContent(ti + 1); e.preventDefault(); }
-    else if (e.key === 'ArrowLeft') {
-      if (ti % 4 === 0) setContent(false); else focusContent(ti - 1);
-      e.preventDefault();
-    }
-    else if (e.key === 'ArrowDown') { focusContent(ti + 4); e.preventDefault(); }
-    else if (e.key === 'ArrowUp') { focusContent(ti - 4); e.preventDefault(); }
+    const total = cont.children.length + list.children.length;
+    if (e.key === 'ArrowRight') ci = Math.min(total - 1, ci + 1);
+    else if (e.key === 'ArrowLeft') { if (ci === 0) zone = 'rail'; else ci -= 1; }
+    else if (e.key === 'ArrowUp') { zone = 'btns'; ci = 0; }
+    else return;
   }
+  e.preventDefault();
+  paint();
 });
 
-focusNav(0);
+paint();
 </script>
 </body>
 </html>

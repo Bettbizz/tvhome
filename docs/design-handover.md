@@ -223,3 +223,10 @@ Requested: make the Bizflix left sidebar more interactive and colourful, and add
 1. Confirm the palette and the section order.
 2. Get Bizflix's source (or its developer) before any change to the real sidebar. The launcher's Orbit and Dossier work doesn't touch Bizflix.
 3. Decide whether Animation and Kids are separate sections or filters inside Movies and Series.
+
+## Round 6 revision: Netflix theme (2026-12-16)
+- The first sidebar mock used a different colour per section. That was wrong for Bizflix. The owner's TV photo shows a dark, Netflix-style layout, so the sidebar was redrawn to match it.
+- Now: a dark icon rail (B logo, Search, Home, Browse, Live TV, Animation, Kids, My List, Exit) with a small label under each icon. Red marks only the active item and the progress bars. The hero, Play / More Info buttons and the Continue Watching and My List rows follow the photo.
+- Animation and Kids sit in the rail beside Live TV.
+- Version 2 of https://claude.ai/artifact/6n8d8zTi9vgegFppWz9CSk. File: `docs/designs/bizflix-sidebar.html`.
+- Untested: whether the labels stay readable on the TV at distance. Bizflix's own code is not in this repo.
