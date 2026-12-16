@@ -1,0 +1,435 @@
+<title>Orbit launcher</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Orbit: an interactive TV home screen concept where apps and channels sit on a spinning dial. Selecting Apps opens a premium grid of installed apps, with the focused app shown beside it. Navigate with arrow keys, the mouse wheel or a drag.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root { color-scheme: dark; --bg: #0c0d11; --fg: #f3f1ec; --mut: #8a8f99; --acc: #ffb547; }
+body { margin: 0; background: #0c0d11; color: #f3f1ec; font-family: Manrope, system-ui, sans-serif; }
+.wrap { padding-block: 26px 40px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); max-width: 1180px; margin: 0 auto; }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 20px; margin-bottom: 14px; }
+h1 { margin: 0; font: 500 clamp(17px, 2.6vw, 22px) Unbounded, sans-serif; }
+.top p { margin: 0; color: var(--mut); font-size: 14px; }
+
+/* The screen is a size container so everything scales with the screen */
+.screen { position: relative; width: 100%; aspect-ratio: 16 / 9; container-type: size; overflow: hidden; border-radius: 18px; background: radial-gradient(60% 85% at 70% 50%, color-mix(in srgb, var(--acc) 16%, transparent), transparent 72%), var(--bg); box-shadow: 0 30px 80px rgba(0,0,0,.5); touch-action: pan-y; user-select: none; transition: background .6s; }
+.screen :focus-visible { outline: 2px solid var(--acc); outline-offset: 4px; }
+
+/* Two views share the screen: the dial (home) and the apps grid */
+.dialview, .appsview { position: absolute; inset: 0; transition: opacity .5s ease, transform .6s cubic-bezier(.2,.8,.2,1); }
+.dialview.off { opacity: 0; transform: translateX(-4cqw); pointer-events: none; }
+.appsview.off { opacity: 0; transform: translateX(4cqw); pointer-events: none; }
+
+/* Decorative orbit paths around the dial's centre */
+.paths i { position: absolute; left: 70cqw; top: 50cqh; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--acc) 14%, transparent); transform: translate(-50%, -50%); }
+.paths i:nth-child(1) { width: 68cqh; height: 68cqh; }
+.paths i:nth-child(2) { width: 100cqh; height: 100cqh; border-color: rgba(255,255,255,.04); }
+.paths i:nth-child(3) { width: 132cqh; height: 132cqh; border-color: rgba(255,255,255,.025); }
+
+/* Dial: centre at 70% across, 50% down. Ticks spin with the dial, items sit on it */
+.dial { position: absolute; left: 70cqw; top: 50cqh; width: 0; height: 0; }
+.ticks { position: absolute; left: 0; top: 0; width: 0; height: 0; transition: transform .9s cubic-bezier(.2,.8,.2,1); }
+.ticks b { position: absolute; left: -0.6cqh; top: -1px; width: 1.2cqh; height: 2px; background: color-mix(in srgb, var(--acc) 30%, transparent); }
+.ticks b.major { background: var(--acc); width: 2.2cqh; top: -1.5px; height: 3px; }
+.lens { position: absolute; left: 0; top: 0; width: 13cqh; height: 13cqh; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--acc) 55%, transparent); transform: translate(-50%, -50%); pointer-events: none; }
+.node { position: absolute; left: -11cqh; top: -3.4cqh; width: 22cqh; height: 6.8cqh; border: 0; border-radius: 999px; background: #1a1d24; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 28%, transparent); color: var(--fg); font: 600 3cqh Manrope, sans-serif; cursor: pointer; transition: transform .9s cubic-bezier(.2,.8,.2,1), opacity .6s, background .4s, color .4s, box-shadow .4s; }
+.node.on { background: var(--acc); color: #0c0d11; box-shadow: 0 0 6cqh color-mix(in srgb, var(--acc) 45%, transparent); }
+
+/* Hub: the focused item, its place in the list, and what is playing */
+.hub { position: absolute; left: 6cqw; top: 50%; transform: translateY(-50%); width: 44cqw; }
+.count { font: 500 2.2cqh "JetBrains Mono", monospace; color: var(--mut); letter-spacing: .08em; }
+.kicker { font: 500 2.2cqh "JetBrains Mono", monospace; letter-spacing: .18em; color: var(--acc); text-transform: uppercase; }
+.row { display: flex; justify-content: space-between; align-items: center; }
+.title { margin: 3cqh 0 2cqh; font: 700 13cqh/0.95 Unbounded, sans-serif; letter-spacing: -.02em; color: var(--fg); }
+.meta { margin: 0; font-size: 3cqh; color: var(--mut); }
+.cont { margin-top: 7cqh; max-width: 30cqw; }
+.cont-label { font: 500 2.2cqh "JetBrains Mono", monospace; color: var(--fg); opacity: .85; }
+.bar { margin-top: 1.6cqh; height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 58%; background: var(--acc); }
+.cont-time { margin-top: 1.4cqh; font: 500 2cqh "JetBrains Mono", monospace; color: var(--mut); }
+
+/* Trending strip: small, dimmed landscape cards so the dial stays the focus */
+.trend { margin-top: 5cqh; }
+.trend-row { margin-top: 1.6cqh; display: flex; gap: 1.6cqw; }
+.card { position: relative; width: 13cqw; height: 13cqh; border-radius: 1.6cqh; background: var(--g); overflow: hidden; opacity: .72; box-shadow: 0 1cqh 3cqh rgba(0,0,0,.35); }
+.card::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(12,13,17,.85), transparent 60%); }
+.card span { position: absolute; left: 1.4cqw; bottom: 1.2cqh; z-index: 1; font: 600 1.9cqh Manrope, sans-serif; color: #f3f1ec; }
+
+/* Apps grid view: focused app on the left, the grid on the right (mirrors the dial layout) */
+.ap-hub { position: absolute; left: 6cqw; top: 50%; transform: translateY(-50%); width: 30cqw; }
+.ap-name { margin: 3cqh 0 2cqh; font: 700 9cqh/1 Unbounded, sans-serif; letter-spacing: -.02em; color: var(--fg); }
+.ap-cat { margin: 0; font-size: 3cqh; color: var(--mut); }
+.ap-actions { margin-top: 6cqh; display: flex; gap: 2cqh; }
+.pill { border: 0; border-radius: 999px; padding: 1.6cqh 3.2cqh; font: 600 2.6cqh Manrope, sans-serif; background: var(--acc); color: #0c0d11; cursor: pointer; transition: background .4s, color .4s; }
+.pill.ghost { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+.ap-used { margin-top: 3cqh; font: 500 2cqh "JetBrains Mono", monospace; color: var(--mut); }
+
+.grid { position: absolute; left: 44cqw; top: 50%; transform: translateY(-50%); width: 50cqw; display: grid; grid-template-columns: repeat(4, 1fr); gap: 3cqh 2.4cqw; }
+.tile { --c: #ffb547; position: relative; aspect-ratio: 1 / 1; border: 0; border-radius: 3.4cqh; background: #14171e; color: var(--fg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.6cqh; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255,255,255,.05); transition: transform .45s cubic-bezier(.2,.8,.2,1), box-shadow .45s, background .45s; }
+.mono { width: 7cqh; height: 7cqh; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 700 3.4cqh Unbounded, sans-serif; color: #0c0d11; background: linear-gradient(135deg, var(--c), color-mix(in srgb, var(--c) 45%, #0c0d11)); }
+.tile-label { max-width: 88%; font: 600 2.2cqh Manrope, sans-serif; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile.on { transform: scale(1.06); background: color-mix(in srgb, var(--c) 14%, #14171e); box-shadow: inset 0 0 0 1.5px var(--c), 0 0 5cqh color-mix(in srgb, var(--c) 30%, transparent); }
+
+/* Gear: the centre of the orbit. Its teeth turn with the dial */
+.gear { position: absolute; left: 0; top: 0; width: 11cqh; height: 11cqh; transform: translate(-50%, -50%); z-index: 2; border: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--acc); background: radial-gradient(circle at 35% 30%, #232732, #14171e 70%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 40%, transparent), 0 0 4cqh color-mix(in srgb, var(--acc) 22%, transparent); cursor: pointer; transition: box-shadow .4s, transform .4s; }
+.gear:hover, .gear:focus-visible { transform: translate(-50%, -50%) scale(1.06); box-shadow: inset 0 0 0 1.5px var(--acc), 0 0 6cqh color-mix(in srgb, var(--acc) 40%, transparent); }
+.gear:focus-visible { outline: 2px solid var(--acc); outline-offset: 4px; }
+.gear svg { width: 62%; height: 62%; transition: transform .9s cubic-bezier(.2,.8,.2,1); }
+
+/* Settings view */
+.setview { position: absolute; inset: 0; transition: opacity .5s ease, transform .6s cubic-bezier(.2,.8,.2,1); }
+.setview.off { opacity: 0; transform: translateY(3cqh); pointer-events: none; }
+.set-list { position: absolute; left: 44cqw; right: 5cqw; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 2.4cqh; }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 3cqw; padding: 2.6cqh 2.6cqw; border-radius: 2.6cqh; background: #14171e; box-shadow: inset 0 0 0 1px rgba(255,255,255,.05); }
+.set-row .k { font: 600 3cqh Manrope, sans-serif; color: var(--fg); }
+.set-row .v { margin-top: .6cqh; font: 500 2cqh "JetBrains Mono", monospace; color: var(--mut); }
+.chips { display: flex; gap: 1.2cqw; flex-wrap: wrap; justify-content: flex-end; }
+.chip { border: 0; border-radius: 999px; padding: 1.4cqh 2.2cqw; font: 600 2.2cqh Manrope, sans-serif; background: transparent; color: var(--mut); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); cursor: pointer; transition: background .3s, color .3s; }
+.chip.on { background: var(--acc); color: #0c0d11; box-shadow: none; }
+.chip:focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; }
+
+/* Picture-in-picture: a playing video shrunk to the top-left when the user leaves the app */
+.pip { position: absolute; left: 4cqw; top: 5cqh; width: 19cqw; height: 10.7cqh; padding: 0; border: 0; border-radius: 1.6cqh; overflow: hidden; background: linear-gradient(150deg, #2b3a55, #0d1220); box-shadow: 0 1.5cqh 4cqh rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.12); cursor: pointer; text-align: left; z-index: 3; opacity: 0; transform: translateY(-2cqh) scale(.96); pointer-events: none; transition: opacity .5s ease, transform .6s cubic-bezier(.2,.8,.2,1); }
+.pip.show { opacity: 1; transform: none; pointer-events: auto; }
+.pip::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(12,13,17,.8), transparent 55%); }
+.pip:focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; }
+.pip-tag { position: absolute; left: 1.2cqw; top: 1.2cqh; z-index: 1; font: 500 1.6cqh "JetBrains Mono", monospace; color: var(--mut); letter-spacing: .12em; text-transform: uppercase; }
+.pip-play { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 1; width: 4.4cqh; height: 4.4cqh; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(12,13,17,.55); box-shadow: inset 0 0 0 1px rgba(255,255,255,.3); color: #f3f1ec; font-size: 1.8cqh; }
+.pip-meta { position: absolute; left: 1.2cqw; right: 1.2cqw; bottom: 1.6cqh; z-index: 1; font: 600 1.9cqh Manrope, sans-serif; color: #f3f1ec; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pip-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.15); z-index: 1; }
+.pip-bar i { display: block; height: 100%; width: 58%; background: var(--acc); }
+
+/* Trending feature: one large dimmed banner across the old three-tile area, cycling one title at a time */
+/* Bleed: the trending panel runs off the left and bottom edges of the screen and stops at the outer ring */
+.bleed { position: absolute; left: 0; bottom: 0; width: 41.9cqw; height: 26cqh; z-index: 1; }
+.bleed > .kicker { position: absolute; left: 6cqw; top: 3.2cqh; z-index: 3; }
+.feature { position: absolute; inset: 0; border-radius: 0 2.4cqh 0 0; overflow: hidden; }
+.slide { position: absolute; inset: 0; background: var(--g); opacity: 0; transform: scale(1.04); transition: opacity 1.2s ease, transform 6s linear; }
+.slide.on { opacity: .72; transform: scale(1); }
+.slide::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(12,13,17,.85), transparent 60%); }
+.slide span { position: absolute; left: 6cqw; bottom: 3cqh; z-index: 1; font: 600 2.4cqh Manrope, sans-serif; color: #f3f1ec; }
+.dots { position: absolute; right: 1.6cqw; bottom: 1.8cqh; z-index: 2; display: flex; gap: .8cqw; }
+.dots i { width: .9cqh; height: .9cqh; border-radius: 50%; background: rgba(255,255,255,.3); cursor: pointer; transition: background .4s; }
+.dots i.on { background: var(--acc); }
+
+.hint { position: absolute; left: 44cqw; bottom: 5cqh; font: 500 2cqh "JetBrains Mono", monospace; color: var(--mut); }
+.status { position: absolute; right: 5cqw; bottom: 5cqh; font: 500 2cqh "JetBrains Mono", monospace; color: var(--acc); min-height: 1em; }
+@media (prefers-reduced-motion: reduce) { .ticks, .node, .tile, .dialview, .appsview { transition: none; } }
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <h1>Orbit</h1>
+    <p>Spin the dial with ↑ ↓, the mouse wheel or a drag. Choose Apps to open the grid. Enter opens the item (demo).</p>
+  </div>
+
+  <section class="screen" id="screen" aria-label="Orbit home screen">
+    <div class="dialview" id="dialview">
+      <div class="paths" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="dial">
+        <div class="ticks" id="ticks"></div>
+        <div class="lens" aria-hidden="true"></div>
+        <div id="nodes"></div>
+        <button class="gear" id="gear" aria-label="Settings"><svg id="gear-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.4"/><path d="M12 2.6v3M12 18.4v3M2.6 12h3M18.4 12h3M5.4 5.4l2.1 2.1M16.5 16.5l2.1 2.1M5.4 18.6l2.1-2.1M16.5 7.5l2.1-2.1"/></svg></button>
+      </div>
+
+      <div class="hub">
+        <div class="row"><span class="kicker">Home · 21:47</span><span class="count" id="count">01 / 05</span></div>
+        <h2 class="title" id="title">Live 24/7</h2>
+        <p class="meta" id="meta"></p>
+        <div class="cont">
+          <div class="cont-label">Continue · The Quiet Hour</div>
+          <div class="bar"><i></i></div>
+          <div class="cont-time">1:12:40 of 2:04:00 · 51 min left</div>
+        </div>
+        </div>
+        <div class="bleed">
+          <div class="kicker">Trending now</div>
+          <div class="feature" id="feature">
+            <div class="slide on" style="--g: linear-gradient(150deg,#2b3a55,#0d1220)"><span>The Quiet Hour</span></div>
+            <div class="slide" style="--g: linear-gradient(150deg,#4a2b3a,#120a10)"><span>Night Signal</span></div>
+            <div class="slide" style="--g: linear-gradient(150deg,#2b4a3f,#0a1210)"><span>Low Orbit</span></div>
+          <div class="dots"><i class="on"></i><i></i><i></i></div>
+          </div>
+        </div>
+
+      <button class="pip show" id="pip" aria-label="Return to Bizzflix"><span class="pip-tag">Bizzflix · PiP</span><span class="pip-play">▶</span><span class="pip-meta">The Quiet Hour · 1:12:40</span><span class="pip-bar"><i></i></span></button>
+      <div class="hint">↑ ↓ spin · Enter open · H simulate Home</div>
+    </div>
+
+    <div class="appsview off" id="appsview" aria-label="All apps">
+      <div class="ap-hub">
+        <div class="row"><span class="kicker">All apps · 12 installed</span><span class="count" id="ap-count">01 / 12</span></div>
+        <h2 class="ap-name" id="ap-name">Music Hub</h2>
+        <p class="ap-cat" id="ap-cat">Listen</p>
+        <div class="ap-actions">
+          <button class="pill" id="ap-open">Open</button>
+          <button class="pill ghost" id="ap-back">Back</button>
+        </div>
+        <div class="ap-used" id="ap-used">Last opened 2 h ago</div>
+      </div>
+      <div class="grid" id="grid" role="list"></div>
+      <div class="hint">← → ↑ ↓ move · Enter open · Esc back</div>
+    </div>
+
+    <div class="setview off" id="setview" aria-label="Settings">
+      <div class="ap-hub">
+        <div class="row"><span class="kicker">Home · Settings</span></div>
+        <h2 class="ap-name">Settings</h2>
+        <p class="ap-cat">Home style, trending and updates</p>
+        <div class="ap-actions"><button class="pill ghost" id="set-back">Back</button></div>
+      </div>
+      <div class="set-list">
+        <div class="set-row"><div><div class="k">Home style</div><div class="v">Orbit is the default</div></div>
+          <div class="chips"><button class="chip on">Orbit</button><button class="chip">Aurora</button><button class="chip">Glow</button><button class="chip">Classic</button></div></div>
+        <div class="set-row"><div><div class="k">Trending strip</div><div class="v">Shown under Continue</div></div>
+          <div class="chips"><button class="chip on">On</button><button class="chip">Off</button></div></div>
+        <div class="set-row"><div><div class="k">Launcher updates</div><div class="v">Checks the main build</div></div>
+          <div class="chips"><button class="chip" data-flash="Checking for updates (demo)">Check now</button></div></div>
+      </div>
+      <div class="hint">Tab move · Enter choose · Esc back</div>
+    </div>
+
+    <div class="status" id="status" aria-live="polite"></div>
+  </section>
+</div>
+
+<script>
+const ITEMS = [
+  { label: 'Live 24/7', meta: '3 channels on now', acc: '#ffb547' },
+  { label: 'Movies', meta: 'Trending this week', acc: '#7ca6ff' },
+  { label: 'Series', meta: 'Episode 4 is next', acc: '#ff7a6b' },
+  { label: 'Apps', meta: '12 installed', acc: '#7cf2c1' },
+  { label: 'Radio', meta: 'Music Hub, playing now', acc: '#c79bff' }
+];
+const APPS = [
+  { name: 'Music Hub', cat: 'Listen', c: '#c79bff', used: 'Last opened 2 h ago' },
+  { name: 'Movies',    cat: 'Watch',  c: '#7ca6ff', used: 'Last opened yesterday' },
+  { name: 'Series',    cat: 'Watch',  c: '#ff7a6b', used: 'Last opened yesterday' },
+  { name: 'Live TV',   cat: 'Watch',  c: '#ffb547', used: 'Last opened today' },
+  { name: 'Browser',   cat: 'Tools',  c: '#6bd6ff', used: 'Last opened 3 days ago' },
+  { name: 'Photos',    cat: 'Tools',  c: '#7cf2c1', used: 'Last opened 5 days ago' },
+  { name: 'Files',     cat: 'Tools',  c: '#8fa3ff', used: 'Last opened last week' },
+  { name: 'Weather',   cat: 'Tools',  c: '#5fe0d0', used: 'Last opened today' },
+  { name: 'Camera',    cat: 'Tools',  c: '#ff9ec7', used: 'Last opened last month' },
+  { name: 'Notes',     cat: 'Tools',  c: '#ffd36b', used: 'Last opened last week' },
+  { name: 'Games',     cat: 'Play',   c: '#a4e35c', used: 'Last opened 4 days ago' },
+  { name: 'Store',     cat: 'Tools',  c: '#ff8f5a', used: 'Last opened last month' }
+];
+const N = ITEMS.length;
+const STEP = 30;            // degrees between items on the dial
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const screen = document.getElementById('screen');
+const nodesEl = document.getElementById('nodes');
+const ticksEl = document.getElementById('ticks');
+const dialview = document.getElementById('dialview');
+const appsview = document.getElementById('appsview');
+const gridEl = document.getElementById('grid');
+let idx = 0;
+let appsOn = false;
+let af = 0;
+
+// Ticks every 10 degrees, every third one a major tick
+for (let a = 0; a < 360; a += 10) {
+  const b = document.createElement('b');
+  if (a % 30 === 0) b.className = 'major';
+  b.style.transform = `rotate(${a}deg) translateX(34cqh)`;
+  ticksEl.appendChild(b);
+}
+
+// Items sit on the dial. Only the nearest few are shown; the rest wait off the arc.
+ITEMS.forEach((it, k) => {
+  const btn = document.createElement('button');
+  btn.className = 'node';
+  btn.textContent = it.label;
+  btn.addEventListener('click', () => { set(k); open(); });
+  btn.addEventListener('mouseenter', () => set(k));
+  nodesEl.appendChild(btn);
+});
+
+// Apps grid tiles
+APPS.forEach((app, k) => {
+  const t = document.createElement('button');
+  t.className = 'tile';
+  t.style.setProperty('--c', app.c);
+  t.setAttribute('role', 'listitem');
+  t.innerHTML = `<span class="mono">${app.name[0]}</span><span class="tile-label">${app.name}</span>`;
+  t.addEventListener('mouseenter', () => setApp(k));
+  t.addEventListener('click', () => { setApp(k); openApp(); });
+  gridEl.appendChild(t);
+});
+
+function wrapDelta(k, i) {
+  let t = ((k - i) % N + N) % N;
+  if (t > N / 2) t -= N;
+  return t;
+}
+
+function set(k) {
+  const prev = idx;
+  idx = ((k % N) + N) % N;
+  if (idx === prev && prev !== 0) return;
+  render(prev !== idx);
+}
+
+function render(animateText) {
+  const it = ITEMS[idx];
+  screen.style.setProperty('--acc', it.acc);
+  document.getElementById('count').textContent = String(idx + 1).padStart(2, '0') + ' / ' + String(N).padStart(2, '0');
+  const title = document.getElementById('title');
+  title.textContent = it.label;
+  document.getElementById('meta').textContent = it.meta;
+  if (animateText && !reduce) {
+    title.animate([{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 480, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+  ticksEl.style.transform = `rotate(${-idx * STEP}deg)`;
+  document.getElementById('gear-svg').style.transform = `rotate(${idx * STEP}deg)`;
+  [...nodesEl.children].forEach((el, k) => {
+    const t = wrapDelta(k, idx);
+    const th = t * STEP;
+    el.style.transform = `rotate(${th}deg) translateX(34cqh) rotate(${-th}deg)`;
+    el.style.opacity = Math.abs(t) > 2 ? 0 : (t === 0 ? 1 : 0.42);
+    el.style.pointerEvents = Math.abs(t) > 2 ? 'none' : 'auto';
+    el.classList.toggle('on', t === 0);
+  });
+}
+
+// Apps view
+function setApp(k) {
+  af = Math.max(0, Math.min(APPS.length - 1, k));
+  renderApp(true);
+}
+
+function renderApp(animate) {
+  const app = APPS[af];
+  screen.style.setProperty('--acc', app.c);
+  document.getElementById('ap-count').textContent = String(af + 1).padStart(2, '0') + ' / ' + String(APPS.length).padStart(2, '0');
+  const name = document.getElementById('ap-name');
+  name.textContent = app.name;
+  document.getElementById('ap-cat').textContent = app.cat;
+  document.getElementById('ap-used').textContent = app.used;
+  if (animate && !reduce) {
+    name.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+  [...gridEl.children].forEach((el, k) => el.classList.toggle('on', k === af));
+  [...gridEl.children][af].scrollIntoView({ block: 'nearest' });
+}
+
+function showApps() {
+  setOn = false;
+  setview.classList.add('off');
+  appsOn = true;
+  dialview.classList.add('off');
+  appsview.classList.remove('off');
+  renderApp(false);
+}
+
+function showDial() {
+  setOn = false;
+  setview.classList.add('off');
+  appsOn = false;
+  dialview.classList.remove('off');
+  appsview.classList.add('off');
+  render(false);
+}
+
+// Settings view
+const setview = document.getElementById('setview');
+let setOn = false;
+function showSettings() {
+  setOn = true;
+  appsOn = false;
+  dialview.classList.add('off');
+  appsview.classList.add('off');
+  setview.classList.remove('off');
+}
+setview.addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  chip.parentElement.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c === chip));
+  if (chip.dataset.flash) flash(chip.dataset.flash);
+});
+document.getElementById('gear').addEventListener('click', showSettings);
+document.getElementById('set-back').addEventListener('click', showDial);
+
+// Picture-in-picture: click returns to the app (demo)
+const pipEl = document.getElementById('pip');
+pipEl.addEventListener('click', () => { pipEl.classList.remove('show'); flash('Returning to Bizzflix (demo)'); });
+
+// Trending feature: cycle one title at a time (dots jump to a title)
+const slides = [...document.querySelectorAll('.slide')];
+const dots = [...document.querySelectorAll('.dots i')];
+let sl = 0;
+function showSlide(k) {
+  sl = (k + slides.length) % slides.length;
+  slides.forEach((s, i) => s.classList.toggle('on', i === sl));
+  dots.forEach((d, i) => d.classList.toggle('on', i === sl));
+}
+dots.forEach((d, i) => d.addEventListener('click', () => showSlide(i)));
+setInterval(() => showSlide(sl + 1), 6000);
+
+let statusTimer = 0;
+function flash(text) {
+  const el = document.getElementById('status');
+  el.textContent = text;
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => { el.textContent = ''; }, 2400);
+}
+
+function open() {
+  if (ITEMS[idx].label === 'Apps') { showApps(); return; }
+  flash('Opening ' + ITEMS[idx].label + ' (demo)');
+}
+
+function openApp() {
+  flash('Opening ' + APPS[af].name + ' (demo)');
+}
+
+document.getElementById('ap-open').addEventListener('click', openApp);
+document.getElementById('ap-back').addEventListener('click', showDial);
+
+// Keyboard
+addEventListener('keydown', (e) => {
+  if (setOn) {
+    if (e.key === 'Escape' || e.key === 'Backspace') { showDial(); e.preventDefault(); }
+    return;
+  }
+  if (appsOn) {
+    if (e.key === 'ArrowLeft') { setApp(af - 1); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { setApp(af + 1); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { setApp(af - 4); e.preventDefault(); }
+    else if (e.key === 'ArrowDown') { setApp(af + 4); e.preventDefault(); }
+    else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { openApp(); }
+    else if (e.key === 'Escape' || e.key === 'Backspace') { showDial(); e.preventDefault(); }
+    return;
+  }
+  if (e.key === 'h' || e.key === 'H') { pipEl.classList.toggle('show'); return; }
+  if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { set(idx - 1); e.preventDefault(); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { set(idx + 1); e.preventDefault(); }
+  else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { open(); }
+});
+
+// Mouse wheel spins the dial, one item per gesture (dial view only)
+let wheelAcc = 0;
+screen.addEventListener('wheel', (e) => {
+  if (appsOn) return;
+  e.preventDefault();
+  wheelAcc += e.deltaY;
+  if (Math.abs(wheelAcc) > 60) { set(idx + Math.sign(wheelAcc)); wheelAcc = 0; }
+}, { passive: false });
+
+// Drag anywhere on the dial side to spin it (dial view only)
+let dragY = null, dragAcc = 0;
+screen.addEventListener('pointerdown', (e) => { if (!appsOn) { dragY = e.clientY; dragAcc = 0; } });
+screen.addEventListener('pointermove', (e) => {
+  if (dragY === null || appsOn) return;
+  dragAcc += e.clientY - dragY;
+  dragY = e.clientY;
+  if (Math.abs(dragAcc) > 40) { set(idx - Math.sign(dragAcc)); dragAcc = 0; }
+});
+addEventListener('pointerup', () => { dragY = null; });
+
+render(false);
+</script>

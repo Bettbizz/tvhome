@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Paused player options</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root { color-scheme: dark; --bg: #0c0d11; --panel: #14171e; --fg: #f3f1ec; --mut: #8a8f99; --acc: #ffb547; --live: #ff5c5c; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: Manrope, system-ui, sans-serif; padding-block: 28px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { margin: 0 0 6px; font: 500 22px Unbounded, sans-serif; }
+.lede { margin: 0 0 22px; color: var(--mut); font-size: 14px; max-width: 70ch; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 22px; max-width: 1180px; margin: 0 auto; }
+.card h2 { margin: 0 0 4px; font: 600 15px Manrope, sans-serif; }
+.card p { margin: 10px 0 0; color: var(--mut); font-size: 13px; line-height: 1.45; }
+.tag { font: 500 11px "JetBrains Mono", monospace; letter-spacing: .14em; color: var(--acc); text-transform: uppercase; }
+
+/* Every option is drawn in a 16:9 frame so the five compare fairly */
+.frame { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--bg); container-type: inline-size; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
+.frame .scene { position: absolute; inset: 0; }
+.kick { position: absolute; left: 5%; top: 9%; font: 500 2.6cqw "JetBrains Mono", monospace; letter-spacing: .14em; color: var(--acc); text-transform: uppercase; }
+.ttl { position: absolute; left: 5%; top: 16%; font: 700 6.4cqw/1 Unbounded, sans-serif; color: var(--fg); }
+.time { position: absolute; left: 5%; bottom: 9%; font: 500 3cqw "JetBrains Mono", monospace; color: var(--fg); }
+.time small { color: var(--mut); }
+
+/* 1. Timeline Orbit */
+.o1 .ring { position: absolute; left: 66%; top: 50%; width: 62cqh; height: 62cqh; transform: translate(-50%, -50%); }
+.o1 .ring-track { position: absolute; left: 66%; top: 50%; width: 62cqh; height: 62cqh; transform: translate(-50%, -50%); }
+.o1 svg { width: 100%; height: 100%; overflow: visible; }
+.o1 .gear { position: absolute; left: 66%; top: 50%; width: 15cqh; height: 15cqh; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle at 35% 30%, #232732, #14171e 70%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 45%, transparent), 0 0 5cqh color-mix(in srgb, var(--acc) 25%, transparent); display: flex; align-items: center; justify-content: center; color: var(--acc); font-size: 5cqh; }
+.o1 .scene { background: radial-gradient(60% 85% at 70% 50%, color-mix(in srgb, var(--acc) 16%, transparent), transparent 72%), var(--bg); }
+
+/* 2. Scene Ribbon */
+.o2 .still { position: absolute; left: 0; right: 0; top: 0; bottom: 30%; background: linear-gradient(160deg, #2b3a55, #0d1220 70%), linear-gradient(90deg, transparent, rgba(0,0,0,.5)); }
+.o2 .still::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, var(--bg), transparent 45%); }
+.o2 .ribbon { position: absolute; left: 5%; right: 5%; bottom: 6%; display: flex; gap: 2%; }
+.o2 .ribbon i { flex: 1; aspect-ratio: 16 / 9; border-radius: 6px; background: linear-gradient(150deg, #1f2735, #0d1220); opacity: .6; }
+.o2 .ribbon i.on { opacity: 1; box-shadow: inset 0 0 0 2px var(--acc); }
+.o2 .time { bottom: 33%; }
+
+/* 3. Glass Pause */
+.o3 .still { position: absolute; inset: 0; background: linear-gradient(150deg, #4a2b3a, #120a10); filter: saturate(.9); }
+.o3 .glass { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 56%; padding: 4.5cqw 4.5cqw 4cqw; border-radius: 3.4cqw; background: rgba(20,23,30,.55); backdrop-filter: blur(18px); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
+.o3 .glass .ttl { position: static; font-size: 4.6cqw; }
+.o3 .glass .time { position: static; margin-top: 2.6cqw; font-size: 6.4cqw; font-family: Unbounded, sans-serif; font-weight: 500; }
+.o3 .btns { display: flex; gap: 1.6cqw; margin-top: 3cqw; }
+.o3 .btns span { border-radius: 999px; padding: 1.4cqw 2.6cqw; font: 600 2.6cqw Manrope, sans-serif; background: rgba(255,255,255,.08); color: var(--fg); box-shadow: inset 0 0 0 1px rgba(255,255,255,.16); }
+.o3 .btns span.on { background: var(--acc); color: #0c0d11; box-shadow: none; }
+
+/* 4. Time-shift Live */
+.o4 .scene { background: radial-gradient(60% 85% at 70% 50%, rgba(255,92,92,.16), transparent 72%), var(--bg); }
+.o4 .rew { position: absolute; left: 70%; top: 50%; width: 52cqh; height: 52cqh; transform: translate(-50%, -50%); }
+.o4 .rew svg { width: 100%; height: 100%; }
+.o4 .live { position: absolute; left: 70%; top: 50%; transform: translate(-50%, -50%); text-align: center; font: 500 2.6cqw "JetBrains Mono", monospace; color: var(--live); letter-spacing: .12em; }
+.o4 .live b { display: block; margin-top: 1cqw; font: 700 5cqw Unbounded, sans-serif; color: var(--fg); letter-spacing: 0; }
+.o4 .pill { position: absolute; right: 5%; top: 9%; border-radius: 999px; padding: 1cqw 2cqw; background: var(--live); color: #0c0d11; font: 700 2.4cqw Manrope, sans-serif; }
+
+/* 5. Timeline Orbit, live */
+.o5 .scene { background: radial-gradient(60% 85% at 70% 50%, rgba(255,92,92,.14), transparent 72%), var(--bg); }
+.o5 .pill { position: absolute; right: 5%; top: 9%; border-radius: 999px; padding: 1cqw 2cqw; background: var(--live); color: #0c0d11; font: 700 2.4cqw Manrope, sans-serif; }
+.o5 .win { position: absolute; left: 66%; top: 50%; width: 62cqh; height: 62cqh; transform: translate(-50%, -50%); }
+.o5 svg { width: 100%; height: 100%; overflow: visible; }
+.o5 .gear { position: absolute; left: 66%; top: 50%; width: 15cqh; height: 15cqh; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle at 35% 30%, #2a1d22, #14171e 70%); box-shadow: inset 0 0 0 1px rgba(255,92,92,.5), 0 0 5cqh rgba(255,92,92,.25); display: flex; align-items: center; justify-content: center; color: var(--live); font-size: 5cqh; }
+</style>
+</head>
+<body>
+  <h1>Paused player options</h1>
+  <p class="lede">Five directions for the paused screen. Options 1 to 3 cover movies and series. Option 4 is a separate look for live channels. Option 5 is the timeline idea (option 1) adapted for live, so you can compare it with option 4.</p>
+
+  <div class="grid">
+
+    <article class="card">
+      <div class="tag">Option 1</div>
+      <h2>Timeline Orbit</h2>
+      <div class="frame o1">
+        <div class="scene"></div>
+        <div class="kick">Paused</div>
+        <div class="ttl">The Quiet Hour</div>
+        <div class="ring-track">
+          <svg viewBox="0 0 100 100"><g transform="rotate(-90 50 50)">
+            <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="1.2"/>
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#ffb547" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="251.3 251.3" stroke-dashoffset="95.5"/>
+          </g>
+            <circle cx="22.6" cy="79.2" r="2.4" fill="#f3f1ec"/>
+          </svg>
+        </div>
+        <div class="gear">❚❚</div>
+        <div class="time">1:12:40 <small>/ 2:04:00</small></div>
+      </div>
+      <p>The orbit ring becomes the progress ring, with the playhead as a dot. The gear in the centre is the pause button, and its teeth turn as the arc moves. Spinning the dial scrubs to the next chapter. Same device as the home screen.</p>
+    </article>
+
+    <article class="card">
+      <div class="tag">Option 2</div>
+      <h2>Scene Ribbon</h2>
+      <div class="frame o2">
+        <div class="still"></div>
+        <div class="kick">Paused</div>
+        <div class="ttl">Night Signal</div>
+        <div class="time">0:41:07 <small>/ 1:38:22</small></div>
+        <div class="ribbon"><i></i><i class="on"></i><i></i><i></i><i></i></div>
+      </div>
+      <p>A large frozen frame with a ribbon of scene thumbnails along the bottom. Left and right move through scenes, and the focused scene gets the accent edge. It suits films.</p>
+    </article>
+
+    <article class="card">
+      <div class="tag">Option 3</div>
+      <h2>Glass Pause</h2>
+      <div class="frame o3">
+        <div class="still"></div>
+        <div class="kick">Paused</div>
+        <div class="glass">
+          <div class="ttl">Low Orbit</div>
+          <div class="time">0:12:40</div>
+          <div class="btns"><span class="on">Resume</span><span>Start over</span><span>Next episode</span></div>
+        </div>
+      </div>
+      <p>The paused frame sits behind a frosted card with the title, a large elapsed time, and three controls. It is the easiest of the five to read from a sofa.</p>
+    </article>
+
+    <article class="card">
+      <div class="tag">Option 4</div>
+      <h2>Time-shift Live</h2>
+      <div class="frame o4">
+        <div class="scene"></div>
+        <div class="kick">Live channel · paused</div>
+        <div class="pill">LIVE</div>
+        <div class="rew">
+          <svg viewBox="0 0 100 100"><g transform="rotate(-90 50 50)">
+            <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="1.2"/>
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#ff5c5c" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="251.3 251.3" stroke-dashoffset="150.8"/>
+          </g></svg>
+        </div>
+        <div class="live">BEHIND LIVE<b>−03:12</b></div>
+        <div class="time">Music Hub · 24/7 <small>press play to return</small></div>
+      </div>
+      <p>For live channels, a rewind ring shows how far behind live the viewer is, in red so it isn't mistaken for on-demand. The ring holds a fixed window, and play returns to live.</p>
+    </article>
+
+    <article class="card">
+      <div class="tag">Option 5</div>
+      <h2>Timeline Orbit, live</h2>
+      <div class="frame o5">
+        <div class="scene"></div>
+        <div class="kick">Live · paused</div>
+        <div class="pill">LIVE</div>
+        <div class="win">
+          <svg viewBox="0 0 100 100"><g transform="rotate(-90 50 50)">
+            <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="1.2"/>
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#ff5c5c" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="251.3 251.3" stroke-dashoffset="150.8"/>
+          </g>
+            <circle cx="73.5" cy="82.4" r="2.4" fill="#f3f1ec"/>
+          </svg>
+        </div>
+        <div class="gear">❚❚</div>
+        <div class="time">−03:12 <small>behind live · 2 h window</small></div>
+      </div>
+      <p>Option 1's timeline, with the ring as a two-hour window of live. The playhead sits behind live, and the gear pauses or resumes. It keeps the home screen's language and still marks the difference from on-demand.</p>
+    </article>
+
+  </div>
+</body>
+</html>

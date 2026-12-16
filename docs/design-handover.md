@@ -30,3 +30,49 @@
 - The launcher's Home style setting cycles Aurora → Glow (new) → Classic. Add the new style there too.
 - Backdrops in the concepts are solid colours. Real backdrops come from the trending feed already used by `updateGlowHero()` in `MainActivity.kt`.
 - Genre isn't in the trending feed; the concepts show "Movie" or "Series" only.
+
+---
+
+# Round 2: Orbit home and paused player (2026-12-16)
+
+## What was done
+- **Orbit** (concept A, improved) is now a single file: `docs/designs/orbit.html`. It has:
+  - a dial with a centre gear that turns with the dial; the gear opens a Settings view (Home style, Trending strip, Launcher updates; demo only);
+  - an **Apps** grid with the focused app on the left (matches the Orbit theme);
+  - a **trending feature**: one large dimmed banner that cycles titles every 6 s, bleeding off the bottom-left edge and stopping at the outer ring;
+  - a **picture-in-picture** rectangle at top-left (press `H` to show or hide it, which stands in for pressing Home while a video plays).
+- **Paused player options**: `docs/designs/player-options.html` (also published as an artifact: https://claude.ai/artifact/TJxF26dhez7WTJJ7WEx5WK). Five visuals:
+  1. Timeline Orbit: the ring is the progress arc, the gear is play/pause (recommended for movies and series).
+  2. Scene Ribbon: a frozen frame with a thumbnail ribbon.
+  3. Glass Pause: a frosted card with the title, time and controls.
+  4. Time-shift Live: a red rewind ring with "behind live".
+  5. Timeline Orbit, live: option 1 adapted for live channels, with a red window.
+- The live Orbit artifact (private): https://claude.ai/artifact/NoEvQsDcbcGUm3ULbBHzod
+
+## Where it lives
+- `docs/designs/orbit.html`: the Orbit concept, one file, no build step.
+- `docs/designs/player-options.html`: the five paused-player visuals, one file.
+- `docs/designs/launcher-concepts.html`: round 1 (A to D), unchanged.
+- Branch: `design-handover`. Not merged into `main`.
+
+## What is untested
+- Nothing here runs on the TV. All of it is web mock-ups.
+- Orbit's PiP does not work the way the mock shows on Android unless the streaming app supports picture-in-picture. The launcher can't force it. This needs a check with Bizzflix (and other apps) on the Vitron.
+- Trending banner images are colour gradients with placeholder titles. Real posters come from the existing trending feed.
+- Gear, Settings, Apps and the trending cycle are demo behaviour. Nothing is saved.
+- Option 5's ring is a rough "behind live" window, not tied to a real buffer.
+- Not checked at TV size or with a real remote. The layout was tuned on a desktop-sized preview.
+
+## What's next
+1. Pick the paused player: the recommended option is 1 for movies and series, and 5 for live (or 4, if you want a separate look for live).
+2. Check whether Bizzflix and the other streaming apps support picture-in-picture on the Vitron. The PiP idea depends on it.
+3. Map Orbit onto `MainActivity.kt` as a new `homeStyle` value (`orbit`), next to `aurora`, `glow` and `classic`. Add it to `nextHomeStyle()` and `homeStyleMenuLabel()`.
+4. Replace the placeholder content with live data: trending from the existing feed, Continue from MovieBox history, and live channels.
+5. Test with the TV remote on the Vitron before it ships through the Update button.
+
+## Notes for the next agent
+- Orbit's dial, apps grid, settings and trending cycle are all in one HTML file. Keep the same single-file pattern for future rounds.
+- Settings in the concept is a separate view. The real launcher keeps settings in the existing overlay panel. The gear is a visual cue only; it doesn't have to be the way in on the TV.
+- The Home style setting cycles Aurora → Glow → Classic today. Add Orbit to that cycle.
+- Real backdrops come from the trending feed already used by `updateGlowHero()` in `MainActivity.kt`.
+- Genre isn't in the trending feed. The concepts show "Movie" or "Series" only.
