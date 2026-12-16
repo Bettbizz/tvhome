@@ -164,3 +164,7 @@ Requested: one paused-player design that shows movie information in a unique, pr
 2. Decide the metadata source for runtime, cast and synopsis (see round 4).
 3. Check whether the live channel source exposes a buffer or rewind window, so the "behind live" figure is real.
 4. Check whether Bizzflix and the other streaming apps support picture-in-picture on the Vitron. The PiP idea depends on it.
+
+## Round 5 addendum: stamp (2026-12-16)
+- Added a rectangular, diagonal (−14°) PAUSED stamp to the right-hand still in both frames. It is amber on the movie frame and red on the live frame. Published version 3: https://claude.ai/artifact/DA1kLshTwXgUzDcSkigNDf
+- Untested: whether the stamp reads clearly from a sofa and doesn't cover the scene caption on the TV.
