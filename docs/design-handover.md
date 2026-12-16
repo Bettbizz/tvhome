@@ -110,3 +110,30 @@ The first five paused-player options were judged too plain. This round replaces 
 2. Check whether Bizzflix and the other streaming apps support picture-in-picture on the Vitron. The PiP idea depends on it.
 3. Map the chosen player onto the Orbit home in `MainActivity.kt`, as a new `homeStyle` value (`orbit`) next to `aurora`, `glow` and `classic`.
 4. Test with the TV remote on the Vitron before it ships through the Update button.
+
+---
+
+# Round 4: paused player with movie info (2026-12-16)
+
+Requested: one paused-player design that shows movie information in a unique, premium way.
+
+## What was done
+- `docs/designs/player-dossier.html`: the **Dossier** design. Also published (private): https://claude.ai/artifact/DA1kLshTwXgUzDcSkigNDf
+  - Left side: kicker with the paused time, the title in large Unbounded, year, runtime and rating, genre chips, a two-line synopsis, director, a row of cast monograms (the lead in amber), and an act timeline with the playhead.
+  - Right side: the paused frame mounted like a film print, with sprocket edges, a "PAUSED" stamp and a scene caption.
+- All movie details are placeholders: the title, director, cast initials and synopsis are invented.
+
+## Where it lives
+- `docs/designs/player-dossier.html`: one file.
+- Branch: `design-handover`. Not merged into `main`.
+
+## What is untested
+- Web mock-up only. Nothing runs on the TV.
+- The metadata has to come from a real source. The trending feed doesn't include runtime, cast or synopsis, so the launcher would need a metadata lookup for each title. Check the source and its licence before building that in.
+- The sprocket edges and the stamp are decorative. Check legibility on a TV at distance.
+- Not checked at TV size.
+
+## What's next
+1. Decide whether Dossier replaces the earlier candidates or is kept as the movie variant beside a simpler live player.
+2. Confirm where the movie metadata will come from before building it into the launcher.
+3. Check whether Bizzflix and the other streaming apps support picture-in-picture on the Vitron. The PiP idea depends on it.
