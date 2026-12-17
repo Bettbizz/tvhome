@@ -347,3 +347,31 @@ Five ideas for the 24/7 screen. Each idea has three switchers: **Pluto 24/7**, *
 ## Next
 - Pick one or two layouts for each switcher.
 - Decide how the sports streams are chosen (the design shows them as chips; the data source is still open).
+
+---
+
+# Round 14: Sports screen v2 (2026-12-17)
+
+## Why
+The Sports list on the TV shows one match per full-width bar. Team names are small and centred, and only four matches fit on screen. There are no crests, no kick-off times and no live scores.
+
+## What changed
+- Featured live match at the top left: crests, score, minute, and stream chips (HD English, Spanish, Highlights).
+- "Starting soon" list at the top right: kick-off time, time to go, teams, league, and crests.
+- Grid of eight match cards below: league and status (live minute, HT, kick-off time or FT), two teams with crests and scores, and a gold outline for the focused card.
+- League filter chips across the top (Live now, Today, then the leagues).
+- Top bar keeps the 24/7, Live TV and Sports switchers.
+
+## Where it lives
+- File: `docs/designs/sports-screen-v2.html`
+- Published (private): https://claude.ai/artifact/see-publish-card (version 1)
+
+## Untested
+- Crests are placeholder monograms. Real club logos need a licensed sports data feed. The sandbox cannot fetch logos.
+- Fixtures and scores are sample data. The team names come from the TV photo. The scores are invented.
+- Not yet checked at TV size on the Vitron, or with the TV remote's focus movement.
+- Live scores, kick-off times and stream lists need a data source. Stream sources must be licensed.
+
+## Next
+- Decide the sports data source for fixtures, live scores and crests.
+- Build the card focus order for the remote (left/right moves across cards, up/down moves between rows).
