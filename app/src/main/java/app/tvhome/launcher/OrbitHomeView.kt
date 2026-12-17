@@ -1085,7 +1085,7 @@ internal class OrbitHomeView(context: Context) : FrameLayout(context) {
         if (!pipShown || pipFocused) return false
         pipFocused = true
         paintPipFocus()
-        hint.text = "OK  fullscreen   ·   hold OK  open the app   ·   ↓  dial"
+        hint.text = "OK  fullscreen   ·   hold OK  app   ·   Back  close   ·   ↓  dial"
         return true
     }
 

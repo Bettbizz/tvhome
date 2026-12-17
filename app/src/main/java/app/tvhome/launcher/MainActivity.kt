@@ -398,6 +398,8 @@ class MainActivity : Activity() {
     private var pipAppPkg: String? = null
     private var relayShownUrl: String? = null
     private var returningToBizflix = false
+    /** URL of a PiP the viewer closed with Back: don't pop the same stream back up until it changes. */
+    private var pipDismissedUrl: String? = null
     private var orbitAppsCache: List<OrbitApp> = emptyList()
     private var orbitMusicCache: List<OrbitApp> = emptyList()
     private val orbitPipRetry = Runnable { if (orbit != null) refreshOrbitPip() }
@@ -937,6 +939,8 @@ class MainActivity : Activity() {
             StreamRelay.showOnHome = false
             relayShownUrl = null
             returningToBizflix = false
+            // Leaving Home re-arms the PiP: coming back to the same stream may show it again.
+            pipDismissedUrl = null
         }
         if (orbit == null) heroHandler.removeCallbacks(heroRunnable)
         if (receiverRegistered) {
@@ -1627,7 +1631,11 @@ class MainActivity : Activity() {
                 true
             }
             KeyEvent.KEYCODE_SEARCH -> { if (firstDown) showSearch(); true }
-            KeyEvent.KEYCODE_BACK -> true   // never leave the home screen
+            KeyEvent.KEYCODE_BACK -> {
+                // Back on the focused PiP card closes it; Back anywhere else still never leaves Home.
+                if (firstDown && o.isPipFocused()) dismissPip()
+                true
+            }
             else -> false
         }
     }
@@ -1703,6 +1711,11 @@ class MainActivity : Activity() {
         // (app.bizflix.tv.PLAY_INFO) every second while playing; StreamRelay keeps the latest one. When nothing
         // is playing, the same rectangle goes back to the trending title.
         val relay = StreamRelay.latest
+        // The viewer closed this card with Back: leave it closed for this stream.
+        if (relay != null && relay.url.isNotEmpty() && relay.url == pipDismissedUrl) {
+            if (o.isPipShown()) o.hidePip()
+            return
+        }
         if (relay == null || relay.url.isEmpty() || (!o.isPipShown() && !pipGateFresh())) {
             relayShownUrl = null
             pipAppPkg = null
@@ -1730,6 +1743,15 @@ class MainActivity : Activity() {
     }
 
     /** OK on the PiP card: back to the streaming app (its player carries on from where the mini player got to). */
+    /** Back on the focused PiP card: close it (release the mirrored player) instead of leaving it up. */
+    private fun dismissPip() {
+        pipDismissedUrl = StreamRelay.latest?.url
+        StreamRelay.showOnHome = false
+        relayShownUrl = null
+        orbit?.hidePip()
+        orbit?.showStatus("PiP closed")
+    }
+
     private fun returnToPip() {
         val o = orbit ?: return
         val relay = StreamRelay.latest
