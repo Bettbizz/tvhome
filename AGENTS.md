@@ -83,10 +83,75 @@ See the design canvas "Bizzfy TV Home Options" for how this looks in each of the
 The owner asked for a minimalist but still premium look and is choosing from 10 options on the design canvas. Wait for their pick before restyling. Keep the premium, fun feel they like. Large text (at least 16sp equivalent on a TV), clear focus rings, D-pad friendly.
 
 ## Opening logo
-Status: TO FILL IN. Describe the current state (animated splash? file location? what is left to do?).
+Status: **not built yet** (verified against the tree on 2026-12-15). There is no splash screen, no
+launch animation and no boot asset anywhere: `res/` holds only `drawable/ic_launcher.xml`,
+`drawable-nodpi/profile_logo.png` (the round Bizzfy logo used by the profile button),
+`values/strings.xml`, `values/styles.xml`, `xml/input_switch_service.xml`; `assets/` holds only
+`party.html` and `remote.html`; `Theme.TvHome` (styles.xml) sets `windowBackground` to plain black, so
+at cold start the screen is black until `MainActivity.onCreate` finishes building the layout.
+`TvHomeApp.onCreate` only starts helper keepers (SelfRepair, ARC keeper, MusicWatcher,
+TailscaleKeeper, WifiKeeper) — nothing that draws a logo. So today "opening logo" means "black
+screen for a moment".
+
+Two ways to build it (owner to pick):
+- **A. In-app launch animation (default, deliverable from this APK).** A full-screen animated Bizzfy
+  logo drawn over `MainActivity` on cold start, fading/cutting to the home UI after ~2 s. Self-contained,
+  no root, no firmware file, ships with the normal Actions build. Watch out: the launcher is
+  `launchMode=singleTask` and stays resident, so the animation must play **only on a real cold start**
+  (process start), not on every `onResume` from another app, or switching inputs will feel slow.
+- **B. Real firmware boot animation (`/system/media/bootanimation.zip`).** The TV is rooted (`su 0` is
+  already used by `TvCtl`/`DjEngine`), so a `bootanimation.zip` (part0/*.png + `desc.txt`) can be
+  pushed to `/system/media` and the firmware's bootanim service restarted. Shows from power-on rather
+  than from launcher start, but it is device-specific, replaces the stock animation, and has to be
+  re-applied after a firmware update — keep the file + the exact `adb` commands in `docs/` if built.
+
+Whichever is chosen, keep the artwork out of git if it is large; a few PNGs are fine.
 
 ## AI DJ
-Status: TO FILL IN. Describe the intended behaviour (Spotify track picking, voice between songs, or both), the current state, and any API keys or services involved. Never commit keys to the repo; use GitHub Actions secrets.
+Status: **built and wired** (Menu → AI DJ). It is much more than "voice between songs": it picks the
+songs and mixes them live on two decks, with optional spoken drops.
+
+What it does
+- **Two real decks, one TV.** Deck A is the normal Spotify TV app; deck B is a second copy of Spotify
+  in a hidden Android user (`DjDeck`, user 10, second Spotify account). `DjEngine` is launched as root
+  through `app_process` (`su 0 sh -c 'CLASSPATH=<apk> exec app_process ... DjEngine <uidA> <uidB>'`,
+  `DjSet.kt`) and owns an audio policy that takes both Spotifys off the mix and replays them through its
+  own `AudioTrack`, so it can beatmatch and crossfade the two, with sound presets/ARC still applied.
+- **Song picking** (`DjMusic`, `DjSource`, `DjStyle`, `DjRiddim`): no playlists — a set grows from the
+  song you start with and the artists related to it. Tempo (beatmatch), energy (a set that builds and
+  breathes), genre/style and era all come from **Deezer's** public catalogue (Spotify no longer gives
+  new apps tempo/energy/related artists); style tags come from **MusicBrainz**. Reggae/dancehall songs
+  on a riddim are juggled 3–5 songs deep (`DjRiddim`). Emotional "energy" is measured on the TV from
+  Deezer's 30 s preview (`DjEnergy`), chorus positions from time-synced **LRCLIB** lyrics (`DjLyrics`).
+- **Changeovers**: each song gets its own random changeover point (about a minute in to three quarters
+  through); 10 s before it the next song starts silently on the free deck, is beatmatched, then blended
+  (long/quick, some with a bass swap).
+- **Voice drops** (`DjVoice`): radio-presenter lines ("That was … coming up … it's 9:15. Bizzfy
+  Entertainment.") via **ElevenLabs**, two neutral voices + one Jamaican-leaning voice for reggae/
+  dancehall/riddim. Pieces are recorded once and cached in `files/voice`; new lines use the cheaper
+  Flash model and stop near the free monthly allowance, after which only cached pieces play. About one
+  mix in three gets a drop.
+- **Screensaver face "DJ decks"** (`DjScreenView`, option 4): one analog dial per deck, thick hand =
+  progress through the song, thin coloured hand = one sweep per bar; song, artist, BPM and time left.
+- **Start from one song**: `DjSearchActivity` (recents, last 20, `dj_recent`) + the phone remote.
+
+Off-TV "brain" (`brain/`, a free Hugging Face Space, Gradio app): `aidj.py`/`app.py`/`beats.py`/
+`songpool.py`/`riddims.py`/`facts.py`/`morning.py` do the heavy analysis (tempo, key, energy, genre,
+choruses, riddim songs) so the 1 GB TV only mixes; results are written into the same prefs the TV's own
+analysis uses (`dj_music`, `dj_energy`, `dj_key`, `dj_lyrics`) and anything the brain can't answer is
+worked out on the TV (`DjBrain.kt`).
+
+Keys / services (never commit them — the `MusicCmdReceiver` broadcast sets them at runtime)
+- `am broadcast -n app.tvhome.launcher/.MusicCmdReceiver --es voiceKey <ElevenLabs API key>` (or `""` to clear)
+- `am broadcast -n app.tvhome.launcher/.MusicCmdReceiver --es brainUrl https://<space>.hf.space --es brainKey <key>`
+- `--es djTest spotify:track:<id> [--ei djCue <ms>]` runs the two-song transition test (`DjTest.kt`).
+- Services used: Spotify Connect (two accounts), Deezer, MusicBrainz, LRCLIB, ElevenLabs, the HF Space brain.
+
+To check state: DJ lines are logged under tag `TvDj`
+(`adb logcat -d -t 300 -s TvDj`), and both Spotify accounts show up as Connect devices. The
+launcher's own settings live in `/data/data/app.tvhome.launcher/shared_prefs/tvhome.xml`
+(`dj_music`, `dj_energy`, `dj_key`, `dj_lyrics`, `dj_style`, `dj_recent`, `dj_riddim_cache`). Keys are
+never committed and never baked into the APK.
 
 ## Working rules from the owner
 - Owner is technical (networking, ISP). Skip basic explanations, give exact commands.
@@ -108,7 +173,14 @@ the context window. Always filter before showing output:
 - If a filter hides the cause, narrow it (add a tag or raise the line count) instead of printing everything.
 
 ## Next steps
-1. Read the repo to confirm what is actually implemented for the launcher, logo and DJ.
-2. Update the TO FILL IN sections above with real status.
-3. Finish the Favorites row if not done, and fix the recently installed apps issue above (appear in "More", addable to Favorites).
-4. Finish the opening logo, then the AI DJ.
+1. ~~Read the repo to confirm what is actually implemented for the launcher, logo and DJ.~~ **Done.**
+2. ~~Update the TO FILL IN sections above with real status.~~ **Done** (Opening logo / AI DJ above).
+3. **Favorites row + recently installed apps.** The code is already there in all three home styles
+   (details in "Recently installed apps" above): Classic/Aurora have a Favorites row + "More apps"
+   panel, Orbit has `onAppLongPress`, and the app list is rebuilt on package broadcasts. What is left is
+   to **verify on the TV** that a freshly installed app appears in "More" and is favouritable; if it
+   does not, the suspect is `targetSdk = 31` package visibility, and the fix is to add
+   `<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>` (launchers are an allowed
+   use, and this app is sideloaded, not on Play).
+4. **Opening logo** — pick A or B (above); A is the default. **AI DJ** — already built (above); only
+   tuning/verification is left, not a build.

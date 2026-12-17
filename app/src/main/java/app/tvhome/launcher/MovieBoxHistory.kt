@@ -16,7 +16,15 @@ internal object MovieBoxHistory {
     private const val SRC = "/data/data/com.community.mbox.tv/databases/tv-db"
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("catalog", Context.MODE_PRIVATE)
 
-    class Item(val title: String, val subjectId: String, val coverUrl: String?, val percent: Int)
+    class Item(
+        val title: String,
+        val subjectId: String,
+        val coverUrl: String?,
+        val percent: Int,
+        val positionMs: Long = 0L,
+        val durationMs: Long = 0L,
+        val ts: Long = 0L
+    )
 
     /** The MovieBox deep link that opens a title straight on its detail/player page. */
     fun deepLink(subjectId: String) = "oneroom://com.community.mbox.tv/tv/detail_player?subjectId=$subjectId"
@@ -25,7 +33,12 @@ internal object MovieBoxHistory {
         try {
             val arr = JSONArray(prefs(ctx).getString(KEY, "[]"))
             (0 until arr.length()).map { arr.getJSONObject(it) }
-                .map { Item(it.getString("t"), it.getString("id"), it.optString("cover").ifEmpty { null }, it.optInt("p")) }
+                .map {
+                    Item(
+                        it.getString("t"), it.getString("id"), it.optString("cover").ifEmpty { null }, it.optInt("p"),
+                        it.optLong("pos", 0L), it.optLong("dur", 0L), it.optLong("ts", 0L)
+                    )
+                }
         } catch (_: Exception) {
             emptyList()
         }
@@ -48,7 +61,7 @@ internal object MovieBoxHistory {
         val items = ArrayList<Item>()
         db.use {
             val c = it.rawQuery(
-                "SELECT subjectId,title,coverUrl,progress,totalDuration FROM tv_history ORDER BY timeStamp DESC LIMIT 12",
+                "SELECT subjectId,title,coverUrl,progress,totalDuration,timeStamp FROM tv_history ORDER BY timeStamp DESC LIMIT 12",
                 null
             )
             c.use { cur ->
@@ -58,13 +71,19 @@ internal object MovieBoxHistory {
                     val cover = cur.getString(2)
                     val progress = cur.getLong(3)
                     val total = cur.getLong(4)
+                    val ts = cur.getLong(5)
                     val pct = if (total > 0) ((progress * 100) / total).toInt().coerceIn(0, 100) else 0
-                    items.add(Item(title, id, cover, pct))
+                    items.add(Item(title, id, cover, pct, progress, total, ts))
                 }
             }
         }
         val json = JSONArray().also { arr ->
-            items.forEach { arr.put(JSONObject().put("t", it.title).put("id", it.subjectId).put("cover", it.coverUrl ?: "").put("p", it.percent)) }
+            items.forEach {
+                arr.put(
+                    JSONObject().put("t", it.title).put("id", it.subjectId).put("cover", it.coverUrl ?: "")
+                        .put("p", it.percent).put("pos", it.positionMs).put("dur", it.durationMs).put("ts", it.ts)
+                )
+            }
         }.toString()
         prefs(ctx).edit().putString(KEY, json).apply()
     }

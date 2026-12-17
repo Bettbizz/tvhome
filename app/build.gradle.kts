@@ -39,6 +39,11 @@ dependencies {
     implementation("dev.mobile:dadb:1.2.10")
     // QR codes (the party page's address on the DJ screen)
     implementation("com.google.zxing:core:3.5.3")
+    // Orbit's top-left PiP card plays Bizflix's mirrored stream itself (this TV has no system PiP)
+    implementation("androidx.media3:media3-exoplayer:1.3.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.3.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.3.1")
+    implementation("androidx.media3:media3-ui:1.3.1")
     // Hidden Android classes DjEngine subclasses (audio focus referee); compile-only, the TV's own are used at run time
     compileOnly(files("libs/hidden-stubs.jar"))
 }

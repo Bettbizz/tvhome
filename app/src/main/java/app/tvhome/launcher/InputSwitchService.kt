@@ -1,6 +1,9 @@
 package app.tvhome.launcher
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
@@ -97,8 +100,50 @@ class InputSwitchService : AccessibilityService() {
         SoundPresets.restore(this)
         RemoteButtons.startWatcher(this)
         PhoneRemote.start(this)
+        try {
+            val f = android.content.IntentFilter("app.bizflix.tv.PLAY_INFO")
+            if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(playInfoReceiver, f, Context.RECEIVER_EXPORTED)
+            else registerReceiver(playInfoReceiver, f)
+        } catch (_: Exception) {
+        }
         lastInteraction = SystemClock.uptimeMillis()
         mainHandler.postDelayed(screensaverCheck, 30_000)
+    }
+
+    /** Bizflix's player tells us the stream it is playing, so Orbit's PiP card can mirror it. */
+    private val playInfoReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != "app.bizflix.tv.PLAY_INFO") return
+            val url = intent.getStringExtra("url") ?: return
+            android.util.Log.i("TvHome", "PLAY_INFO state=${intent.getStringExtra("state")} title=${intent.getStringExtra("title")} url=${url.take(60)}")
+            val title = intent.getStringExtra("title") ?: ""
+            val durationMs = intent.getLongExtra("durationMs", 0L)
+            val positionMs = intent.getLongExtra("positionMs", 0L)
+            if (durationMs > 0L && title.isNotEmpty()) {
+                try {
+                    getSharedPreferences("tvhome", MODE_PRIVATE).edit()
+                        .putString("relay_title", title).putLong("relay_pos", positionMs).putLong("relay_dur", durationMs)
+                        .apply()
+                } catch (_: Exception) {
+                }
+            }
+            StreamRelay.onInfo(
+                StreamRelay.Info(
+                    url = url,
+                    mime = intent.getStringExtra("mime") ?: "",
+                    ua = intent.getStringExtra("ua") ?: "",
+                    referer = intent.getStringExtra("referer") ?: "",
+                    origin = intent.getStringExtra("origin") ?: "",
+                    cookie = intent.getStringExtra("cookie") ?: "",
+                    title = intent.getStringExtra("title") ?: "",
+                    isLive = intent.getBooleanExtra("isLive", false),
+                    state = intent.getStringExtra("state") ?: "playing",
+                    positionMs = intent.getLongExtra("positionMs", 0L),
+                    durationMs = intent.getLongExtra("durationMs", 0L),
+                    at = intent.getLongExtra("ts", System.currentTimeMillis())
+                )
+            )
+        }
     }
 
     override fun onDestroy() {
@@ -106,6 +151,9 @@ class InputSwitchService : AccessibilityService() {
         Tapper.attach(null)
         RemoteButtons.stopWatcher()
         mainHandler.removeCallbacks(screensaverCheck)
+        mainHandler.removeCallbacks(bfPlayerScan)
+        mainHandler.removeCallbacks(pipHomeRunnable)
+        runCatching { unregisterReceiver(playInfoReceiver) }
         hideScreensaver()
         hideChip()
         removeOverlay()
@@ -310,6 +358,9 @@ class InputSwitchService : AccessibilityService() {
 
     private fun maybeShowScreensaver() {
         if (screensaver != null || Karaoke.on) return
+        // The Orbit PiP card is a real stream playing inside this app: a clock over it would hide the video
+        // the viewer is still watching, so the screensaver waits until the card stops playing.
+        if (OrbitHomeView.pipPlaying) return
         val delay = screensaverDelayMs()
         val idle = SystemClock.uptimeMillis() - lastInteraction
         val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
@@ -361,6 +412,7 @@ class InputSwitchService : AccessibilityService() {
         }
         val clock = if (style == "analog") AnalogClockView(this) else null
         val djFace = if (style == "dj") DjScreenView(this) else null
+        val orbitFace = if (style == "orbit") OrbitScreensaverView(this) else null
         screensaverKicker = kicker; screensaverTitle = title; screensaverArtist = artist; screensaverClock = clock
         val col = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL; gravity = center
@@ -376,7 +428,8 @@ class InputSwitchService : AccessibilityService() {
             ).apply { topMargin = dp(8) })
         }
         val root = android.widget.FrameLayout(this).apply {
-            setBackgroundColor(android.graphics.Color.BLACK); addView(djFace ?: col, android.widget.FrameLayout.LayoutParams(
+            setBackgroundColor(if (style == "orbit") android.graphics.Color.parseColor("#0c0d11") else android.graphics.Color.BLACK)
+            addView(djFace ?: orbitFace ?: col, android.widget.FrameLayout.LayoutParams(
                 android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT
             ).apply { gravity = center })
         }
@@ -402,7 +455,7 @@ class InputSwitchService : AccessibilityService() {
     private fun renderScreensaver(np: TvSystem.NowPlaying?) {
         val now = java.util.Date()
         val playing = np != null && np.playing
-        if (screensaverStyle == "dj") return          // DjScreenView draws itself
+        if (screensaverStyle == "dj" || screensaverStyle == "orbit") return   // those faces draw themselves
         if (screensaverStyle == "nowplaying") {
             // Original face: now-playing when something plays, otherwise a clock.
             if (playing) {
@@ -539,6 +592,19 @@ class InputSwitchService : AccessibilityService() {
     }
 
     private fun handleHome(event: KeyEvent): Boolean {
+        // Bizflix's player supports picture-in-picture: ask it to shrink into PiP, then bring the launcher up
+        // behind the PiP window.
+        if (topIsBizflixPlaying()) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                try {
+                    sendBroadcast(android.content.Intent("app.bizflix.tv.ENTER_PIP").setPackage(BizflixContent.PKG))
+                } catch (_: Exception) {
+                }
+                mainHandler.removeCallbacks(pipHomeRunnable)
+                mainHandler.postDelayed(pipHomeRunnable, 450L)
+            }
+            return true
+        }
         android.util.Log.i("TvHome", "HOME action=${event.action} repeat=${event.repeatCount} top=${topPackage()}")
         // Diagnostic: `settings put global tvhome_home_test consume` makes short-home only consume the key (no
         // navigation), to see whether consuming alone keeps the foreground app (YouCine) alive.
@@ -546,6 +612,7 @@ class InputSwitchService : AccessibilityService() {
         when (event.action) {
             KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) {
                 homeHeld = false
+                rememberStreamingBeforeHome()
                 mainHandler.removeCallbacks(homeLongPress)
                 mainHandler.postDelayed(homeLongPress, 600)
             }
@@ -558,6 +625,60 @@ class InputSwitchService : AccessibilityService() {
             }
         }
         return true
+    }
+
+    /**
+     * For Orbit's PiP card: what was in front and whether a video was actually playing when Home was pressed.
+     * The streaming app usually pauses as soon as it loses focus, so this is captured on the Home key-down.
+     */
+    private fun rememberStreamingBeforeHome() {
+        val top = try { topPackage() } catch (_: Exception) { null } ?: return
+        if (top == packageName) return
+        val playing = try {
+            (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).isMusicActive
+        } catch (_: Exception) {
+            false
+        }
+        try {
+            getSharedPreferences("tvhome", MODE_PRIVATE).edit()
+                .putString("left_pkg", top)
+                .putBoolean("left_playing", playing && BizflixContent.StreamingApps.isStreaming(top))
+                .putLong("left_time", System.currentTimeMillis())
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * True when the app in front is Bizflix's player, a video is playing, and the installed Bizflix declares
+     * picture-in-picture support. In that case Home enters PiP first.
+     */
+    private val pipHomeRunnable = Runnable {
+        panel?.hide()
+        goHome()
+    }
+
+    private fun topIsBizflixPlaying(): Boolean {
+        // Only worth asking for system PiP when the firmware actually has it. The Vitron TV does not
+        // (no android.software.picture_in_picture), so the request would fail and Bizflix would pause on
+        // leaving, which kills the mirrored stream the Orbit card needs.
+        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
+        val top = try { topPackage() } catch (_: Exception) { null } ?: return false
+        if (top != BizflixContent.PKG) return false
+        val playing = try {
+            (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).isMusicActive
+        } catch (_: Exception) {
+            false
+        }
+        if (!playing) return false
+        return try {
+            val ai = packageManager.getActivityInfo(
+                android.content.ComponentName(BizflixContent.PKG, "app.bizflix.tv.ui.player.PlayerActivity"), 0
+            )
+            (ai.flags and 0x400000) != 0   // ActivityInfo.FLAG_SUPPORTS_PICTURE_IN_PICTURE (hidden constant, bit 22)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /**
@@ -700,11 +821,27 @@ class InputSwitchService : AccessibilityService() {
         }
     }
 
+    // Bizflix's player: reads its seek bar and duration while the controls are up, so Orbit can show real progress
+    private val bfPlayerScan = object : Runnable {
+        override fun run() {
+            if (screensaver != null) return
+            val root = try { rootInActiveWindow } catch (_: Exception) { null }
+            if (root == null || root.packageName?.toString() != BizflixContent.PKG) return
+            try { BizflixContent.scanPlayer(this@InputSwitchService, root) } catch (_: Exception) {}
+            mainHandler.postDelayed(this, 2500)
+        }
+    }
+
     private fun catalogEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             // Activities only (dialogs and views also send this event)
             event.className?.toString()?.takeIf { it.contains("Activity") }?.let { screen = it }
+        }
+        if (pkg == BizflixContent.PKG) {
+            mainHandler.removeCallbacks(bfPlayerScan)
+            mainHandler.postDelayed(bfPlayerScan, 700)
+            return
         }
         if (pkg != AppCatalog.PLAYFY && pkg != AppCatalog.YOUCINE && pkg != AppCatalog.MBOX) return
         Tapper.tick()
@@ -738,6 +875,23 @@ class InputSwitchService : AccessibilityService() {
             // appears. Real activity is a remote key press, handled in onKeyEvent). A short grace after showing stops
             // our own overlay's window event from dismissing it instantly.
             val wpkg = event.packageName?.toString()
+            val isActivityWindow = event.className?.toString()?.contains("Activity") == true
+            if (wpkg == packageName) {
+                // The launcher just came to the front: if Bizflix was playing a second ago, offer the PiP card.
+                if (StreamRelay.playingRecently() != null) {
+                    StreamRelay.showOnHome = true
+                    try {
+                        getSharedPreferences("tvhome", MODE_PRIVATE).edit()
+                            .putString("left_pkg", BizflixContent.PKG)
+                            .putBoolean("left_playing", true)
+                            .putLong("left_time", System.currentTimeMillis()).apply()
+                    } catch (_: Exception) {
+                    }
+                }
+            } else if (isActivityWindow && wpkg != BizflixContent.PKG) {
+                // The viewer opened some other app: the mini player is no longer relevant
+                StreamRelay.showOnHome = false
+            }
             if (wpkg != null && wpkg != packageName) {
                 if (screensaver != null && SystemClock.uptimeMillis() - screensaverShownAt > 1500L) hideScreensaver()
             }

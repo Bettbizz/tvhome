@@ -189,11 +189,11 @@ object BrodyContent {
     }
 
     private fun tmdbDetails(ctx: Context, id: Int, type: String): JSONObject? {
-        val key = ctx.getSharedPreferences("tvhome", Context.MODE_PRIVATE).getString("tmdb_key", "270da47d83169f9835203d575c1a7d75")
         return try {
-            val url = URL("$TMDB/$type/$id?api_key=$key")
+            val url = URL("$TMDB/$type/$id")
             val conn = url.openConnection() as HttpsURLConnection
             conn.connectTimeout = 6000; conn.readTimeout = 6000
+            TmdbAuth.apply(conn)
             if (conn.responseCode != 200) return null
             JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
         } catch (_: Exception) { null }
@@ -205,6 +205,7 @@ object BrodyContent {
     }
 
     private fun shell(ctx: Context, cmd: String): String? {
-        return try { TvSystem.rootShell(ctx, cmd) } catch (_: Exception) { null }
+        // The app's own shell runs as the adb shell user; Brody's files and lineups are only readable as root
+        return try { TvSystem.rootShell(ctx, "su 0 $cmd") } catch (_: Exception) { null }
     }
 }

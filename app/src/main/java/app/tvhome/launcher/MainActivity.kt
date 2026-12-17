@@ -20,6 +20,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.inputmethod.EditorInfo
@@ -64,7 +65,9 @@ internal data class TmdbItem(
     val tileUrl: String,
     val mediaType: String,
     // When the item came from MovieBox's own feed we already know its subjectId, so tiles deep-link with no lookup.
-    val subjectId: String? = null
+    val subjectId: String? = null,
+    // TMDB's own id, used to open the exact title in Bizflix
+    val tmdbId: Int? = null
 )
 
 internal class Tile(
@@ -155,7 +158,8 @@ internal object ImageLoader {
                         if (view.tag == url) show(view, bmp, keepOld)
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                android.util.Log.i("TvHome", "img fail ${url.take(70)}: ${e.javaClass.simpleName}")
             }
         }
     }
@@ -330,11 +334,14 @@ class MainActivity : Activity() {
     private lateinit var matchesPill: TextView
     private var apps: List<AppItem> = emptyList()
     private var trendingMovies: List<TmdbItem> = emptyList()
+    // Bizflix's Continue Watching, read in the background (its library file needs root) and reused on the UI thread
+    private var bizflixContinueCache: List<BizflixContent.Title> = emptyList()
 
-    // Hero rotation items: the MovieBox resume movie (when there is one) followed by the trending titles
+    // Hero rotation items: the resume item (Bizflix in Aurora/Orbit, MovieBox in Classic) then the trending titles
     private class HeroItem(
         val title: String, val desc: String, val kicker: String, val backdropUrl: String,
-        val resume: Boolean = false, val subjectId: String? = null, val percent: Int = 0
+        val resume: Boolean = false, val subjectId: String? = null, val percent: Int = 0,
+        val bizflix: BizflixContent.Title? = null
     )
     private var heroItems: List<HeroItem> = emptyList()
     private lateinit var heroProgress: LinearLayout
@@ -363,6 +370,7 @@ class MainActivity : Activity() {
 
     // Apps that count for the "Continue watching" box
     private val defaultMediaPackages = setOf(
+        BizflixContent.PKG,
         "com.community.mbox.tv",
         "com.world.youcinetv",
         "io.gh.reisxd.tizentube.cobalt",
@@ -370,7 +378,7 @@ class MainActivity : Activity() {
         "com.spotify.tv.android"
     )
 
-    private val tmdbApiKey = "270da47d83169f9835203d575c1a7d75"
+    // TMDB is signed in with the v4 token in TmdbAuth (the old v3 query key is rejected).
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -379,11 +387,68 @@ class MainActivity : Activity() {
     }
     private var receiverRegistered = false
 
+    // ---------- Orbit home style (docs/designs/orbit.html + updatedorbit.html) ----------
+    // In Orbit mode nothing from the Aurora/Classic layout is built: the dial / apps / music screens are the whole
+    // home screen and the same wiring (apps, channels, Bizflix, AI DJ, panels) is driven from them and the Menu key.
+    private var orbit: OrbitHomeView? = null
+    private var orbitContinueAction: (() -> Unit)? = null
+    private var orbitContinueTitle: String = ""
+    private var orbitContinueRefreshedAt = 0L
+    private var centerLongFired = false
+    private var pipAppPkg: String? = null
+    private var relayShownUrl: String? = null
+    private var returningToBizflix = false
+    private var orbitAppsCache: List<OrbitApp> = emptyList()
+    private var orbitMusicCache: List<OrbitApp> = emptyList()
+    private val orbitPipRetry = Runnable { if (orbit != null) refreshOrbitPip() }
+    private val orbitPipTick = object : Runnable {
+        override fun run() {
+            val o = orbit ?: return
+            // The card appears when Home was pressed during playback and we have the stream to mirror.
+            // It then keeps playing on its own; only returning / leaving the home screen hides it again.
+            if (!o.isPipShown() && pipGateFresh()) refreshOrbitPip()
+            orbitHandler.postDelayed(this, 4_000L)
+        }
+    }
+
+    /** True when a video was playing as Home was pressed (or is still playing now) and we know its stream. */
+    private fun pipGateFresh(): Boolean {
+        val relay = StreamRelay.latest ?: return false
+        if (relay.url.isEmpty()) return false
+        if (StreamRelay.playingRecently() != null) return true
+        val leftAt = prefs().getLong("left_time", 0L)
+        if (leftAt <= 0L) return false
+        if (System.currentTimeMillis() - leftAt > 30_000L) return false
+        // Home pressed while the audio was up (music/video apps)
+        if (prefs().getBoolean("left_playing", false)) return true
+        // Bizflix's player reports "paused" as it leaves when Home is pressed: that message is
+        // created at ~the same moment as the Home key, so it still proves a video was on screen.
+        // A video paused by hand goes quiet well before Home, so its old timestamp fails here.
+        return relay.at >= leftAt - 1_500L
+    }
+    private val orbitHandler = Handler(Looper.getMainLooper())
+    private val centerLongPress = Runnable {
+        // Held OK: the short-cut action (direct app / favorites / AI DJ card)
+        centerLongFired = true
+        val o = orbit ?: return@Runnable
+        if (o.isAppsOpen()) o.appsLongPress()
+        else if (!o.isPipFocused() && !o.isTrendFocused() && !o.isContinueFocused()) o.longPressCurrent()
+    }
+
     private fun prefs() = getSharedPreferences("tvhome", MODE_PRIVATE)
     private fun pinnedSet(): Set<String> = prefs().getStringSet("pins", emptySet()) ?: emptySet()
 
     private fun homeStyle(): String = prefs().getString("home_style", "aurora") ?: "aurora"
     private fun isAuroraHome(): Boolean = homeStyle() == "aurora"
+    private fun isOrbitHome(): Boolean = homeStyle() == "orbit"
+
+    /** Trending, the hero and the live row come from Bizflix in Aurora and Orbit; Classic stays MovieBox. */
+    private fun usesBizflixHome(): Boolean = homeStyle() != "classic"
+    private fun homeStyleLabel(): String = when (homeStyle()) {
+        "orbit" -> "Orbit · the dial"
+        "classic" -> "Classic · original layout"
+        else -> "Aurora · hero and rows"
+    }
     private fun setHomeStyle(style: String) {
         prefs().edit().putString("home_style", style).apply()
         recreate()
@@ -412,6 +477,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Orbit builds its own (much smaller) screen and returns; everything below is the Aurora/Classic home.
+        if (isOrbitHome()) {
+            buildOrbitHome()
+            return
+        }
 
         val rootLayout = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0A0D14"))
@@ -604,6 +675,12 @@ class MainActivity : Activity() {
                 setColor(Color.parseColor("#55FFFFFF"))
             }
             setOnClickListener {
+                val bizflixResume = currentHeroBizflixResume()
+                if (bizflixResume != null) {
+                    recordMedia(BizflixContent.PKG)
+                    BizflixContent.openPlayer(this@MainActivity, bizflixResume)
+                    return@setOnClickListener
+                }
                 val resumeId = currentHeroResumeId()
                 if (resumeId != null) {
                     recordMedia(AppCatalog.MBOX)
@@ -726,7 +803,7 @@ class MainActivity : Activity() {
         // Pinned channels/matches (hidden until you pin something)
         contentContainer.addView(pinnedLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dpPx(28) })
         contentContainer.addView(pinnedRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpPx(146)))
-        val trendingTitle = if (isAuroraHome()) "Trending on Brody's TV" else "Trending Movies & TV"
+        val trendingTitle = if (isAuroraHome()) "Trending on Bizflix" else "Trending Movies & TV"
         contentContainer.addView(
             sectionLabel(trendingTitle),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -813,10 +890,12 @@ class MainActivity : Activity() {
         receiverRegistered = true
         // Pick up installs/removals that happened while the launcher was not in the foreground
         loadApps(false)
-        // The slideshow only runs while the launcher is on screen
+        // The slideshow only runs while the launcher is on screen (Aurora/Classic only)
         userInteracted = false
-        heroHandler.removeCallbacks(heroRunnable)
-        heroHandler.postDelayed(heroRunnable, heroIntervalMs)
+        if (orbit == null) {
+            heroHandler.removeCallbacks(heroRunnable)
+            heroHandler.postDelayed(heroRunnable, heroIntervalMs)
+        }
     }
 
     override fun onResume() {
@@ -824,6 +903,16 @@ class MainActivity : Activity() {
         TvSystem.clearBootToTv(this)
         Housekeeping.daily(this)
         refreshResumeBox()
+        if (orbit != null) {
+            refreshOrbitPip()
+            orbitHandler.removeCallbacks(orbitPipRetry)
+            orbitHandler.postDelayed(orbitPipRetry, 1500L)
+            orbitHandler.removeCallbacks(orbitPipTick)
+            orbitHandler.postDelayed(orbitPipTick, 10_000L)
+            refreshScores()
+            orbitHandler.removeCallbacks(scoresTick)
+            orbitHandler.postDelayed(scoresTick, 45_000L)
+        }
         MusicWatcher.addListener(musicListener)
         MusicWatcher.refreshSoon(300)
         AppCatalog.addListener(catalogListener)
@@ -838,7 +927,16 @@ class MainActivity : Activity() {
         super.onStop()
         MusicWatcher.removeListener(musicListener)
         AppCatalog.removeListener(catalogListener)
-        heroHandler.removeCallbacks(heroRunnable)
+        orbitHandler.removeCallbacks(orbitPipTick)
+        orbitHandler.removeCallbacks(scoresTick)
+        if (orbit != null) {
+            // Leaving the home screen: stop our mirrored stream and free the rectangle (trending owns it again)
+            orbit?.hidePip()
+            StreamRelay.showOnHome = false
+            relayShownUrl = null
+            returningToBizflix = false
+        }
+        if (orbit == null) heroHandler.removeCallbacks(heroRunnable)
         if (receiverRegistered) {
             try { unregisterReceiver(packageReceiver) } catch (_: Exception) {}
             receiverRegistered = false
@@ -849,16 +947,803 @@ class MainActivity : Activity() {
         super.onDestroy()
         heroHandler.removeCallbacksAndMessages(null)
         previewHandler.removeCallbacksAndMessages(null)
+        orbitHandler.removeCallbacksAndMessages(null)
     }
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        scroll.smoothScrollTo(0, 0)
+        if (orbit == null) scroll.smoothScrollTo(0, 0)
         refreshResumeBox()
+        if (orbit != null) {
+            refreshOrbitPip()
+            orbitHandler.removeCallbacks(orbitPipRetry)
+            orbitHandler.postDelayed(orbitPipRetry, 1500L)
+        }
     }
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {}
+
+    // ---------- Orbit home ----------
+
+    private fun buildOrbitHome() {
+        val root = FrameLayout(this).apply { setBackgroundColor(OrbitHomeView.BG) }
+        val view = OrbitHomeView(this)
+        view.setItems(
+            listOf(
+                OrbitItem("Live 24/7", Color.parseColor("#ffb547")),
+                OrbitItem("Movies", Color.parseColor("#7ca6ff")),
+                OrbitItem("Series", Color.parseColor("#ff7a6b")),
+                OrbitItem("Apps", Color.parseColor("#7cf2c1")),
+                OrbitItem("Music", Color.parseColor("#c79bff"))
+            )
+        )
+        view.setItemMeta(0, "Bizflix · live TV and 24/7")
+        view.setItemMeta(1, "Bizflix · trending now")
+        view.setItemMeta(2, "Series in Bizflix")
+        view.setItemMeta(3, "All installed apps")
+        view.setItemMeta(4, "Spotify · AI DJ")
+        view.setContinue(null, "Start a movie, a channel or a song", 0)
+        view.onOpen = { i -> openOrbitItem(i) }
+        view.onLongPress = { i -> longPressOrbitItem(i) }
+        view.onTrendingClick = { i -> trendingMovies.getOrNull(i)?.let { openMovie(it.subjectId, it.title) } }
+        view.onAppOpen = { i -> openOrbitApp(i) }
+        view.onAppLongPress = { i -> toggleOrbitAppFavorite(i) }
+        view.onSettingChange = { row, value -> onOrbitSetting(row, value) }
+        view.onPipReturn = { returnToPip() }
+        view.onContinueOpen = {
+            val action = orbitContinueAction
+            if (action != null) action() else view.showStatus("Nothing to resume yet")
+        }
+        val trendOn = prefs().getString("orbit_trending", "on") != "off"
+        view.setTrendingVisible(trendOn)
+        view.setSettingsValues(homeStyle(), trendOn)
+        root.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        orbit = view
+        setContentView(root)
+        panel = OverlayPanel(this, root)
+
+        loadApps(true)
+        fetchTrending()
+        refreshOrbitContinue()
+        refreshOrbitPip()
+        TvSystem.startArcKeeper(this)
+    }
+
+    /** Okay on the dial: the same actions the Aurora and Classic home screens use, never demo text. */
+    private fun openOrbitItem(index: Int) {
+        val o = orbit ?: return
+        when (index) {
+            0 -> { o.showStatus("Opening ${o.currentLabel()}"); openOrbitLive() }
+            1 -> { o.showStatus("Opening Movies"); openTarget("movies", "Movies") }
+            2 -> { o.showStatus("Opening Series"); openTarget("movies", "Series") }
+            3 -> o.openApps()
+            4 -> o.openMusicApps()
+        }
+    }
+
+    /** Holding Okay: all live channels, Bizflix search, Favorites, or the AI DJ / Watch + Listen card. */
+    private fun longPressOrbitItem(index: Int) {
+        val o = orbit ?: return
+        o.showStatus("Opening ${o.currentLabel()}")
+        when (index) {
+            0 -> if (BizflixContent.installed(this)) BizflixContent.openLiveChannels(this) else openTarget("live", "Live")
+            1, 2 -> if (BizflixContent.installed(this)) BizflixContent.openSearch(this) else openTarget("movies", if (index == 2) "Series" else "Movies")
+            3 -> showOrbitFavorites()
+            4 -> showOrbitRadio()
+        }
+    }
+
+    /** Live 24/7 opens Bizflix's 24/7 grid; without Bizflix it falls back to Brody's channel grid. */
+    private fun openOrbitLive() {
+        if (BizflixContent.installed(this)) {
+            BizflixContent.openChannels247(this)
+        } else if (isInstalled(BrodyContent.PKG)) {
+            startActivity(Intent(this, ChannelsActivity::class.java))
+        } else {
+            Toast.makeText(this, "Bizflix isn't installed · opening the Live app", Toast.LENGTH_SHORT).show()
+            openTarget("live", "Live")
+        }
+    }
+
+    // ----- Orbit Apps / Music grid -----
+
+    /** Music grid: real music apps plus TizenTube (the main YouTube client) as the owner asked. */
+    private fun isOrbitMusicApp(pkg: String): Boolean =
+        isMusicApp(pkg) || pkg == "io.gh.reisxd.tizentube.cobalt" || pkg == "com.google.android.youtube.tvmusic"
+
+    private fun orbitMusicAppItems(): List<AppItem> = apps.filter { isOrbitMusicApp(it.component.packageName) }
+
+    /** Open the highlighted app in the Apps grid or the Music grid (the same launch the other styles use). */
+    private fun openOrbitApp(index: Int) {
+        val o = orbit ?: return
+        val list = if (o.isMusicOpen()) orbitMusicCache else orbitAppsCache
+        val item = list.getOrNull(index) ?: return
+        val app = apps.firstOrNull { it.component.packageName == item.pkg } ?: return
+        o.showStatus("Opening ${app.label}")
+        launch(app)
+    }
+
+    /** Hold OK on a tile: add or remove it from Favorites (the same list the other styles use). */
+    private fun toggleOrbitAppFavorite(index: Int) {
+        val o = orbit ?: return
+        val list = if (o.isMusicOpen()) orbitMusicCache else orbitAppsCache
+        val item = list.getOrNull(index) ?: return
+        val app = apps.firstOrNull { it.component.packageName == item.pkg } ?: return
+        toggleFavorite(app)
+    }
+
+    private val orbitPalette = listOf(
+        "#ffb547", "#7ca6ff", "#ff7a6b", "#7cf2c1", "#c79bff", "#6bd6ff",
+        "#8fa3ff", "#5fe0d0", "#ff9ec7", "#ffd36b", "#a4e35c", "#ff8f5a"
+    )
+
+    private fun orbitRecentMap(): Map<String, Long> {
+        val recent = try { RecentApps.entries(this) } catch (_: Exception) { emptyList() }
+        val map = HashMap<String, Long>()
+        for ((pkg, ts) in recent) if (!map.containsKey(pkg)) map[pkg] = ts
+        return map
+    }
+
+    private fun orbitCategoryLabel(pkg: String, label: String): String {
+        val l = label.lowercase()
+        val watchPkgs = setOf(
+            BizflixContent.PKG, AppCatalog.MBOX, AppCatalog.YOUCINE, AppCatalog.PLAYFY,
+            "io.gh.reisxd.tizentube.cobalt", "com.streamflixreborn.streamflix",
+            "com.google.android.youtube.tv", "com.google.android.youtube.tvkids", "com.netflix.ninja",
+            "com.disney.disneyplus", "com.amazon.amazonvideo.livingroom"
+        )
+        return when {
+            isMusicApp(pkg) -> "Listen"
+            pkg in watchPkgs || listOf("tv", "flix", "movie", "cinema", "tube", "stream", "video").any { l.contains(it) } -> "Watch"
+            pkg.contains("game") || l.contains("game") -> "Play"
+            else -> "Tools"
+        }
+    }
+
+    /** Apps grid data: favorites first, then every other app; a star marks the favorites. */
+    private fun buildOrbitApps(): List<OrbitApp> {
+        val favs = favList().toSet()
+        val recent = orbitRecentMap()
+        val list = apps.mapIndexed { i, app ->
+            val pkg = app.component.packageName
+            OrbitApp(
+                app.label,
+                orbitCategoryLabel(pkg, app.label),
+                lastOpenedLabel(recent[pkg]),
+                Color.parseColor(orbitPalette[i % orbitPalette.size]),
+                pkg,
+                favorite = app.key in favs
+            )
+        }
+        return list.sortedWith(compareByDescending<OrbitApp> { it.favorite }.thenBy { it.label.lowercase() })
+    }
+
+    /** Music grid data: the apps above (music apps + TizenTube), favorites first. */
+    private fun buildOrbitMusicApps(): List<OrbitApp> {
+        val favs = favList().toSet()
+        val recent = orbitRecentMap()
+        val list = orbitMusicAppItems().mapIndexed { i, app ->
+            val pkg = app.component.packageName
+            OrbitApp(app.label, "Listen", lastOpenedLabel(recent[pkg]), Color.parseColor(orbitPalette[i % orbitPalette.size]),
+                pkg, favorite = app.key in favs)
+        }
+        return list.sortedWith(compareByDescending<OrbitApp> { it.favorite }.thenBy { it.label.lowercase() })
+    }
+
+    private fun lastOpenedLabel(ts: Long?): String {
+        if (ts == null || ts <= 0L) return "Not opened yet"
+        val diff = System.currentTimeMillis() - ts
+        return when {
+            diff < 0L -> "Last opened recently"
+            diff < 60_000L -> "Last opened just now"
+            diff < 3_600_000L -> "Last opened ${(diff / 60_000L).coerceAtLeast(1)} min ago"
+            diff < 86_400_000L -> "Last opened ${diff / 3_600_000L} h ago"
+            diff < 2 * 86_400_000L -> "Last opened yesterday"
+            diff < 7 * 86_400_000L -> "Last opened ${diff / 86_400_000L} days ago"
+            diff < 14 * 86_400_000L -> "Last opened last week"
+            else -> "Last opened ${(diff / (30 * 86_400_000L)).coerceAtLeast(1)} months ago"
+        }
+    }
+
+    // ----- Orbit Music (long press: AI DJ card) -----
+
+    /** Everything under Music that is not an app: the AI DJ, Spotify, the music app list, Watch + Listen. */
+    private fun showOrbitRadio() {
+        val items = ArrayList<OverlayPanel.Item>()
+        MusicWatcher.latest?.let { np ->
+            items.add(
+                OverlayPanel.Item(
+                    "♪", listOfNotNull(np.title, np.artist).joinToString(" · ").ifEmpty { "Music" },
+                    (if (np.playing) "Playing on " else "Paused · ") + WatchListen.appLabel(this, np.pkg)
+                ) { playMusicAppFromHome(np.pkg) }
+            )
+        }
+        items.add(
+            OverlayPanel.Item("🎧", "AI DJ", if (DjSet.running) DjSet.status.ifEmpty { "Playing a set" } else "Mixes songs like a DJ") {
+                TvMenus.showDj(this, panel, null, { f -> runOnUiThread(f) })
+            }
+        )
+        if (isInstalled("com.spotify.tv.android")) {
+            items.add(OverlayPanel.Item("S", "Open Spotify", "Music on the TV") { playMusicAppFromHome("com.spotify.tv.android") })
+        }
+        items.add(OverlayPanel.Item("♫", "Music apps", if (DjSet.running) "AI DJ is playing" else "Everything that plays music") {
+            showOrbitMusicApps()
+        })
+        items.add(OverlayPanel.Item("⇄", "Watch + Listen", "Music from one app, video from another") { showWatchListen() })
+        panel.show("orbit-radio", "Music", items)
+    }
+
+    /** Every installed music app (MusicApps knows Spotify, Tuneln, Deezer and any app Android files as audio). */
+    private fun showOrbitMusicApps(radioBack: Boolean = false) {
+        val music = orbitMusicAppItems()
+        val back: (() -> Unit)? = if (radioBack) ({ showOrbitRadio() }) else null
+        if (music.isEmpty()) {
+            Toast.makeText(this, "No music app found. Install Spotify or another music app.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val items = music.map { app ->
+            OverlayPanel.Item(app.label.take(2).uppercase(), app.label, "OK play") { playMusicAppFromHome(app.component.packageName) }
+        }
+        panel.show("orbit-music", "Music apps", items, back = back)
+    }
+
+    /** Long-press Apps: the favorites row of the other styles, as a card. */
+    private fun showOrbitFavorites() {
+        val favApps = favList().mapNotNull { k -> apps.firstOrNull { it.key == k } }
+        if (favApps.isEmpty()) {
+            Toast.makeText(this, "No Favorites yet · hold OK on an app tile to add one", Toast.LENGTH_SHORT).show()
+            orbit?.openApps()
+            return
+        }
+        fun detail(fav: Boolean) = if (fav) "★ In Favorites · OK open · ◀/▶ remove" else "OK open · ◀/▶ add"
+        val items = favApps.map { app ->
+            OverlayPanel.Item(
+                app.label.take(2).uppercase(), app.label, "★ In Favorites · OK open · ◀/▶ remove",
+                onAdjust = { _ ->
+                    val list = ArrayList<String>(favList())
+                    val added = if (list.remove(app.key)) false else list.add(app.key)
+                    prefs().edit().putString("favs", list.joinToString("|")).apply()
+                    Toast.makeText(this, if (added) "${app.label} added to Favorites" else "${app.label} removed from Favorites", Toast.LENGTH_SHORT).show()
+                    detail(added)
+                },
+                onClick = { launch(app) }
+            )
+        }
+        panel.show("orbit-favs", "Favorite apps", items, back = { showMoreApps() })
+    }
+
+    /** Pinned channels and matches: the Pinned row of the other styles, as a card. */
+    private fun showOrbitPinned(back: (() -> Unit)? = null) {
+        val pins = Pins.list(this)
+        if (pins.isEmpty()) {
+            Toast.makeText(this, "Nothing pinned yet · pin channels and matches from their cards", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val items = pins.map { pin ->
+            OverlayPanel.Item(pin.title.take(2).uppercase(), pin.title, "OK open", onClick = {
+                recordMedia(pin.pkg)
+                Tapper.play(this, pin.pkg, pin.title)
+            })
+        }
+        panel.show("orbit-pinned", "Pinned", items, compact = true, back = back)
+    }
+
+    // ----- Orbit Settings view (gear at the centre of the dial) -----
+
+    /** Rows: 0 Home style, 1 Trending strip, 2 Launcher updates, 3 More (the full launcher card). */
+    private fun onOrbitSetting(row: Int, value: String) {
+        val o = orbit ?: return
+        val trendOn = prefs().getString("orbit_trending", "on") != "off"
+        when (row) {
+            0 -> {
+                o.setSettingsValues(value, trendOn)
+                if (value != homeStyle()) {
+                    Toast.makeText(this, "Home style: $value", Toast.LENGTH_SHORT).show()
+                    setHomeStyle(value)
+                }
+            }
+            1 -> {
+                val on = value == "on"
+                prefs().edit().putString("orbit_trending", value).apply()
+                o.setTrendingVisible(on)
+                o.setSettingsValues(homeStyle(), on)
+            }
+            2 -> {
+                o.showStatus("Checking for updates…")
+                updateLauncher()
+            }
+            3 -> showOrbitMenu()
+        }
+    }
+
+    /** The Menu key in Orbit: everything the Aurora/Classic layout keeps on the home screen, one card away. */
+    private fun showOrbitMenu() {
+        val items = ArrayList<OverlayPanel.Item>()
+        orbitContinueAction?.let { action ->
+            items.add(OverlayPanel.Item("▶", "Continue · $orbitContinueTitle", "Pick up where you left off") { action() })
+        }
+        items.add(OverlayPanel.Item("⌕", "Search", "Apps and trending titles") { showSearch() })
+        if (BizflixContent.installed(this)) {
+            items.add(OverlayPanel.Item("B", "Search in Bizflix", "Bizflix's own catalogue") { BizflixContent.openSearch(this) })
+        }
+        items.add(OverlayPanel.Item("▦", "Apps", "Every installed app · hold OK on a tile for Favorites") { showMoreApps() })
+        items.add(OverlayPanel.Item("★", "Favorite apps", "${favList().size} saved") { showOrbitFavorites() })
+        val pins = Pins.list(this).size
+        items.add(OverlayPanel.Item("◎", "Pinned", if (pins == 0) "Nothing pinned yet" else "$pins pinned") { showOrbitPinned({ showOrbitMenu() }) })
+        val matches = AppCatalog.entries(this, AppCatalog.PLAYFY)
+        items.add(
+            OverlayPanel.Item("●", "Live sports", if (BizflixContent.installed(this)) "Today's matches in Bizflix" else if (matches.isEmpty()) "Nothing read from PlayFy yet" else "${matches.size} matches") {
+                showMatches()
+            }
+        )
+        items.add(OverlayPanel.Item("⇄", "Watch + Listen", "Music from one app, video from another") { showWatchListen() })
+        items.add(OverlayPanel.Item("⎆", "TV inputs", "HDMI 1 and 2, AV, antenna, cable") { showSourcePanel() })
+        items.add(OverlayPanel.Item("✨", "Home style", homeStyleLabel()) { showHomeStyle { showOrbitMenu() } })
+        items.add(OverlayPanel.Item("▣", "TV menu", "Picture, sound, AI DJ, sleep, recents") { showMenuPanel() })
+        items.add(OverlayPanel.Item("⚙", "Launcher settings", "Update, remote buttons, backup, screensaver") { showProfileMenu() })
+        panel.show("orbitmenu", "Bizzfy TV", items)
+    }
+
+    /** The home-style chooser: Aurora, Classic or the Orbit dial. Same home_style value the other styles use. */
+    private fun showHomeStyle(back: (() -> Unit)? = null) {
+        val options = listOf(
+            "orbit" to "Orbit · the dial",
+            "aurora" to "Aurora · hero and rows",
+            "classic" to "Classic · original layout"
+        )
+        val current = homeStyle()
+        val items = options.map { (value, label) ->
+            OverlayPanel.Item(if (current == value) "●" else "○", label, if (current == value) "Chosen" else "OK to switch") {
+                if (current == value) {
+                    panel.hide()
+                } else {
+                    Toast.makeText(this, "Home style: $label", Toast.LENGTH_SHORT).show()
+                    setHomeStyle(value)
+                }
+            }
+        }
+        panel.show("homestyle", "Home style", items, back = back)
+    }
+
+    // ----- Orbit Continue row -----
+
+    private fun normTs(ts: Long): Long = if (ts in 1L..9_999_999_999L) ts * 1000L else ts
+
+    /** The Continue row: newest of live, Bizflix and MovieBox, with a real progress bar and time left when known. */
+    private fun refreshOrbitContinue() {
+        val o = orbit ?: return
+        updateOrbitAppMeta()
+        updateOrbitTrendingMeta()
+        updateOrbitRadioMeta()
+
+        // Bizflix's library, Brody's files and the channel count go through root: at most once every 15 s
+        val now = SystemClock.elapsedRealtime()
+        if (now - orbitContinueRefreshedAt < 15_000L) return
+        orbitContinueRefreshedAt = now
+        updateOrbitLiveMetaAsync()
+
+        Thread {
+            val bizflixLast = if (BizflixContent.installed(this)) {
+                runCatching { BizflixContent.continueWatching(this) }.getOrDefault(emptyList()).firstOrNull()
+            } else null
+            val bfProgress = if (bizflixLast != null) BizflixContent.progressFor(this, bizflixLast.name) else null
+            val brodyLast = runCatching { BrodyContent.lastPlayed(this) }.getOrNull()
+            val movieLast = MovieBoxHistory.list(this).firstOrNull()
+            val np = MusicWatcher.latest
+            runOnUiThread {
+                val p = prefs()
+                val liveName = p.getString("last_live_name", null)
+                val liveTime = if (liveName != null) p.getLong("last_live_time", 0L) else 0L
+                val bfTime = bizflixLast?.let { normTs(it.ts) } ?: 0L
+                val mbTime = movieLast?.let { normTs(it.ts) } ?: 0L
+                bizflixContinueCache = if (bizflixLast != null) listOf(bizflixLast) else emptyList()
+                when {
+                    liveTime > 0L && liveTime >= bfTime && liveTime >= mbTime -> {
+                        orbitContinueAction = { openLastLiveChannel() }
+                        orbitContinueTitle = liveName ?: ""
+                        o.setContinue(liveName, "Live 24/7 · tune back in", 0)
+                    }
+                    bizflixLast != null && bfTime >= mbTime -> {
+                        orbitContinueAction = {
+                            recordMedia(BizflixContent.PKG)
+                            BizflixContent.openPlayer(this, bizflixLast)
+                        }
+                        orbitContinueTitle = bizflixLast.name
+                        // Real position: Bizflix's own saved progress, else the last position its player reported
+                        val rTitle = p.getString("relay_title", null)
+                        val rDur = p.getLong("relay_dur", 0L)
+                        val rPos = p.getLong("relay_pos", 0L)
+                        val relayMatches = rDur > 0L && rTitle != null &&
+                            (bizflixLast.name.contains(rTitle, ignoreCase = true) || rTitle.contains(bizflixLast.name, ignoreCase = true))
+                        if (bfProgress != null && bfProgress.durMs > 0L) {
+                            val pos = (bfProgress.frac * bfProgress.durMs).toLong().coerceIn(0L, bfProgress.durMs)
+                            val left = ((bfProgress.durMs - pos) / 60000L).coerceAtLeast(0L)
+                            val pct = (bfProgress.frac * 100f + 0.5f).toInt().coerceIn(1, 99)
+                            o.setContinue(bizflixLast.name, "${clockLabel(pos)} of ${clockLabel(bfProgress.durMs)} · $left min left", pct)
+                        } else if (relayMatches) {
+                            val pos = rPos.coerceIn(0L, rDur)
+                            val left = ((rDur - pos) / 60000L).coerceAtLeast(0L)
+                            val pct = (pos * 100f / rDur).toInt().coerceIn(1, 99)
+                            o.setContinue(bizflixLast.name, "${clockLabel(pos)} of ${clockLabel(rDur)} · $left min left", pct)
+                        } else {
+                            o.setContinue(bizflixLast.name, "${bizflixLast.episodeLabel} · Resume in Bizflix", 0)
+                        }
+                    }
+                    movieLast != null -> {
+                        orbitContinueAction = {
+                            prefs().edit().putLong("last_movie_time", System.currentTimeMillis()).apply()
+                            TvSystem.startActivityView(this, MovieBoxHistory.deepLink(movieLast.subjectId))
+                        }
+                        orbitContinueTitle = movieLast.title
+                        o.setContinue(movieLast.title, movieDetail(movieLast), movieLast.percent)
+                    }
+                    brodyLast != null -> {
+                        orbitContinueAction = { openBrodyTitle(brodyLast.tmdbId?.toString(), brodyLast.title, brodyLast.mediaType) }
+                        orbitContinueTitle = brodyLast.title
+                        o.setContinue(brodyLast.title, "Resume on Brody's TV", 0)
+                    }
+                    np != null -> {
+                        val song = listOfNotNull(np.title, np.artist).joinToString(" · ").ifEmpty { "Music" }
+                        orbitContinueAction = { playMusicAppFromHome(np.pkg) }
+                        orbitContinueTitle = song
+                        o.setContinue(song, (if (np.playing) "Playing on " else "Paused · ") + WatchListen.appLabel(this, np.pkg), 0)
+                    }
+                    else -> {
+                        orbitContinueAction = null
+                        orbitContinueTitle = ""
+                        o.setContinue(null, "Start a movie, a channel or a song", 0)
+                    }
+                }
+                // The Continue row only takes focus (Up from the dial) when it can actually resume something
+                o.setContinueActionable(orbitContinueAction != null)
+            }
+        }.start()
+    }
+
+    /** How much of the MovieBox film is left, in the "1:12:40 of 2:04:00 · 51 min left" shape. */
+    private fun movieDetail(item: MovieBoxHistory.Item): String {
+        var total = item.durationMs
+        var pos = item.positionMs
+        if (total in 1L..999L) {                  // a few builds store seconds instead of milliseconds
+            total *= 1000
+            pos *= 1000
+        }
+        if (total <= 0L) return "${item.percent}% watched on MovieBox"
+        val left = ((total - pos).coerceAtLeast(0L)) / 60000L
+        return "${clockLabel(pos)} of ${clockLabel(total)} · $left min left"
+    }
+
+    private fun clockLabel(ms: Long): String {
+        val total = (ms / 1000L).toInt()
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
+
+    // ----- Orbit meta lines -----
+
+    private fun updateOrbitAppMeta() {
+        orbit?.setItemMeta(3, if (apps.isEmpty()) "Loading apps…" else "${apps.size} installed")
+        orbitAppsCache = buildOrbitApps()
+        orbitMusicCache = buildOrbitMusicApps()
+        orbit?.setApps(orbitAppsCache)
+        orbit?.setMusicApps(orbitMusicCache)
+    }
+
+    private fun updateOrbitTrendingMeta() {
+        val o = orbit ?: return
+        val label = if (BizflixContent.installed(this)) "Bizflix" else WatchListen.appLabel(this, targetPkg("movies"))
+        val movies = trendingMovies.count { it.mediaType != "tv" }
+        val series = trendingMovies.count { it.mediaType == "tv" }
+        o.setItemMeta(1, if (movies + series > 0) "$movies movies · $series series trending" else "Open $label")
+        o.setItemMeta(2, if (series > 0) "$series series trending" else "Series in $label")
+        o.setTrending(trendingMovies.map { OrbitTrend(it.title, it.backdropUrl.ifEmpty { it.tileUrl }) })
+    }
+
+    private fun updateOrbitRadioMeta() {
+        val o = orbit ?: return
+        val np = MusicWatcher.latest
+        val dj = DjSet.current?.title
+        o.setItemMeta(
+            4,
+            when {
+                DjSet.running && !dj.isNullOrEmpty() -> "AI DJ · $dj"
+                np != null -> listOfNotNull(np.title, np.artist).joinToString(" · ").ifEmpty { "Now playing" }
+                else -> "Spotify · AI DJ"
+            }
+        )
+    }
+
+    /** Live meta in Orbit: Bizflix's remembered channels (falling back to Brody's channel count). */
+    private fun updateOrbitLiveMetaAsync() {
+        val o = orbit ?: return
+        Thread {
+            val bizflix = if (BizflixContent.installed(this)) {
+                runCatching { BizflixContent.recentChannels(this, 6, BizflixContent.favouriteChannels(this)) }.getOrDefault(emptyList())
+            } else emptyList()
+            val last = bizflix.firstOrNull()
+            val brodyCount = if (bizflix.isEmpty() && !BizflixContent.installed(this)) {
+                runCatching { BrodyContent.allChannels(this).size }.getOrDefault(0)
+            } else 0
+            runOnUiThread {
+                val lastWatched = prefs().getString("last_live_name", null)
+                o.setItemMeta(
+                    0,
+                    when {
+                        last != null && lastWatched != null -> "${bizflix.size} recent · last: $lastWatched"
+                        last != null -> "${bizflix.size} recent · ${last.group ?: "Live TV"}"
+                        bizflix.isNotEmpty() -> "${bizflix.size} channels ready"
+                        brodyCount > 0 -> "$brodyCount channels on now"
+                        else -> "Bizflix · live TV and 24/7"
+                    }
+                )
+            }
+        }.start()
+    }
+
+    private fun isInstalled(pkg: String): Boolean =
+        pkg.isNotEmpty() && (packageManager.getLeanbackLaunchIntentForPackage(pkg) != null ||
+            packageManager.getLaunchIntentForPackage(pkg) != null)
+
+    /** Keys while Orbit is showing: the dial, or the Apps / Music grid when one is open. */
+    private var lastOrbitNavAt = 0L
+    private fun handleOrbitKey(event: KeyEvent): Boolean {
+        val o = orbit ?: return false
+        val down = event.action == KeyEvent.ACTION_DOWN
+        // One press = one step. Some remotes send a couple of "first" downs per press, and holding a
+        // direction fires an auto-repeat burst; Brody's TV filters both before moving focus, and so do we.
+        val nav = event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+            event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+        val now = SystemClock.uptimeMillis()
+        val firstDown = down && event.repeatCount == 0 && (!nav || now - lastOrbitNavAt > 90L)
+        if (nav && firstDown) lastOrbitNavAt = now
+        if (o.isSettingsOpen()) {
+            return when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> { if (firstDown) o.settingsMove(-1); true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { if (firstDown) o.settingsMove(1); true }
+                KeyEvent.KEYCODE_DPAD_LEFT -> { if (firstDown) o.settingsAdjust(-1); true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { if (firstDown) o.settingsAdjust(1); true }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (firstDown) o.settingsActivate()
+                    true
+                }
+                KeyEvent.KEYCODE_BACK -> { if (firstDown) o.closeSettings(); true }
+                KeyEvent.KEYCODE_SEARCH -> { if (firstDown) showSearch(); true }
+                else -> false
+            }
+        }
+        if (o.isAppsOpen()) {
+            return when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> { if (firstDown) o.appsMove(-1, 0); true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { if (firstDown) o.appsMove(1, 0); true }
+                KeyEvent.KEYCODE_DPAD_UP -> { if (firstDown) o.appsMove(0, -1); true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { if (firstDown) o.appsMove(0, 1); true }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (down) {
+                        if (firstDown) {
+                            centerLongFired = false
+                            orbitHandler.removeCallbacks(centerLongPress)
+                            orbitHandler.postDelayed(centerLongPress, 650L)
+                        }
+                    } else {
+                        orbitHandler.removeCallbacks(centerLongPress)
+                        if (!centerLongFired) o.appsOpenCurrent()
+                        centerLongFired = false
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_BACK -> { if (firstDown) o.closeApps(); true }
+                KeyEvent.KEYCODE_SEARCH -> { if (firstDown) showSearch(); true }
+                else -> false
+            }
+        }
+        if (o.isPipExpanded()) {
+            // The full-screen PiP owns the keys: OK / Back step back to the card, directions are swallowed.
+            return when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_BACK -> {
+                    if (firstDown) o.pipActivate()
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                else -> false
+            }
+        }
+        return when (event.keyCode) {
+            // One item per press. Key repeats are ignored: this TV's remote and the adb input tool can both
+            // repeat a single tap, which made the dial jump two or three items.
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (firstDown) {
+                    // Up walks the left column: PiP card, Continue row, trending card; from there the dial.
+                    val onLeft = o.navUp()
+                    val fromDial = !onLeft && !o.isPipFocused() && o.currentIndex() == 0 &&
+                        !o.isGearSelected() && o.focusAboveDial()
+                    if (!onLeft && !fromDial && !o.isPipFocused() && !o.isContinueFocused() && !o.isTrendFocused()) {
+                        o.step(-1)
+                    }
+                }
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (firstDown) {
+                    when {
+                        o.isTrendFocused() -> o.trendStep(-1)
+                        o.isContinueFocused() || o.isPipFocused() -> {}   // no sideways move from those two
+                        else -> o.step(-1)
+                    }
+                }
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (firstDown) {
+                    when {
+                        o.isTrendFocused() -> o.trendStep(1)
+                        o.isContinueFocused() || o.isPipFocused() -> {}
+                        else -> o.step(1)
+                    }
+                }
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (firstDown) { if (!o.navDown() && !o.blurPip()) o.step(1) }
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (down) {
+                    if (firstDown) {
+                        centerLongFired = false
+                        orbitHandler.removeCallbacks(centerLongPress)
+                        // Works even on remotes whose OK key sends no repeats
+                        orbitHandler.postDelayed(centerLongPress, 650L)
+                    }
+                } else {
+                    orbitHandler.removeCallbacks(centerLongPress)
+                    if (!centerLongFired) {
+                        when {
+                            o.isTrendFocused() -> o.trendActivate()
+                            o.isContinueFocused() -> o.continueActivate()
+                            o.isPipFocused() -> o.pipActivate()
+                            else -> o.openCurrent()
+                        }
+                    }
+                    centerLongFired = false
+                }
+                true
+            }
+            KeyEvent.KEYCODE_SEARCH -> { if (firstDown) showSearch(); true }
+            KeyEvent.KEYCODE_BACK -> true   // never leave the home screen
+            else -> false
+        }
+    }
+
+    // ----- Orbit PiP card (the streaming app the viewer came home from) -----
+
+    private fun streamingPackages(): Set<String> = BizflixContent.StreamingApps.packages
+
+    /** The streaming app that was playing when Home was pressed (recorded by InputSwitchService). */
+    private fun lastStreamingApp(): String? {
+        val p = prefs()
+        if (!p.getBoolean("left_playing", false)) return null
+        val pkg = p.getString("left_pkg", null) ?: return null
+        val ts = p.getLong("left_time", 0L)
+        if (ts > 0L && System.currentTimeMillis() - ts > 4L * 3600_000L) return null
+        if (pkg !in streamingPackages()) return null
+        return pkg
+    }
+
+    private val scoresTick = object : Runnable {
+        override fun run() {
+            refreshScores()
+            orbitHandler.postDelayed(this, 45_000L)
+        }
+    }
+
+    /** Live scores for the Orbit hub rows: playing now, finished, and what is next. */
+    private fun refreshScores() {
+        if (orbit == null) return
+        Thread {
+            val groups = try {
+                LiveScores.fetch(this) { partial -> pushScores(partial) }
+            } catch (e: Throwable) {
+                android.util.Log.w("TvHome", "scores fetch failed: ${e.javaClass.simpleName} ${e.message}")
+                LiveScores.Groups(emptyList(), emptyList(), emptyList())
+            }
+            pushScores(groups)
+        }.start()
+    }
+
+    /** Pushes whatever the feed has so far to the Orbit rows (called as each league lands). */
+    private fun pushScores(groups: LiveScores.Groups) {
+        if (groups.live.isEmpty() && groups.finished.isEmpty() && groups.upcoming.isEmpty()) return
+        runOnUiThread {
+            orbit?.setScores(
+                groups.live.map { it.toOrbit(upcoming = false) },
+                groups.finished.map { it.toOrbit(upcoming = false) },
+                groups.upcoming.map { it.toOrbit(upcoming = true) }
+            )
+        }
+    }
+
+    /** Show the top-left card only while a video is really playing; otherwise the rectangle shows trending. */
+    /** One feed line as the Orbit rows want it. */
+    private fun LiveScores.Line.toOrbit(upcoming: Boolean) = OrbitScore(
+        league = league,
+        badge = badge,
+        home = home,
+        away = away,
+        homeLogo = homeLogo,
+        awayLogo = awayLogo,
+        homeScore = homeScore,
+        awayScore = awayScore,
+        minute = minute,
+        kickoff = kickoff,
+        live = live,
+        upcoming = upcoming
+    )
+
+    private fun refreshOrbitPip() {
+        val o = orbit ?: return
+        // The card only ever shows a video that is actually playing. Bizflix's player broadcasts its stream
+        // (app.bizflix.tv.PLAY_INFO) every second while playing; StreamRelay keeps the latest one. When nothing
+        // is playing, the same rectangle goes back to the trending title.
+        val relay = StreamRelay.latest
+        if (relay == null || relay.url.isEmpty() || (!o.isPipShown() && !pipGateFresh())) {
+            relayShownUrl = null
+            pipAppPkg = null
+            StreamRelay.showOnHome = false
+            o.hidePip()
+            return
+        }
+        StreamRelay.showOnHome = true
+        if (relayShownUrl == relay.url && o.isPipShown()) return
+        relayShownUrl = relay.url
+        pipAppPkg = BizflixContent.PKG
+        val dur = relay.durationMs
+        val pos = relay.positionMs.coerceAtLeast(0L)
+        val timed = dur > 0L && !relay.isLive
+        val pct = if (timed) (pos * 100f / dur).toInt().coerceIn(1, 99) else 0
+        val time = if (timed) clockLabel(pos) + " · ${((dur - pos) / 60000L).coerceAtLeast(0L)} min left" else ""
+        o.showPipVideo(
+            OrbitPip("Bizflix", relay.title.ifEmpty { "Now playing" }, time, pct, null, null),
+            relay.url,
+            relay.headers(),
+            pos,
+            relay.mime,
+            if (relay.isLive) 0L else dur
+        )
+    }
+
+    /** OK on the PiP card: back to the streaming app (its player carries on from where the mini player got to). */
+    private fun returnToPip() {
+        val o = orbit ?: return
+        val relay = StreamRelay.latest
+        if (StreamRelay.showOnHome && relay != null) {
+            val pos = o.pipPositionMs()
+            if (pos > 0L) {
+                try {
+                    sendBroadcast(
+                        Intent("app.bizflix.tv.SET_POSITION").setPackage(BizflixContent.PKG).putExtra("positionMs", pos)
+                    )
+                } catch (_: Exception) {
+                }
+            }
+            StreamRelay.showOnHome = false
+            relayShownUrl = null
+            returningToBizflix = true
+            o.hidePip()
+            recordMedia(BizflixContent.PKG)
+            // Let Bizflix take the new position before it comes to the front
+            orbitHandler.postDelayed({ TvSystem.resumeOrLaunch(this, BizflixContent.PKG) }, 180L)
+            return
+        }
+        val pkg = pipAppPkg ?: lastStreamingApp() ?: return
+        o.hidePip()
+        recordMedia(pkg)
+        TvSystem.resumeOrLaunch(this, pkg)
+    }
 
     // ---------- Search and profile ----------
 
@@ -910,6 +1795,10 @@ class MainActivity : Activity() {
             labels.add("Search \"${raw.trim()}\" in $name")
             actions.add { Toast.makeText(this, "Searching $name…", Toast.LENGTH_SHORT).show(); Tapper.searchIn(this, pkg, raw.trim()) }
         }
+        if (BizflixContent.installed(this)) {
+            labels.add("Search in Bizflix")
+            actions.add { BizflixContent.openSearch(this) }
+        }
         AlertDialog.Builder(this)
             .setTitle("Results for \"${raw.trim()}\"")
             .setItems(labels.toTypedArray()) { _, which -> actions[which]() }
@@ -922,11 +1811,11 @@ class MainActivity : Activity() {
         val self = { showProfileMenu() }
         val arcOn = TvSystem.arcAutoEnabled(this)
         val items = listOf(
-            OverlayPanel.Item("✨", "Home style", if (isAuroraHome()) "Aurora (new) - switch to Classic" else "Classic - switch to Aurora (new)") {
-                setHomeStyle(if (isAuroraHome()) "classic" else "aurora")
-            },
-            OverlayPanel.Item("▶", "Movies app", "Which app the hero's Watch now opens") { pickTarget("movies", "Choose the app for Movies") },
-            OverlayPanel.Item("📺", "Live app", "Which app the Live button opens") { pickTarget("live", "Choose the app for Live") },
+            OverlayPanel.Item("✨", "Home style", homeStyleLabel()) { showHomeStyle(self) },
+            OverlayPanel.Item("▣", "TV menu", "Picture, sound, AI DJ, sleep, recents") { showMenuPanel() },
+            OverlayPanel.Item("⌕", "Search", "Apps and trending titles") { showSearch() },
+            OverlayPanel.Item("▶", "Movies app", "Classic and fallback: which app Watch now opens") { pickTarget("movies", "Choose the app for Movies") },
+            OverlayPanel.Item("📺", "Live app", "Classic and fallback: which app the Live button opens") { pickTarget("live", "Choose the app for Live") },
             OverlayPanel.Item("🎛", "Remote buttons", "Netflix, YouTube, Yellow, Blue") { showRemoteButtons(self) },
             OverlayPanel.Item("⟳", "Update launcher", "Build ${Updater.installedBuild(this)} · get the newest") { updateLauncher() },
             OverlayPanel.Item("🔊", "Home theatre (ARC)", if (arcOn) "Auto · OK to turn off" else "Off · OK to turn on") {
@@ -1023,7 +1912,7 @@ class MainActivity : Activity() {
     }
 
     private fun screensaverStyleLabel(): String = when (prefs().getString("ss_style", "analog")) {
-        "digital" -> "Digital clock"; "nowplaying" -> "Now playing"; "dj" -> "DJ decks"; else -> "Analog clock"
+        "digital" -> "Digital clock"; "nowplaying" -> "Now playing"; "dj" -> "DJ decks"; "orbit" -> "Orbit"; else -> "Analog clock"
     }
 
     /** Which screensaver face shows: a big analog clock, a big digital clock, the original now-playing card, or the
@@ -1031,7 +1920,7 @@ class MainActivity : Activity() {
     private fun showScreensaverStyle(back: () -> Unit) {
         val opts = listOf(
             "◷" to ("analog" to "Analog clock"), "◴" to ("digital" to "Digital clock"), "♪" to ("nowplaying" to "Now playing"),
-            "🎧" to ("dj" to "DJ decks")
+            "🎧" to ("dj" to "DJ decks"), "◉" to ("orbit" to "Orbit")
         )
         val items = opts.map { (icon, pair) ->
             val (value, label) = pair
@@ -1135,6 +2024,36 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val handled = dispatchKeyInner(event)
+        val a = if (event.action == KeyEvent.ACTION_DOWN) "DOWN" else "UP"
+        android.util.Log.i("TvKeys", "$a ${KeyEvent.keyCodeToString(event.keyCode)} rep=${event.repeatCount} handled=$handled ${orbitDebugState()}")
+        return handled
+    }
+
+    /** Key-state line for the TvKeys trace: which Orbit surface owns focus, plus any open panel. */
+    private fun orbitDebugState(): String {
+        val o = orbit
+        if (o == null) {
+            val panels = listOf("source", "menu").filter { panel.isShowingKind(it) }
+            return "classic panels=$panels"
+        }
+        val mode = when {
+            o.isSettingsOpen() -> "settings"
+            o.isAppsOpen() -> "apps"
+            else -> "home"
+        }
+        val flags = buildString {
+            append("idx=${o.currentIndex()}")
+            if (o.isPipFocused()) append(" pip")
+            if (o.isContinueFocused()) append(" continue")
+            if (o.isTrendFocused()) append(" trending")
+            if (o.isGearSelected()) append(" gear")
+        }
+        val panels = listOf("source", "menu", "orbitmenu").filter { panel.isShowingKind(it) }
+        return "orbit mode=$mode $flags panels=$panels"
+    }
+
+    private fun dispatchKeyInner(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) userInteracted = true
         val code = event.keyCode
         val firstDown = event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0
@@ -1145,10 +2064,25 @@ class MainActivity : Activity() {
             return true
         }
         if (code == KeyEvent.KEYCODE_MENU) {
-            if (firstDown) { if (panel.isShowingKind("menu")) panel.hide() else showMenuPanel() }
+            if (firstDown) {
+                if (orbit != null) {
+                    val o = orbit!!
+                    when {
+                        panel.isShowingKind("orbitmenu") -> panel.hide()
+                        o.isSettingsOpen() -> o.closeSettings()
+                        o.isAppsOpen() -> { o.closeApps() }
+                        else -> o.openSettings()
+                    }
+                } else if (panel.isShowingKind("menu")) {
+                    panel.hide()
+                } else {
+                    showMenuPanel()
+                }
+            }
             return true
         }
         if (panel.handleKey(event)) return true
+        if (orbit != null && handleOrbitKey(event)) return true
         return super.dispatchKeyEvent(event)
     }
 
@@ -1170,9 +2104,15 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Rebuild the hero rotation: the resume movie (if any) first, then the trending titles. */
+    /** Rebuild the hero rotation: the resume item (Bizflix in Aurora/Orbit, MovieBox in Classic), then trending. */
     private fun rebuildHeroItems() {
-        val resume = MovieBoxHistory.list(this).firstOrNull()?.let {
+        val bizflixResume = if (usesBizflixHome()) bizflixContinueCache.firstOrNull() else null
+        val resume = if (bizflixResume != null) {
+            HeroItem(
+                bizflixResume.name, "Resume ${bizflixResume.episodeLabel} on Bizflix", "CONTINUE WATCHING",
+                bizflixResume.backdropUrl ?: "", resume = true, percent = 0, bizflix = bizflixResume
+            )
+        } else MovieBoxHistory.list(this).firstOrNull()?.let {
             HeroItem(it.title, "Resume where you left off on MovieBox", "CONTINUE WATCHING",
                 it.coverUrl ?: "", resume = true, subjectId = it.subjectId, percent = it.percent)
         }
@@ -1189,10 +2129,15 @@ class MainActivity : Activity() {
         if (item.backdropUrl.isNotEmpty()) heroBackdropImage.loadUrl(item.backdropUrl, 960, true)
         if (item.resume) {
             watchButton.text = "▶  Resume"
-            heroProgress.visibility = View.VISIBLE
-            (heroProgressFill.layoutParams as LinearLayout.LayoutParams).weight = item.percent.coerceIn(1, 100).toFloat()
-            (heroProgressRest.layoutParams as LinearLayout.LayoutParams).weight = (100 - item.percent).coerceIn(0, 99).toFloat()
-            heroProgress.requestLayout()
+            // Bizflix keeps the episode, not a percentage: only show the bar when there is one
+            if (item.percent in 1..99) {
+                heroProgress.visibility = View.VISIBLE
+                (heroProgressFill.layoutParams as LinearLayout.LayoutParams).weight = item.percent.coerceIn(1, 100).toFloat()
+                (heroProgressRest.layoutParams as LinearLayout.LayoutParams).weight = (100 - item.percent).coerceIn(0, 99).toFloat()
+                heroProgress.requestLayout()
+            } else {
+                heroProgress.visibility = View.GONE
+            }
         } else {
             watchButton.text = "Watch now"
             heroProgress.visibility = View.GONE
@@ -1200,6 +2145,10 @@ class MainActivity : Activity() {
     }
 
     private fun currentHeroResumeId(): String? = heroItems.getOrNull(currentHeroIndex)?.takeIf { it.resume }?.subjectId
+
+    /** The Bizflix title the hero is resuming, when Aurora/Orbit shows a Bizflix item. */
+    private fun currentHeroBizflixResume(): BizflixContent.Title? =
+        heroItems.getOrNull(currentHeroIndex)?.takeIf { it.resume }?.bizflix
 
     /** Called when the static Resume tile gets focus: show the resume movie in the hero (backdrop + Resume + bar). */
     private fun previewResumeHero() {
@@ -1259,9 +2208,9 @@ class MainActivity : Activity() {
             val sorted = found.sortedBy { it.label.lowercase() }
             runOnUiThread {
                 apps = sorted
-                rebuildAppsRow()
+                if (orbit != null) updateOrbitAppMeta() else rebuildAppsRow()
                 refreshResumeBox()
-                if (focus) {
+                if (focus && orbit == null) {
                     scroll.postDelayed({ watchButton.requestFocus() }, 150)
                 }
             }
@@ -1283,6 +2232,7 @@ class MainActivity : Activity() {
     )
 
     private fun rebuildAppsRow() {
+        if (orbit != null) return   // Orbit has no rows; its Apps item reads the same list
         val shown = apps.filterNot { it.component.packageName in hiddenFromRow }
         appsAdapter.tiles = shown.map { app ->
             Tile(app.label, app.icon, null, null, { launch(app) }, { toggleFavorite(app) })
@@ -1353,7 +2303,7 @@ class MainActivity : Activity() {
             if (added) "${item.label} added to Favorites" else "${item.label} removed from Favorites",
             Toast.LENGTH_SHORT
         ).show()
-        rebuildAppsRow()
+        if (orbit != null) updateOrbitAppMeta() else rebuildAppsRow()
     }
 
     // ---------- Upcoming Matches (PlayFy) and Live channels (YouCine), read from the apps' screens ----------
@@ -1463,6 +2413,23 @@ class MainActivity : Activity() {
     }
 
     private fun refreshContinueMovie() {
+        if (orbit != null) {
+            // Same MovieBox history the Aurora/Classic resume tile uses, then the Continue row redraws
+            MovieBoxHistory.refresh(this) { runOnUiThread { refreshOrbitContinue() } }
+            return
+        }
+        if (usesBizflixHome() && BizflixContent.installed(this)) {
+            // Bizflix's own Continue Watching (root read) feeds the hero's Resume item
+            Thread {
+                val list = runCatching { BizflixContent.continueWatching(this) }.getOrDefault(emptyList())
+                runOnUiThread {
+                    bizflixContinueCache = list
+                    rebuildHeroItems()
+                    heroItems.firstOrNull { it.resume }?.let { updateHeroBanner(it) }
+                    refreshResumeSpotlightAsync(null)
+                }
+            }.start()
+        }
         val card = continueTileCard ?: return
         MovieBoxHistory.refresh(this) {
             runOnUiThread {
@@ -1480,9 +2447,19 @@ class MainActivity : Activity() {
         }
     }
 
-    /** The label beside Watch now: how many matches are live (or coming up); hidden when PlayFy has none. */
+    /** The label beside Watch now: Bizflix's live sports in Aurora/Orbit, otherwise PlayFy's match count. */
     private fun refreshMatches() {
+        if (orbit != null) return   // matches live in the Menu card in Orbit
         if (!::matchesPill.isInitialized) return
+        if (usesBizflixHome() && BizflixContent.installed(this)) {
+            matchesPill.text = android.text.SpannableString("●  Live sports").apply {
+                setSpan(android.text.style.ForegroundColorSpan(Color.parseColor("#EF4444")),
+                    0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            matchesPill.visibility = View.VISIBLE
+            matchesPill.setOnClickListener { BizflixContent.openSports(this) }
+            return
+        }
         val matches = AppCatalog.entries(this, AppCatalog.PLAYFY)
         val installed = packageManager.getLaunchIntentForPackage(AppCatalog.PLAYFY) != null ||
             packageManager.getLeanbackLaunchIntentForPackage(AppCatalog.PLAYFY) != null
@@ -1502,6 +2479,7 @@ class MainActivity : Activity() {
 
     /** Pinned channels/matches row (hidden until you pin something). OK opens; ◀/▶ unpins. */
     private fun refreshPins() {
+        if (orbit != null) return   // the Pinned list is in the Menu card in Orbit
         if (!::pinnedRow.isInitialized) return
         val pins = Pins.list(this)
         pinnedLabel.visibility = if (pins.isEmpty()) View.GONE else View.VISIBLE
@@ -1520,9 +2498,14 @@ class MainActivity : Activity() {
         pinnedAdapter.notifyDataSetChanged()
     }
 
-    /** PlayFy's matches in a card: OK opens one in PlayFy; ◀/▶ pins it to the home screen; Refresh re-reads PlayFy. */
+    /** Bizflix's live sports, then PlayFy's matches in a card: OK opens one; ◀/▶ pins it; Refresh re-reads PlayFy. */
     private fun showMatches() {
-        val items = AppCatalog.entries(this, AppCatalog.PLAYFY).map { m ->
+        val items = ArrayList<OverlayPanel.Item>()
+        if (BizflixContent.installed(this)) {
+            items.add(OverlayPanel.Item("●", "Live sports in Bizflix", "Today's matches, tuned in Bizflix") { BizflixContent.openSports(this) })
+            items.add(OverlayPanel.Item("▤", "All live channels", "Bizflix's live TV") { BizflixContent.openLiveChannels(this) })
+        }
+        AppCatalog.entries(this, AppCatalog.PLAYFY).mapTo(items) { m ->
             val live = m.detail?.startsWith("LIVE") == true
             OverlayPanel.Item(if (live) "●" else "◷", m.title,
                 (m.detail ?: "") + (if (Pins.isPinned(this, AppCatalog.PLAYFY, m.title)) " · pinned" else " · ◀ pin" ) + (if (!live) " · ▶ remind" else ""),
@@ -1547,9 +2530,10 @@ class MainActivity : Activity() {
                     recordMedia(AppCatalog.PLAYFY)
                     Tapper.play(this, AppCatalog.PLAYFY, m.title)
                 })
-        } + OverlayPanel.Item("↻", "Refresh from PlayFy", "Opens PlayFy for a few seconds") {
-            Tapper.refresh(this, AppCatalog.PLAYFY)
         }
+        items.add(OverlayPanel.Item("↻", "Refresh from PlayFy", "Opens PlayFy for a few seconds") {
+            Tapper.refresh(this, AppCatalog.PLAYFY)
+        })
         panel.show("matches", "Matches", items, compact = true)
     }
 
@@ -1583,8 +2567,12 @@ class MainActivity : Activity() {
         }, compact = true)
     }
 
-    /** Live: YouCine's channels in a card (when Live opens YouCine); any other Live app just opens. */
+    /** Live: Bizflix's 24/7 screen in Aurora/Orbit; otherwise YouCine's channels in a card. */
     private fun showLiveChannels() {
+        if (usesBizflixHome() && BizflixContent.installed(this)) {
+            BizflixContent.openChannels247(this)
+            return
+        }
         val pkg = targetPkg("live")
         if (pkg != AppCatalog.YOUCINE) {
             openTarget("live", "Live")
@@ -1617,6 +2605,14 @@ class MainActivity : Activity() {
         prefs().getString("target_$slot", null) ?: defaultTargets[slot] ?: ""
 
     private fun openTarget(slot: String, name: String) {
+        // Aurora and Orbit use Bizflix for both shortcuts
+        if (usesBizflixHome() && BizflixContent.installed(this)) {
+            when (slot) {
+                "movies" -> BizflixContent.openApp(this)
+                "live" -> BizflixContent.openChannels247(this)
+            }
+            return
+        }
         val pkg = targetPkg(slot)
         val installed = pkg.isNotEmpty() && (packageManager.getLeanbackLaunchIntentForPackage(pkg) != null ||
             packageManager.getLaunchIntentForPackage(pkg) != null)
@@ -1638,13 +2634,32 @@ class MainActivity : Activity() {
 
     /**
      * Open a trending movie.
-     * - Aurora (Brody source): best-effort exact open in Brody's TV. Brody has no confirmed public detail deep-link,
-     *   so we try a direct VIEW intent with TMDB metadata, then fall back to launching Brody and running an in-app search.
-     * - Classic/MovieBox source: exact MovieBox deep-link when subjectId is known, else resolve by title.
+     * - Aurora/Orbit: the exact title's page in Bizflix (Bizflix keeps the catalogue; Brody's TV is the fallback when
+     *   Bizflix is not installed).
+     * - Classic/MovieBox: exact MovieBox deep-link when subjectId is known, else resolve by title.
      */
     private fun openMovie(subjectId: String?, title: String) {
+        val item = trendingMovies.firstOrNull { it.subjectId == subjectId && subjectId != null } ?: trendingMovies.firstOrNull { it.title == title }
+        if (usesBizflixHome() && BizflixContent.installed(this)) {
+            val id = item?.tmdbId ?: subjectId?.toIntOrNull() ?: item?.subjectId?.toIntOrNull()
+            if (id != null) {
+                prefs().edit().putLong("last_movie_time", System.currentTimeMillis()).apply()
+                recordMedia(BizflixContent.PKG)
+                BizflixContent.openDetails(
+                    this, id, title, item?.mediaType == "tv",
+                    year = 0,
+                    posterPath = tmdbPath(item?.tileUrl),
+                    backdropPath = tmdbPath(item?.backdropUrl),
+                    overview = item?.overview
+                )
+                return
+            }
+            Toast.makeText(this, "Searching Bizflix for $title", Toast.LENGTH_SHORT).show()
+            BizflixContent.openSearch(this)
+            return
+        }
         val moviesPkg = targetPkg("movies")
-        if (isAuroraHome() || moviesPkg == BrodyContent.PKG) {
+        if (moviesPkg == BrodyContent.PKG) {
             openBrodyTitle(subjectId, title)
             return
         }
@@ -1655,6 +2670,16 @@ class MainActivity : Activity() {
             return
         }
         openMovieByTitle(title)
+    }
+
+    /** "https://image.tmdb.org/t/p/w780/abc.jpg" -> "/abc.jpg" (Bizflix's intent extras take TMDB paths). */
+    private fun tmdbPath(url: String?): String? {
+        if (url.isNullOrEmpty()) return null
+        val i = url.indexOf("/t/p/")
+        if (i < 0) return null
+        val rest = url.substring(i + 5)
+        val slash = rest.indexOf('/')
+        return if (slash >= 0) rest.substring(slash) else null
     }
 
     private fun openBrodyTitle(tmdbId: String?, title: String, mediaType: String? = null) {
@@ -1926,6 +2951,7 @@ class MainActivity : Activity() {
     private var showingNowPlaying = false
 
     private fun applyNowPlaying(np: TvSystem.NowPlaying?) {
+        if (orbit != null) { updateOrbitRadioMeta(); return }
         if (!::listenCard.isInitialized) return
         if (np == null) {
             if (showingNowPlaying) {
@@ -2016,6 +3042,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshResumeBox() {
+        if (orbit != null) { refreshOrbitContinue(); return }
         try {
             val (usageWatch, usageListen) = lastForegroundMedia(mediaPackages())
             val (recentWatch, recentListen) = recentMedia(mediaPackages())
@@ -2041,6 +3068,9 @@ class MainActivity : Activity() {
     private fun refreshResumeSpotlightAsync(fallbackWatchPkg: String?) {
         if (!::resumeSpotlight.isInitialized) return
         Thread {
+            val bizflixLast = if (BizflixContent.installed(this)) {
+                runCatching { BizflixContent.continueWatching(this) }.getOrDefault(emptyList()).firstOrNull()
+            } else null
             val brodyLast = runCatching { BrodyContent.lastPlayed(this) }.getOrNull()
             val movieLast = MovieBoxHistory.list(this).firstOrNull()
             runOnUiThread {
@@ -2054,6 +3084,17 @@ class MainActivity : Activity() {
                             val art = p.getString("last_live_poster", null)
                             if (!art.isNullOrEmpty()) resumeSpotlight.art.loadUrl(art, 720, true) else resumeSpotlight.art.setImageResource(0)
                             spotlightAction = { openLastLiveChannel() }
+                        }
+                        bizflixLast != null -> {
+                            resumeSpotlight.kicker.text = "CONTINUE WATCHING • BIZFLIX"
+                            resumeSpotlight.title.text = bizflixLast.name
+                            resumeSpotlight.meta.text = "Resume ${bizflixLast.episodeLabel}"
+                            val art = bizflixLast.backdropUrl ?: bizflixLast.posterUrl
+                            if (!art.isNullOrEmpty()) resumeSpotlight.art.loadUrl(art, 720, true) else resumeSpotlight.art.setImageResource(0)
+                            spotlightAction = {
+                                recordMedia(BizflixContent.PKG)
+                                BizflixContent.openPlayer(this, bizflixLast)
+                            }
                         }
                         brodyLast != null -> {
                             resumeSpotlight.kicker.text = "LAST PLAYED • BRODY'S TV"
@@ -2098,39 +3139,81 @@ class MainActivity : Activity() {
     }
 
     private fun openLastLiveChannel() {
-        val id = prefs().getString("last_live_id", null) ?: return
+        val p = prefs()
+        val id = p.getString("last_live_id", null) ?: return
+        // Bizflix channels are reopened exactly (provider:index)
+        if (id.contains(":") && BizflixContent.installed(this)) {
+            val provider = id.substringBefore(":")
+            val index = id.substringAfter(":").toIntOrNull()
+            if (index != null) {
+                BizflixContent.openChannel(this, provider, index, p.getString("last_live_name", null))
+                return
+            }
+        }
         Thread {
             val ch = runCatching { BrodyContent.recentAndFavoriteChannels(this, 6) }
                 .getOrDefault(emptyList()).firstOrNull { it.id == id }
             runOnUiThread {
                 if (ch != null) openChannel(ch)
-                else Toast.makeText(this, "Open Brody's TV from the Live row", Toast.LENGTH_SHORT).show()
+                else Toast.makeText(this, "Open Bizflix from the Live row", Toast.LENGTH_SHORT).show()
             }
         }.start()
     }
 
+    /**
+     * Live 24/7 row (Aurora): Bizflix's own recent channels, favorites first, each tuning straight into that channel.
+     * Falls back to Brody's TV when Bizflix has nothing to show.
+     */
     private fun refreshLiveChannels() {
         if (!::channelsRow.isInitialized || !isAuroraHome()) return
         Thread {
-            val picks = runCatching { BrodyContent.recentAndFavoriteChannels(this, 6) }.getOrDefault(emptyList())
+            val bizflix = if (BizflixContent.installed(this)) {
+                runCatching { BizflixContent.recentChannels(this, 6, BizflixContent.favouriteChannels(this)) }.getOrDefault(emptyList())
+            } else emptyList()
+            val brody = if (bizflix.isEmpty()) runCatching { BrodyContent.recentAndFavoriteChannels(this, 6) }.getOrDefault(emptyList()) else emptyList()
             runOnUiThread {
-                val tiles = picks.map { ch ->
-                    Tile(ch.name, null, ch.poster ?: ch.backdrop, null,
-                        onClick = {
-                            BrodyContent.markRecentChannel(this, ch.id)
-                            openChannel(ch)
-                        },
-                        onLongClick = {
-                            val nowFav = BrodyContent.toggleFavoriteChannel(this, ch.id)
-                            Toast.makeText(this, if (nowFav) "Favorited ${ch.name}" else "Removed ${ch.name}", Toast.LENGTH_SHORT).show()
-                            refreshLiveChannels()
-                        }
-                    )
-                } + Tile("See all", null, null, "+", onClick = { startActivity(Intent(this, ChannelsActivity::class.java)) })
+                val tiles = if (bizflix.isNotEmpty()) {
+                    bizflix.map { ch ->
+                        Tile(ch.name, null, ch.logo, null,
+                            onClick = { openBizflixChannel(ch) },
+                            onLongClick = {
+                                val nowFav = BizflixContent.toggleFavouriteChannel(this, ch.id)
+                                Toast.makeText(this, if (nowFav) "Favorited ${ch.name}" else "Removed ${ch.name}", Toast.LENGTH_SHORT).show()
+                                refreshLiveChannels()
+                            }
+                        )
+                    } + Tile("See all", null, null, "+", onClick = { BizflixContent.openLiveChannels(this) })
+                } else {
+                    brody.map { ch ->
+                        Tile(ch.name, null, ch.poster ?: ch.backdrop, null,
+                            onClick = {
+                                BrodyContent.markRecentChannel(this, ch.id)
+                                openChannel(ch)
+                            },
+                            onLongClick = {
+                                val nowFav = BrodyContent.toggleFavoriteChannel(this, ch.id)
+                                Toast.makeText(this, if (nowFav) "Favorited ${ch.name}" else "Removed ${ch.name}", Toast.LENGTH_SHORT).show()
+                                refreshLiveChannels()
+                            }
+                        )
+                    } + Tile("See all", null, null, "+", onClick = { startActivity(Intent(this, ChannelsActivity::class.java)) })
+                }
                 channelsAdapter.tiles = tiles
                 channelsAdapter.notifyDataSetChanged()
             }
         }.start()
+    }
+
+    /** Open a Bizflix channel: the exact channel plays (provider:index), and home remembers it. */
+    private fun openBizflixChannel(ch: BizflixContent.Channel) {
+        prefs().edit()
+            .putString("last_live_id", ch.id)
+            .putString("last_live_name", ch.name)
+            .putString("last_live_poster", ch.logo)
+            .putLong("last_live_time", System.currentTimeMillis())
+            .apply()
+        recordMedia(BizflixContent.PKG)
+        BizflixContent.openChannel(this, ch)
     }
 
     private fun openChannel(ch: BrodyContent.Channel) {
@@ -2164,8 +3247,15 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
         }
         card.main.setOnClickListener {
-            if (isMusicApp(pkg)) playMusicAppFromHome(pkg)        // music: just play, stay on the home screen
-            else { recordMedia(pkg); TvSystem.resumeOrLaunch(this, pkg) }   // video: open it (resume if running)
+            if (isMusicApp(pkg)) {
+                playMusicAppFromHome(pkg)        // music: just play, stay on the home screen
+            } else if (pkg == BizflixContent.PKG && bizflixContinueCache.isNotEmpty()) {
+                recordMedia(pkg)
+                BizflixContent.openPlayer(this, bizflixContinueCache.first())
+            } else {
+                recordMedia(pkg)
+                TvSystem.resumeOrLaunch(this, pkg)   // video: open it (resume if running)
+            }
         }
         card.box.visibility = View.VISIBLE
     }
@@ -2194,19 +3284,29 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Trending row. Aurora (Option 2): Brody's TV trending (local shelves), then TMDB fallback.
-     * Classic: MovieBox trending (exact deep-link), then TMDB fallback.
+     * Trending row. Aurora and Orbit: Bizflix's catalogue (TMDB trending, the same list Bizflix's own home shows),
+     * opened straight in Bizflix. Classic: MovieBox trending (exact deep-link), then TMDB fallback.
+     * Brody's TV is only used when Bizflix cannot be read.
      */
     private fun fetchTrending() {
+        if (usesBizflixHome() && BizflixContent.installed(this)) {
+            fetchTmdbTrending()
+            if (!trendingRefreshScheduled) {
+                trendingRefreshScheduled = true
+                val host: View = orbit ?: heroBackdropImage
+                host.postDelayed(hourlyTrending, 3_600_000L)
+            }
+            return
+        }
         Thread {
-            val brody = if (isAuroraHome()) runCatching { BrodyContent.trending(this) }.getOrDefault(emptyList()) else emptyList()
+            val brody = if (usesBizflixHome()) runCatching { BrodyContent.trending(this) }.getOrDefault(emptyList()) else emptyList()
             val mb = if (brody.isEmpty()) runCatching { MovieBoxApi.trending(this) }.getOrDefault(emptyList()) else emptyList()
             runOnUiThread {
                 when {
                     brody.isNotEmpty() -> {
                         trendingIsMovieBox = false
                         trendingMovies = brody.map {
-                            TmdbItem(it.title, it.overview, it.backdropUrl ?: it.posterUrl ?: "", it.posterUrl ?: it.backdropUrl ?: "", it.mediaType, it.tmdbId.toString())
+                            TmdbItem(it.title, it.overview, it.backdropUrl ?: it.posterUrl ?: "", it.posterUrl ?: it.backdropUrl ?: "", it.mediaType, it.tmdbId.toString(), it.tmdbId)
                         }
                         trendingRetries = 0
                         updateHeroAndShelves()
@@ -2224,7 +3324,9 @@ class MainActivity : Activity() {
                 }
                 if (!trendingRefreshScheduled) {
                     trendingRefreshScheduled = true
-                    heroBackdropImage.postDelayed(hourlyTrending, 3_600_000L)
+                    // Orbit has no hero backdrop; post from the dial instead so the hourly refresh still runs
+                    val host: View = orbit ?: heroBackdropImage
+                    host.postDelayed(hourlyTrending, 3_600_000L)
                 }
             }
         }.start()
@@ -2233,11 +3335,12 @@ class MainActivity : Activity() {
     private fun fetchTmdbTrending() {
         Thread {
             try {
-                val url = URL("https://api.themoviedb.org/3/trending/all/week?api_key=$tmdbApiKey")
+                val url = URL("https://api.themoviedb.org/3/trending/all/week")
                 val conn = url.openConnection() as HttpsURLConnection
                 conn.connectTimeout = 8000
                 conn.readTimeout = 8000
                 conn.requestMethod = "GET"
+                TmdbAuth.apply(conn)
 
                 val code = conn.responseCode
                 if (code == 200) {
@@ -2264,18 +3367,25 @@ class MainActivity : Activity() {
                             ""
                         }
 
-                        list.add(TmdbItem(title, overview, backdropUrl, tileUrl, mediaType))
+                        val id = item.optInt("id", 0)
+                        list.add(TmdbItem(title, overview, backdropUrl, tileUrl, mediaType, tmdbId = id.takeIf { it > 0 }))
                     }
 
                     runOnUiThread {
                         if (!trendingIsMovieBox) {          // don't clobber MovieBox's catalog-backed list
-                            trendingMovies = list
+                            if (list.isNotEmpty()) trendingMovies = list
                             trendingRetries = 0
                             updateHeroAndShelves()
+                            if (list.isEmpty()) fetchBrodyFallback()
                         }
                     }
                 } else {
-                    runOnUiThread { if (trendingMovies.isEmpty()) heroDesc.text = "Couldn't load trending titles (error $code)." }
+                    runOnUiThread {
+                        if (trendingMovies.isEmpty()) {
+                            trendingMessage("Couldn't load trending titles (error $code).")
+                            fetchBrodyFallback()
+                        }
+                    }
                 }
                 conn.disconnect()
             } catch (e: Exception) {
@@ -2284,12 +3394,31 @@ class MainActivity : Activity() {
                 // growing delay instead of giving up, and only show the message once the retries are used up.
                 runOnUiThread {
                     if (trendingRetries < trendingRetryDelays.size) {
-                        heroDesc.text = "Loading trending titles…"
+                        trendingMessage("Loading trending titles…")
                         val delay = trendingRetryDelays[trendingRetries++]
-                        heroBackdropImage.postDelayed({ if (trendingMovies.isEmpty()) fetchTmdbTrending() }, delay)
+                        val host: View = orbit ?: heroBackdropImage
+                        host.postDelayed({ if (trendingMovies.isEmpty()) fetchTmdbTrending() }, delay)
                     } else {
-                        heroDesc.text = "Couldn't load trending titles. Check the TV's internet connection."
+                        trendingMessage("Couldn't load trending titles. Check the TV's internet connection.")
+                        fetchBrodyFallback()
                     }
+                }
+            }
+        }.start()
+    }
+
+    /** Last resort for the trending row when both Bizflix's catalogue (TMDB) and MovieBox cannot be read. */
+    private fun fetchBrodyFallback() {
+        if (trendingMovies.isNotEmpty()) return
+        Thread {
+            val brody = runCatching { BrodyContent.trending(this) }.getOrDefault(emptyList())
+            runOnUiThread {
+                if (brody.isNotEmpty() && trendingMovies.isEmpty()) {
+                    trendingMovies = brody.map {
+                        TmdbItem(it.title, it.overview, it.backdropUrl ?: it.posterUrl ?: "", it.posterUrl ?: it.backdropUrl ?: "", it.mediaType, it.tmdbId.toString(), it.tmdbId)
+                    }
+                    trendingRetries = 0
+                    updateHeroAndShelves()
                 }
             }
         }.start()
@@ -2299,7 +3428,13 @@ class MainActivity : Activity() {
     private var trendingRetries = 0
     private val trendingRetryDelays = longArrayOf(3000, 6000, 10000, 20000, 30000)
 
+    /** Trending load messages: the hero's description in Aurora/Classic, the Movies item's meta line in Orbit. */
+    private fun trendingMessage(text: String) {
+        if (orbit != null) orbit?.setItemMeta(1, text) else heroDesc.text = text
+    }
+
     private fun updateHeroAndShelves() {
+        if (orbit != null) { updateOrbitTrendingMeta(); return }
         if (trendingMovies.isNotEmpty()) {
             currentHeroIndex = 0
             rebuildHeroItems()

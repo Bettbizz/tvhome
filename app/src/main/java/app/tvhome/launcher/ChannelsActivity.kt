@@ -40,8 +40,15 @@ class ChannelsActivity : Activity() {
             setTextColor(Color.parseColor("#B3FFFFFF")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(6), 0, dp(18))
         }
+        val empty = TextView(this).apply {
+            text = "No 24/7 channels found yet.\nOpen Brody's TV once so it loads its lineups, then come back here."
+            setTextColor(Color.parseColor("#B3FFFFFF")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setPadding(0, dp(28), 0, 0)
+            visibility = View.GONE
+        }
         content.addView(title)
         content.addView(sub)
+        content.addView(empty)
 
         val list = RecyclerView(this).apply {
             layoutManager = GridLayoutManager(this@ChannelsActivity, 5)
@@ -57,6 +64,8 @@ class ChannelsActivity : Activity() {
         Thread {
             val channels = BrodyContent.allChannels(this)
             runOnUiThread {
+                empty.visibility = if (channels.isEmpty()) View.VISIBLE else View.GONE
+                list.visibility = if (channels.isEmpty()) View.GONE else View.VISIBLE
                 list.adapter = ChannelGridAdapter(channels,
                     onOpen = { ch ->
                         BrodyContent.markRecentChannel(this, ch.id)
