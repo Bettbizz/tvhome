@@ -1747,8 +1747,13 @@ class MainActivity : Activity() {
             returningToBizflix = true
             o.hidePip()
             recordMedia(BizflixContent.PKG)
-            // Let Bizflix take the new position before it comes to the front
-            orbitHandler.postDelayed({ TvSystem.resumeOrLaunch(this, BizflixContent.PKG) }, 180L)
+            // Bring back the screen that was playing, not Bizflix's home. Channels247Activity is singleTask,
+            // so this resumes the existing (paused) instance and resumes the preview; moveTaskToFront would
+            // instead show whatever sits on top of the task (usually MainActivity).
+            val live = relay.isLive
+            orbitHandler.postDelayed({
+                if (live) BizflixContent.openChannels247(this) else TvSystem.resumeOrLaunch(this, BizflixContent.PKG)
+            }, 180L)
             return
         }
         val pkg = pipAppPkg ?: lastStreamingApp() ?: return
