@@ -156,6 +156,40 @@ internal object TvSystem {
         worker.execute { shell(app, list.joinToString("; ") { "am force-stop $it" }) }
     }
 
+    /** Every app the viewer can launch (leanback or normal launcher entry), minus this launcher and the TV's own screens. */
+    fun launchableUserApps(ctx: Context): Set<String> {
+        val pm = ctx.packageManager
+        val skip = setOf(
+            ctx.packageName, "com.hisilicon.tvui", "com.hikeen.tvsettings", "com.android.tv.settings"
+        )
+        return listOf(android.content.Intent.CATEGORY_LEANBACK_LAUNCHER, android.content.Intent.CATEGORY_LAUNCHER)
+            .flatMap { c ->
+                pm.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(c), 0)
+                    .map { it.activityInfo.packageName }
+            }
+            .filter { it !in skip }
+            .toSet()
+    }
+
+    /**
+     * Launchable user apps that actually have a process right now — the same set the "N apps open" note counts,
+     * so the Recent apps list, the note and "Clear all" all agree. Delivered on the main thread.
+     */
+    fun runningUserApps(ctx: Context, done: (List<String>) -> Unit) {
+        val app = ctx.applicationContext
+        val apps = launchableUserApps(app)
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        worker.execute {
+            val out = shell(app, "ps -A -o NAME")
+            if (out == null) { main.post { done(emptyList()) }; return@execute }
+            val running = out.lines()
+                .map { it.trim().substringBefore(':') }
+                .filter { it in apps }
+                .distinct()
+            main.post { done(running) }
+        }
+    }
+
     // ---------- Background music (Watch + Listen) ----------
     // The music app is Android's "media button session" while it plays (video apps here don't register one), so
     // media keys reach it while another app is on screen. Its track comes from dumpsys media_session.

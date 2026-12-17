@@ -203,12 +203,19 @@ internal class OverlayPanel(private val ctx: Context, private val host: FrameLay
         if (rows.isEmpty()) return
         selected = ((index % rows.size) + rows.size) % rows.size
         rows.forEachIndexed { i, r -> paint(r, i == selected) }
-        // Keep the highlighted row in view when the list scrolls
+        // Keep the highlighted row in view with one exact move per key press. smoothScrollTo is animated, and
+        // calling it again while the previous animation is still running reads a mid-animation scrollY and
+        // overshoots — the classic "one press jumps two rows" bug on TV lists (fixed by scrolling instantly).
         val sv = scroll ?: return
         val row = rows[selected].view
         sv.post {
-            if (row.top < sv.scrollY) sv.smoothScrollTo(0, row.top)
-            else if (row.bottom > sv.scrollY + sv.height) sv.smoothScrollTo(0, row.bottom - sv.height)
+            val maxScroll = ((sv.getChildAt(0)?.height ?: 0) - sv.height).coerceAtLeast(0)
+            val target = when {
+                row.top < sv.scrollY -> row.top
+                row.bottom > sv.scrollY + sv.height -> row.bottom - sv.height
+                else -> sv.scrollY
+            }.coerceIn(0, maxScroll)
+            if (target != sv.scrollY) sv.scrollTo(0, target)
         }
     }
 

@@ -336,32 +336,38 @@ internal object TvMenus {
      */
     fun showRecents(ctx: Context, panel: OverlayPanel, back: (() -> Unit)? = null) {
         val self = { showRecents(ctx, panel, back) }
-        val recent = try { RecentApps.entries(ctx).map { it.first } } catch (_: Exception) { emptyList() }
-        val items = recent.take(7).map { pkg ->
-            val label = WatchListen.appLabel(ctx, pkg)
-            OverlayPanel.Item(
-                label.take(2).uppercase(), label, "OK open · ◀ ▶ close",
-                onAdjust = { _ ->
-                    TvSystem.closeApps(ctx, listOf(pkg))
-                    RecentApps.remove(ctx, pkg)
-                    Toast.makeText(ctx, "$label closed", Toast.LENGTH_SHORT).show()
-                    // Redraw without this app, after the current key press is handled
-                    android.os.Handler(android.os.Looper.getMainLooper()).post { self() }
-                    null
-                },
-                onClick = { TvSystem.launchApp(ctx, pkg) }
-            )
-        }.toMutableList()
-        if (items.isEmpty()) {
-            items.add(OverlayPanel.Item("–", "No recent apps"))
-        } else {
-            items.add(OverlayPanel.Item("✕", "Clear all", "Close all ${recent.size} apps") {
-                TvSystem.closeApps(ctx, recent)
-                RecentApps.clear(ctx)
-                Toast.makeText(ctx, "Recent apps cleared", Toast.LENGTH_SHORT).show()
-            })
+        val order = try { RecentApps.entries(ctx).map { it.first } } catch (_: Exception) { emptyList() }
+        // List what is actually open (the same set the "N apps open" note counts), most recently used first.
+        // The old list came from the accessibility record, so it could miss a running app and hold apps that
+        // were already gone — which is why "Clear all" never brought the count down.
+        TvSystem.runningUserApps(ctx) { running ->
+            val sorted = running.sortedBy { pkg -> order.indexOf(pkg).let { if (it < 0) Int.MAX_VALUE else it } }
+            val items = sorted.map { pkg ->
+                val label = WatchListen.appLabel(ctx, pkg)
+                OverlayPanel.Item(
+                    label.take(2).uppercase(), label, "OK open · ◀ ▶ close",
+                    onAdjust = { _ ->
+                        TvSystem.closeApps(ctx, listOf(pkg))
+                        RecentApps.remove(ctx, pkg)
+                        Toast.makeText(ctx, "$label closed", Toast.LENGTH_SHORT).show()
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ self() }, 500L)
+                        null
+                    },
+                    onClick = { TvSystem.launchApp(ctx, pkg) }
+                )
+            }.toMutableList()
+            if (items.isEmpty()) {
+                items.add(OverlayPanel.Item("–", "No apps open"))
+            } else {
+                items.add(OverlayPanel.Item("✕", "Close all", "Close all ${sorted.size} apps") {
+                    TvSystem.closeApps(ctx, sorted)
+                    RecentApps.clear(ctx)
+                    Toast.makeText(ctx, "${sorted.size} apps closed", Toast.LENGTH_SHORT).show()
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ self() }, 700L)
+                })
+            }
+            panel.show("recents", "Recent apps", items, back = back)
         }
-        panel.show("recents", "Recent apps", items, back = back)
     }
 
     // ---------- Picture and sound cards (values read and set through TvCtl) ----------
