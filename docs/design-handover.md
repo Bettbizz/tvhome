@@ -364,7 +364,7 @@ The Sports list on the TV shows one match per full-width bar. Team names are sma
 
 ## Where it lives
 - File: `docs/designs/sports-screen-v2.html`
-- Published (private): https://claude.ai/artifact/see-publish-card (version 1)
+- Published (private): https://claude.ai/artifact/7sC64wDf7CDYbXXNxsfW97 (version 1)
 
 ## Untested
 - Crests are placeholder monograms. Real club logos need a licensed sports data feed. The sandbox cannot fetch logos.
