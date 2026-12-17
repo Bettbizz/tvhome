@@ -948,6 +948,17 @@ internal class OrbitHomeView(context: Context) : FrameLayout(context) {
                 .build()
             exo.addListener(object : androidx.media3.common.Player.Listener {
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    // Sliding-window live HLS: the card can fall behind the live edge (more likely the
+                    // longer it mirrors). Rejoin at the live edge instead of tearing the player down,
+                    // which used to leave a permanently black card until the launcher was restarted.
+                    if (error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                        runCatching {
+                            exo.seekToDefaultPosition()
+                            exo.prepare()
+                            exo.playWhenReady = true
+                        }
+                        return
+                    }
                     // Stream can't be mirrored (codec/DRM): fall back to the artwork card
                     releasePipPlayer()
                     pipVideo.visibility = View.GONE
