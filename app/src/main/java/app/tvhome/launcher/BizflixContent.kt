@@ -153,6 +153,7 @@ internal object BizflixContent {
     private fun startPrivate(ctx: Context, activity: String, extras: String) {
         val app = ctx.applicationContext
         TvSystem.shellAsync(app, "su 0 am start -n $PKG/$activity$extras") { out ->
+            android.util.Log.i("TvHome", "startPrivate $activity out=${out?.replace('\n', ' ')?.take(160)}")
             // A singleTask screen that is already running answers with "Activity not started, its current
             // task has been brought to the front" — that is a success (it resumed the existing instance),
             // not a failure, and falling back to the home screen here opened the wrong screen.

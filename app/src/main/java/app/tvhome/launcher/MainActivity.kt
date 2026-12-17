@@ -431,6 +431,7 @@ class MainActivity : Activity() {
         // Held OK: the short-cut action (direct app / favorites / AI DJ card)
         centerLongFired = true
         val o = orbit ?: return@Runnable
+        android.util.Log.i("TvHome", "longPress pip=${o.isPipFocused()} expanded=${o.isPipExpanded()} trend=${o.isTrendFocused()} cont=${o.isContinueFocused()}")
         if (o.isAppsOpen()) o.appsLongPress()
         else if (o.isPipFocused() || o.isPipExpanded()) o.pipReturnToApp()
         else if (!o.isTrendFocused() && !o.isContinueFocused()) o.longPressCurrent()
@@ -1732,6 +1733,7 @@ class MainActivity : Activity() {
     private fun returnToPip() {
         val o = orbit ?: return
         val relay = StreamRelay.latest
+        android.util.Log.i("TvHome", "returnToPip showOnHome=${StreamRelay.showOnHome} relay=${relay != null} live=${relay?.isLive} title=${relay?.title}")
         if (StreamRelay.showOnHome && relay != null) {
             val pos = o.pipPositionMs()
             if (pos > 0L) {
