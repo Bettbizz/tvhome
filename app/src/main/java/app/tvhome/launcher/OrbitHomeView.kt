@@ -1085,7 +1085,7 @@ internal class OrbitHomeView(context: Context) : FrameLayout(context) {
         if (!pipShown || pipFocused) return false
         pipFocused = true
         paintPipFocus()
-        hint.text = "OK  fullscreen   ·   ↓  back to the dial"
+        hint.text = "OK  fullscreen   ·   hold OK  open the app   ·   ↓  dial"
         return true
     }
 
@@ -1105,6 +1105,12 @@ internal class OrbitHomeView(context: Context) : FrameLayout(context) {
     }
 
     fun isPipExpanded(): Boolean = pipExpanded
+
+    /** Long-press OK on the card (or its full-screen picture): continue in the streaming app. */
+    fun pipReturnToApp() {
+        if (!pipShown) return
+        onPipReturn?.invoke()
+    }
 
     /**
      * Fullscreen PiP. The card lives in [dialLayer] (which fills the view), so growing its layout
@@ -1137,7 +1143,7 @@ internal class OrbitHomeView(context: Context) : FrameLayout(context) {
         pipBarTrack.visibility = View.GONE
         pipBarFill.visibility = View.GONE
         status.visibility = View.GONE
-        hint.text = "OK  back to the card   ·   Back  steps back"
+        hint.text = "OK  back to the card   ·   hold OK  open the app"
         animatePipRect(0, 0, width, height, 340L, null)
     }
 

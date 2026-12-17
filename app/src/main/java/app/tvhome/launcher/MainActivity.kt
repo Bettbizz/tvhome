@@ -432,7 +432,8 @@ class MainActivity : Activity() {
         centerLongFired = true
         val o = orbit ?: return@Runnable
         if (o.isAppsOpen()) o.appsLongPress()
-        else if (!o.isPipFocused() && !o.isTrendFocused() && !o.isContinueFocused()) o.longPressCurrent()
+        else if (o.isPipFocused() || o.isPipExpanded()) o.pipReturnToApp()
+        else if (!o.isTrendFocused() && !o.isContinueFocused()) o.longPressCurrent()
     }
 
     private fun prefs() = getSharedPreferences("tvhome", MODE_PRIVATE)
@@ -1540,13 +1541,24 @@ class MainActivity : Activity() {
             }
         }
         if (o.isPipExpanded()) {
-            // The full-screen PiP owns the keys: OK / Back step back to the card, directions are swallowed.
+            // The full-screen PiP owns the keys: OK (tap) steps back to the card, holding OK continues in
+            // the streaming app, Back steps back to the card, directions are swallowed.
             return when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-                KeyEvent.KEYCODE_BACK -> {
-                    if (firstDown) o.pipActivate()
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (down) {
+                        if (firstDown) {
+                            centerLongFired = false
+                            orbitHandler.removeCallbacks(centerLongPress)
+                            orbitHandler.postDelayed(centerLongPress, 650L)
+                        }
+                    } else {
+                        orbitHandler.removeCallbacks(centerLongPress)
+                        if (!centerLongFired) o.collapsePip()
+                        centerLongFired = false
+                    }
                     true
                 }
+                KeyEvent.KEYCODE_BACK -> { if (firstDown) o.collapsePip(); true }
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
                 else -> false
