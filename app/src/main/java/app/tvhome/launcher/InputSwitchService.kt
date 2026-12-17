@@ -519,16 +519,15 @@ class InputSwitchService : AccessibilityService() {
 
     fun checkCrowd(force: Boolean = false) {
         if (!force && SystemClock.uptimeMillis() - lastCrowdNotice < 10 * 60_000L) return
-        val apps = userApps()
-        TvSystem.shellAsync(this, "ps -A -o NAME") { out ->
-            val running = out?.lines()?.map { it.trim().substringBefore(':') }?.filter { it in apps }?.toSet() ?: emptySet()
-            val mem = memAvailableMb()
-            android.util.Log.i("TvCrowd", "running=${running.size} ${running.joinToString(",")} mem=${mem}MB")
+        val mem = memAvailableMb()
+        // Count apps with an open task (what the TV's own recents row shows), not background service
+        // processes. Tailscale/Play Store keep a process alive, so this used to claim "4 apps open" with
+        // nothing open, and "Close all" then killed the VPN, which the keeper restarted.
+        TvSystem.runningUserApps(this) { running ->
+            android.util.Log.i("TvCrowd", "open=${running.size} ${running.joinToString(",")} mem=${mem}MB")
             if (running.size > 3 || (running.size >= 2 && mem < 150)) {
-                mainHandler.post {
-                    lastCrowdNotice = SystemClock.uptimeMillis()
-                    showNotice("${running.size} apps open · the TV may slow down", "Hold Home to see them and close some")
-                }
+                lastCrowdNotice = SystemClock.uptimeMillis()
+                showNotice("${running.size} apps open · the TV may slow down", "Hold Home to see them and close some")
             }
         }
     }

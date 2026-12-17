@@ -172,18 +172,19 @@ internal object TvSystem {
     }
 
     /**
-     * Launchable user apps that actually have a process right now — the same set the "N apps open" note counts,
-     * so the Recent apps list, the note and "Clear all" all agree. Delivered on the main thread.
+     * Apps that have an open task right now — i.e. what the TV's own recents row shows — not every process.
+     * Counting processes was wrong: Tailscale and the Play Store keep background service processes, so the
+     * "N apps open" note claimed 4 apps when nothing was open, and "Close all" force-stopped the VPN,
+     * which TailscaleKeeper then restarted. Delivered on the main thread.
      */
     fun runningUserApps(ctx: Context, done: (List<String>) -> Unit) {
         val app = ctx.applicationContext
         val apps = launchableUserApps(app)
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         worker.execute {
-            val out = shell(app, "ps -A -o NAME")
-            if (out == null) { main.post { done(emptyList()) }; return@execute }
-            val running = out.lines()
-                .map { it.trim().substringBefore(':') }
+            val out = shell(app, "am stack list")
+            val running = if (out == null) emptyList() else out.lines()
+                .mapNotNull { Regex("""taskId=\d+:\s*([\w.]+)/""").find(it)?.groupValues?.get(1) }
                 .filter { it in apps }
                 .distinct()
             main.post { done(running) }
