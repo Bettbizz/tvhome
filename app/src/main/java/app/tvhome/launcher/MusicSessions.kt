@@ -97,10 +97,14 @@ internal object SpotifyPlay {
      */
     fun playShuffled(ctx: Context, uri: String, returnPkg: String?) {
         val app = ctx.applicationContext
-        // Open the playlist in Spotify, then let the accessibility helper turn on Smart Shuffle and press Play.
-        // (This TV's media session exposes no shuffle control, so Spotify's own button is the only way.)
+        // Open the playlist in Spotify, then ask its media session for shuffle once it has loaded.
         TvSystem.shellAsync(app, "am start -a android.intent.action.VIEW -d $uri")
-        Tapper.enableSpotifyShuffle(app, returnPkg)
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        main.postDelayed({ MusicSessions.setShuffle(app, true) }, 1200L)
+        main.postDelayed({ MusicSessions.controller(app)?.transportControls?.play() }, 1600L)
+        if (returnPkg != null && returnPkg != "com.spotify.tv.android") {
+            main.postDelayed({ bringBack(app, returnPkg) }, 2500L)
+        }
     }
 
     fun play(ctx: Context, uri: String, returnPkg: String?) {
@@ -239,23 +243,6 @@ class MusicCmdReceiver : BroadcastReceiver() {
         intent.getStringExtra("djTest")?.let { DjTest.run(ctx, it, if (intent.hasExtra("djCue")) intent.getIntExtra("djCue", 0) else null) }
         // Self-update token (Updater): --es updateToken <token>, or "" to remove it
         if (intent.hasExtra("updateToken")) Updater.setToken(ctx, intent.getStringExtra("updateToken"))
-        intent.getStringExtra("mbSearch")?.let { kw ->
-            val app = ctx.applicationContext
-            Thread {
-                android.util.Log.i("TvMbox", "rawSuggest('$kw') = ${MovieBoxApi.rawSuggest(app, kw)?.take(1500)}")
-                android.util.Log.i("TvMbox", "rawResult('$kw') = ${MovieBoxApi.rawResult(app, kw)?.take(1500)}")
-                val hit = MovieBoxApi.resolve(app, kw)
-                android.util.Log.i("TvMbox", "resolve('$kw') = $hit -> ${hit?.let { MovieBoxApi.deepLink(it.subjectId) }}")
-            }.start()
-        }
-        if (intent.hasExtra("mbHome")) {
-            val app = ctx.applicationContext
-            Thread {
-                android.util.Log.i("TvMbox", "trending = ${MovieBoxApi.trending(app).take(8).map { it.title }}")
-                android.util.Log.i("TvMbox", "rawHome = ${MovieBoxApi.rawHome(app)?.take(1200)}")
-            }.start()
-        }
-        if (intent.hasExtra("dumpScreen")) InputSwitchService.dumpScreen()
         if (intent.hasExtra("ssNow")) InputSwitchService.forceScreensaver()
         if (intent.hasExtra("home")) InputSwitchService.goHome()
         if (intent.hasExtra("crowd")) InputSwitchService.checkCrowd()
@@ -271,13 +258,5 @@ class MusicCmdReceiver : BroadcastReceiver() {
         }
         if (intent.hasExtra("shuffleOn")) Log.i("TvMusic", "setShuffle(true) -> ${MusicSessions.setShuffle(ctx, true)} now=${MusicSessions.isShuffling(ctx)}")
         intent.getStringExtra("shufflePlay")?.let { SpotifyPlay.playShuffled(ctx, it, intent.getStringExtra("back")) }
-        // Select an entry in PlayFy / YouCine as the home screen would: --es tap "<package>|<title>"
-        intent.getStringExtra("tap")?.split("|", limit = 2)?.takeIf { it.size == 2 }?.let { Tapper.play(ctx, it[0], it[1]) }
-        // Tests: --es searchIn "<pkg>|<query>" ; --es remind "<pkg>|<title>|<text with time>"
-        intent.getStringExtra("searchIn")?.split("|", limit = 2)?.takeIf { it.size == 2 }?.let { Tapper.searchIn(ctx, it[0], it[1]) }
-        intent.getStringExtra("remind")?.split("|")?.takeIf { it.size >= 3 }?.let {
-            Log.i("TvMusic", "remind kickoff=${Reminders.set(ctx, it[0], it[1], it[2])}")
-        }
-        if (intent.hasExtra("remindNow")) Reminders.notifyNow(ctx, "com.playfy.tv", "Test Match vs Demo")
     }
 }

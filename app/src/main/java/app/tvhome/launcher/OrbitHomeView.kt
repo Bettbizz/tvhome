@@ -567,7 +567,7 @@ internal class OrbitHomeView(context: Context) : FrameLayout(context) {
         setName.text = "Settings"
         setSub.setTextColor(MUTED)
         setSub.maxLines = 1
-        setSub.text = "Home style, trending and updates"
+        setSub.text = "Trending and updates"
         setBack.text = "Back"
         setBack.gravity = Gravity.CENTER
         setBack.setTextColor(FG)
@@ -584,7 +584,6 @@ internal class OrbitHomeView(context: Context) : FrameLayout(context) {
         settingsView.addView(setHub, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         setList.orientation = LinearLayout.VERTICAL
-        setRows.add(SettingRow(context, "Home style", "Orbit is the current home style", listOf("Orbit", "Aurora", "Classic"), listOf("orbit", "aurora", "classic")))
         setRows.add(SettingRow(context, "Trending strip", "Shown under Continue", listOf("On", "Off"), listOf("on", "off")))
         setRows.add(SettingRow(context, "Launcher updates", "Checks the main build", listOf("Check now"), listOf("check")))
         setRows.add(SettingRow(context, "More", "Search, TV menu, inputs, launcher settings", listOf("Open"), listOf("more")))
@@ -850,17 +849,9 @@ internal class OrbitHomeView(context: Context) : FrameLayout(context) {
         onSettingChange?.invoke(settingsRow, row.values[row.selected])
     }
 
-    /** Sync the rows with the launcher's current style and the trending-strip pref. */
-    fun setSettingsValues(style: String, trendingOn: Boolean) {
+    /** Sync the rows with the launcher's trending-strip pref. */
+    fun setSettingsValues(trendingOn: Boolean) {
         setRows.getOrNull(0)?.let { r ->
-            r.selected = r.values.indexOf(style).coerceAtLeast(0)
-            r.valueView.text = when (style) {
-                "orbit" -> "Orbit is the current home style"
-                "classic" -> "Classic is the current home style"
-                else -> "Aurora is the current home style"
-            }
-        }
-        setRows.getOrNull(1)?.let { r ->
             r.selected = if (trendingOn) 0 else 1
             r.valueView.text = if (trendingOn) "Shown under Continue" else "Hidden"
         }

@@ -15,7 +15,7 @@ internal object RemoteButtons {
     class Slot(val id: String, val label: String, val keyCode: Int, val logCode: Int, val defaultPkg: String?)
 
     val slots = listOf(
-        Slot("netflix", "Netflix button", KeyEvent.KEYCODE_BUTTON_15, 331, AppCatalog.MBOX),
+        Slot("netflix", "Netflix button", KeyEvent.KEYCODE_BUTTON_15, 331, null),
         Slot("youtube", "YouTube button", KeyEvent.KEYCODE_BUTTON_16, 2012, "io.gh.reisxd.tizentube.cobalt"),
         Slot("yellow", "Yellow button", KeyEvent.KEYCODE_PROG_YELLOW, 0, null),
         Slot("blue", "Blue button", KeyEvent.KEYCODE_PROG_BLUE, 0, null),

@@ -11,7 +11,6 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 
 /**
@@ -26,11 +25,8 @@ class InputSwitchService : AccessibilityService() {
 
     companion object {
         private var instance: InputSwitchService? = null
-        private var pendingEntry: String? = null
-        private var pendingUntil = 0L
 
         fun isRunning(): Boolean = instance != null
-        fun dumpScreen() { instance?.dumpScreen() }
         fun forceScreensaver() { instance?.showScreensaver() }
         /** A full-screen layer over everything (karaoke lyrics); false when the helper isn't running. Main thread. */
         fun showOverlay(v: android.view.View): Boolean {
@@ -66,16 +62,8 @@ class InputSwitchService : AccessibilityService() {
             }
         }
         fun checkCrowd() { instance?.checkCrowd(true) }
-        /** The activity in front, as last reported to the helper (e.g. YouCine's LivePlayActivity). */
-        val currentScreen: String? get() = instance?.screen
         /** Package of the app in front (for the phone remote). */
         val topApp: String? get() = instance?.topPackage()
-
-        /** Remember which entry to click; the request expires after 5 s so a later Source press is left alone. */
-        fun request(entry: String) {
-            pendingEntry = entry
-            pendingUntil = SystemClock.uptimeMillis() + 5000
-        }
 
         // Apps whose own Menu key we leave alone: this launcher, the TV player (sources) and the TV's settings
         private val keepOwnMenu = setOf(
@@ -96,7 +84,6 @@ class InputSwitchService : AccessibilityService() {
         instance = this
         MusicWatcher.start(this)
         MusicWatcher.addListener(musicListener)
-        Tapper.attach(this)
         SoundPresets.restore(this)
         RemoteButtons.startWatcher(this)
         PhoneRemote.start(this)
@@ -148,11 +135,8 @@ class InputSwitchService : AccessibilityService() {
 
     override fun onDestroy() {
         MusicWatcher.removeListener(musicListener)
-        Tapper.attach(null)
         RemoteButtons.stopWatcher()
         mainHandler.removeCallbacks(screensaverCheck)
-        mainHandler.removeCallbacks(bfPlayerScan)
-        mainHandler.removeCallbacks(pipHomeRunnable)
         runCatching { unregisterReceiver(playInfoReceiver) }
         hideScreensaver()
         hideChip()
@@ -591,19 +575,6 @@ class InputSwitchService : AccessibilityService() {
     }
 
     private fun handleHome(event: KeyEvent): Boolean {
-        // Bizflix's player supports picture-in-picture: ask it to shrink into PiP, then bring the launcher up
-        // behind the PiP window.
-        if (topIsBizflixPlaying()) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                try {
-                    sendBroadcast(android.content.Intent("app.bizflix.tv.ENTER_PIP").setPackage(BizflixContent.PKG))
-                } catch (_: Exception) {
-                }
-                mainHandler.removeCallbacks(pipHomeRunnable)
-                mainHandler.postDelayed(pipHomeRunnable, 450L)
-            }
-            return true
-        }
         android.util.Log.i("TvHome", "HOME action=${event.action} repeat=${event.repeatCount} top=${topPackage()}")
         // Diagnostic: `settings put global tvhome_home_test consume` makes short-home only consume the key (no
         // navigation), to see whether consuming alone keeps the foreground app (YouCine) alive.
@@ -649,38 +620,6 @@ class InputSwitchService : AccessibilityService() {
     }
 
     /**
-     * True when the app in front is Bizflix's player, a video is playing, and the installed Bizflix declares
-     * picture-in-picture support. In that case Home enters PiP first.
-     */
-    private val pipHomeRunnable = Runnable {
-        panel?.hide()
-        goHome()
-    }
-
-    private fun topIsBizflixPlaying(): Boolean {
-        // Only worth asking for system PiP when the firmware actually has it. The Vitron TV does not
-        // (no android.software.picture_in_picture), so the request would fail and Bizflix would pause on
-        // leaving, which kills the mirrored stream the Orbit card needs.
-        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
-        val top = try { topPackage() } catch (_: Exception) { null } ?: return false
-        if (top != BizflixContent.PKG) return false
-        val playing = try {
-            (getSystemService(AUDIO_SERVICE) as android.media.AudioManager).isMusicActive
-        } catch (_: Exception) {
-            false
-        }
-        if (!playing) return false
-        return try {
-            val ai = packageManager.getActivityInfo(
-                android.content.ComponentName(BizflixContent.PKG, "app.bizflix.tv.ui.player.PlayerActivity"), 0
-            )
-            (ai.flags and 0x400000) != 0   // ActivityInfo.FLAG_SUPPORTS_PICTURE_IN_PICTURE (hidden constant, bit 22)
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    /**
      * Home as an ordinary switch to the launcher. Android's own Home action also tells the app in front "Home was
      * pressed", and some apps close themselves on that (YouCine finishes and exits a second later); brought up like
      * any other app, the launcher leaves them running in the background. Android's Home is the fallback.
@@ -688,23 +627,12 @@ class InputSwitchService : AccessibilityService() {
     fun goHome() {
         val top = topPackage()
         if (top == null || top == packageName) return
-        // Bring the launcher's own task to the front (no system Home → the app we leave keeps running). The launcher
-        // task id comes from "am stack list"; moveTaskToFront works from here and does not make YouCine quit.
-        val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
-        TvSystem.shellAsync(this, "am stack list") { out ->
-            val id = out?.lines()?.firstOrNull { it.contains("taskId=") && it.contains("$packageName/") }
-                ?.let { Regex("""taskId=(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
-            mainHandler.post {
-                if (id != null) {
-                    try { am.moveTaskToFront(id, 0); android.util.Log.i("TvHome", "goHome moveTaskToFront $id"); return@post }
-                    catch (e: Exception) { android.util.Log.w("TvHome", "moveTaskToFront: $e") }
-                }
-                try {
-                    startActivity(android.content.Intent(this, MainActivity::class.java)
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-                    android.util.Log.i("TvHome", "goHome startActivity")
-                } catch (e: Exception) { android.util.Log.w("TvHome", "goHome startActivity: $e") }
-            }
+        try {
+            startActivity(Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            android.util.Log.i("TvHome", "goHome startActivity")
+        } catch (e: Exception) {
+            android.util.Log.w("TvHome", "goHome startActivity: $e")
         }
     }
 
@@ -761,7 +689,8 @@ class InputSwitchService : AccessibilityService() {
         return true
     }
 
-    private fun topPackage(): String? = try {
+    private fun topPackage(): String? = foregroundPkg ?: try {
+        // Fallback only (before the first window-state event); reads the package, never walks nodes.
         rootInActiveWindow?.packageName?.toString()
     } catch (_: Exception) {
         null
@@ -809,72 +738,20 @@ class InputSwitchService : AccessibilityService() {
         }
     }
 
-    // ---------- Lists read from PlayFy and YouCine (AppCatalog), and selecting an entry for you (Tapper) ----------
-    private var screen: String? = null
-    private val catalogScan = Runnable {
-        val root = try { rootInActiveWindow } catch (_: Exception) { null }
-        val pkg = root?.packageName?.toString()
-        if (root != null && (pkg == AppCatalog.PLAYFY || pkg == AppCatalog.YOUCINE || pkg == AppCatalog.MBOX)) {
-            try { AppCatalog.scan(this, pkg, root, screen) } catch (_: Exception) {}
-            if (pkg == AppCatalog.YOUCINE) try { Tapper.noteYouCine(this, root) } catch (_: Exception) {}
-        }
-    }
-
-    // Bizflix's player: reads its seek bar and duration while the controls are up, so Orbit can show real progress
-    private val bfPlayerScan = object : Runnable {
-        override fun run() {
-            if (screensaver != null) return
-            val root = try { rootInActiveWindow } catch (_: Exception) { null }
-            if (root == null || root.packageName?.toString() != BizflixContent.PKG) return
-            try { BizflixContent.scanPlayer(this@InputSwitchService, root) } catch (_: Exception) {}
-            mainHandler.postDelayed(this, 2500)
-        }
-    }
-
-    private fun catalogEvent(event: AccessibilityEvent) {
-        val pkg = event.packageName?.toString() ?: return
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            // Activities only (dialogs and views also send this event)
-            event.className?.toString()?.takeIf { it.contains("Activity") }?.let { screen = it }
-        }
-        if (pkg == BizflixContent.PKG) {
-            mainHandler.removeCallbacks(bfPlayerScan)
-            mainHandler.postDelayed(bfPlayerScan, 700)
-            return
-        }
-        if (pkg != AppCatalog.PLAYFY && pkg != AppCatalog.YOUCINE && pkg != AppCatalog.MBOX) return
-        Tapper.tick()
-        // At most one read every 2 s: these apps redraw constantly (match timers), so waiting for quiet never ends
-        if (!scanPending) {
-            scanPending = true
-            mainHandler.postDelayed({ scanPending = false; catalogScan.run() }, 2000)
-        }
-    }
-    private var scanPending = false
-
-    /** adb debugging: the current screen's nodes (depth, class, flags, text) to logcat tag TvScreen. */
-    fun dumpScreen() {
-        val root = rootInActiveWindow ?: return
-        fun walk(n: android.view.accessibility.AccessibilityNodeInfo, d: Int) {
-            if (d > 30) return
-            val t = (n.text ?: n.contentDescription)?.toString()?.replace('\n', ' ')
-            val flags = (if (n.isClickable) "C" else "") + (if (n.isFocusable) "F" else "") + (if (n.isScrollable) "S" else "") + (if (n.isFocused) "*" else "")
-            android.util.Log.i("TvScreen", "${" ".repeat(d)}${n.className?.toString()?.substringAfterLast('.')} [$flags] ${n.viewIdResourceName ?: ""} ${t ?: ""}")
-            for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, d + 1) }
-        }
-        android.util.Log.i("TvScreen", "screen=$screen pkg=${root.packageName}")
-        walk(root, 0)
-    }
+    @Volatile
+    private var foregroundPkg: String? = null
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        event?.let { catalogEvent(it) }
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // Minimal accessibility use: key filtering / Home handling above, and window-state foreground
+            // detection here. No node-tree reading or clicking.
             // When another app's window appears, drop the screensaver (but DON'T treat it as user activity: background
             // apps fire window events on their own, which would keep resetting the idle timer so the screensaver never
             // appears. Real activity is a remote key press, handled in onKeyEvent). A short grace after showing stops
             // our own overlay's window event from dismissing it instantly.
             val wpkg = event.packageName?.toString()
             val isActivityWindow = event.className?.toString()?.contains("Activity") == true
+            if (isActivityWindow && wpkg != null) foregroundPkg = wpkg
             if (wpkg == packageName) {
                 // The launcher just came to the front: if Bizflix was playing a second ago, offer the PiP card.
                 if (StreamRelay.playingRecently() != null) {
@@ -908,22 +785,6 @@ class InputSwitchService : AccessibilityService() {
             // A different app in front: show or hide the now-playing tile (once the window has settled)
             mainHandler.removeCallbacks(chipCheck)
             mainHandler.postDelayed(chipCheck, 400)
-        }
-        val entry = pendingEntry ?: return
-        if (SystemClock.uptimeMillis() > pendingUntil) {
-            pendingEntry = null
-            return
-        }
-        for (w in windows) {
-            val root = w.root ?: continue
-            if (root.packageName?.toString() != "com.hikeen.tvsettings") continue
-            val match = root.findAccessibilityNodeInfosByText(entry).firstOrNull { it.text?.toString() == entry } ?: continue
-            var node: AccessibilityNodeInfo? = match
-            while (node != null && !node.isClickable) node = node.parent
-            if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                pendingEntry = null
-                return
-            }
         }
     }
 }

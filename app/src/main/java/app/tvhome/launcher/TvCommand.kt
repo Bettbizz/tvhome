@@ -68,9 +68,13 @@ internal object TvCommand {
                 if (p == null) { ok = false; reply = "That app isn't on the TV." } else TvSystem.resumeOrLaunch(app, p.first)
             }
             "movie" -> {
-                val hit = MovieBoxApi.resolve(app, a.optString("title"))
-                if (hit == null) { ok = false; reply = "Couldn't find that in MovieBox." }
-                else { TvSystem.startActivityView(app, MovieBoxApi.deepLink(hit.subjectId)); reply = "Opening ${hit.title}." }
+                if (BizflixContent.installed(app)) {
+                    val q = a.optString("title")
+                    BizflixContent.openSearch(app, q.ifBlank { null })
+                    reply = "Searching Bizflix for $q."
+                } else {
+                    ok = false; reply = "Bizflix isn't installed."
+                }
             }
             "karaoke" -> Karaoke.set(app, a.optBoolean("on", true))
             "record" -> if (a.optBoolean("on", true)) MixRecorder.start(app) else MixRecorder.stop(app)

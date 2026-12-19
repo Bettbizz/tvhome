@@ -3,6 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Sideloaded TV launcher: lets the app list include newly installed apps on Android 11+ (targetSdk 31+) -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Brings the app you were in back to the front after Spotify opens a song -->
     <uses-permission android:name="android.permission.REORDER_TASKS" />
@@ -115,8 +118,6 @@
             </intent-filter>
         </service>
 
-        <!-- Match reminder alarms -->
-        <receiver android:name=".ReminderReceiver" android:exported="false" />
         <!-- Morning wake-up alarm -->
         <receiver android:name=".MorningReceiver" android:exported="false" />
 
